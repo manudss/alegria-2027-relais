@@ -2,6 +2,7 @@ import { ForbiddenException, ServiceUnavailableException, UnauthorizedException 
 import { createServer, type Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AuthController } from './auth.controller';
+import { AuthTokenGuard } from './auth-token.guard';
 import { AuthService } from './auth.service';
 import { browserCookies, NeonAuth } from './neon-auth';
 import { MANAGED_SESSION_COOKIE } from './prod-managed-auth';
@@ -164,6 +165,23 @@ describe('Contrôleur de connexion : mode historique intact, mode managé fermé
         request({ origin: 'https://fiction.example.invalid' }) as never, response() as never))
         .rejects.toBeInstanceOf(ForbiddenException);
       expect(fake.loginManaged).not.toHaveBeenCalled();
+    } finally {
+      unstub();
+    }
+  });
+});
+
+describe('Ancien front face à une API avec profil : le jeton invalide l’emporte sur le cookie', () => {
+  it('refuse une requête portant un Bearer inutilisable même avec un cookie de session valide', async () => {
+    stub();
+    try {
+      const resolveManagedSession = vi.fn(async () => ({ id: 42, email: 'fiction@example.invalid', roles: ['ADMIN'] }));
+      const guard = new AuthTokenGuard({ resolveToken: async () => null, resolveManagedSession } as never);
+      const context = (headers: Record<string, string>) => ({ switchToHttp: () => ({ getRequest: () => ({ headers }) }) }) as never;
+      // L'ancien front stocke « undefined » comme jeton quand la réponse ne contient plus accessToken.
+      await expect(guard.canActivate(context({ authorization: 'Bearer undefined', cookie: `${MANAGED_SESSION_COOKIE}=fiction-value` })))
+        .rejects.toThrow('Token invalide');
+      expect(resolveManagedSession).not.toHaveBeenCalled();
     } finally {
       unstub();
     }
