@@ -27,7 +27,17 @@ export type ManagedIdentity = { id: string; email: string; emailVerified?: boole
 /** Origine exacte du profil : une requête d'un autre site ne peut pas ouvrir de session. */
 export function assertManagedOrigin(origin: string | undefined, env: NodeJS.ProcessEnv = process.env): void {
   const profile = managedProfile(env);
-  if (!profile || origin !== profile.origin) throw new ForbiddenException('Origine non autorisée.');
+  const alternate = (env.ALEGRIA_PROD_AUTH_CLIENT_ORIGINS ?? '').split(',').map((item) => item.trim()).filter(Boolean);
+  const exact = (value: string): boolean => {
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && url.origin === value && !url.port && dnsName.test(url.hostname);
+    } catch { return false; }
+  };
+  if (!profile || !origin || alternate.length > 3 || !alternate.every(exact) ||
+      (origin !== profile.origin && !alternate.includes(origin))) {
+    throw new ForbiddenException('Origine non autorisée.');
+  }
 }
 
 export const MANAGED_SESSION_COOKIE = '__Secure-neon-auth.session_token';

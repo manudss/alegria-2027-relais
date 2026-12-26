@@ -1,6 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { catchError, finalize, map, of, tap } from 'rxjs';
+import { catchError, finalize, map, of, switchMap, tap, throwError } from 'rxjs';
 import { LoginCredentials, User } from '../models/models';
 import { AuthApiService } from '../services/api.services';
 
@@ -17,25 +17,24 @@ export class AuthService {
   private readonly restoredState = signal(false);
   readonly currentUser = this.userState.asReadonly();
   readonly restored = this.restoredState.asReadonly();
-  readonly isAuthenticated = computed(() => !!this.userState() && !!this.token);
-  get token(): string | null {
-    return localStorage.getItem(this.tokenKey);
-  }
+  readonly isAuthenticated = computed(() => !!this.userState());
   login(credentials: LoginCredentials) {
     return this.api.login(credentials).pipe(
-      tap(({ accessToken, user }) => {
-        localStorage.setItem(this.tokenKey, accessToken);
+      switchMap(() => this.api.getCurrentUser()),
+      tap((user) => {
+        localStorage.removeItem(this.tokenKey);
         this.setUser(user);
         this.restoredState.set(true);
+      }),
+      catchError((error) => {
+        this.clear();
+        return throwError(() => error);
       }),
     );
   }
   restoreSession() {
     if (this.restoredState()) return of(this.isAuthenticated());
-    if (!this.token) {
-      this.restoredState.set(true);
-      return of(false);
-    }
+    localStorage.removeItem(this.tokenKey);
     return this.api.getCurrentUser().pipe(
       tap((user) => this.setUser(user)),
       map(() => true),
@@ -47,6 +46,12 @@ export class AuthService {
     );
   }
   logout(redirect = true) {
+    this.api.logout().subscribe({
+      next: () => this.sessionExpired(redirect),
+      error: () => globalThis.alert('La déconnexion a échoué. Réessayez.'),
+    });
+  }
+  sessionExpired(redirect = true) {
     void this.clearServiceWorkerDataCaches();
     this.clear();
     if (redirect) void this.router.navigateByUrl('/login');

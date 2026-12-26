@@ -5,6 +5,7 @@ import { AuthService } from './auth.service';
 import { AuthTokenGuard } from './auth-token.guard';
 import {
   assertManagedTarget,
+  assertManagedOrigin,
   attestManagedDatabase,
   MANAGED_OBSERVATION_SQL,
   MANAGED_SESSION_COOKIE,
@@ -70,6 +71,14 @@ describe("Profil d'identité managée de production : attestation stricte", () =
       { ...fictional(), DATABASE_URL: 'postgresql://fiction_migrator:placeholder@ep-fiction-prod.eu-west-1.aws.neon.tech/allegria_prod_fiction?sslmode=verify-full' },
     ];
     for (const env of divergences) expect(managedProfile(env)).toBeNull();
+  });
+
+  it('permits a separate exact mobile origin without accepting a wildcard or cousin origin', () => {
+    const env = { ...fictional(), ALEGRIA_PROD_AUTH_CLIENT_ORIGINS: 'https://mobile.fixture.example.invalid' };
+    expect(() => assertManagedOrigin(origin, env)).not.toThrow();
+    expect(() => assertManagedOrigin('https://mobile.fixture.example.invalid', env)).not.toThrow();
+    expect(() => assertManagedOrigin('https://mobile.fixture.example.invalid.evil.invalid', env)).toThrow();
+    expect(() => assertManagedOrigin(origin, { ...env, ALEGRIA_PROD_AUTH_CLIENT_ORIGINS: '*' })).toThrow();
   });
 
   it('requires a verified TLS socket on the actual client used for the query', async () => {

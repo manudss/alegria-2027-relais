@@ -52,19 +52,6 @@
         "maxAge": "12h",
         "timeout": "5s"
       }
-    },
-    {
-      "name": "api-user",
-      "urls": [
-        "**/api/users/me",
-        "**/api/me/**"
-      ],
-      "cacheConfig": {
-        "strategy": "freshness",
-        "maxSize": 5,
-        "maxAge": "12h",
-        "timeout": "5s"
-      }
     }
   ]
 }
