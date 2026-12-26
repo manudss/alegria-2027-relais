@@ -2,7 +2,7 @@ name: Alegria VPS production
 
 on:
   push:
-    branches: [prod, release/alegria-vps-pilot]
+    branches: [prod, release/alegria-vps-pilot, release/alegria-production-better-auth-candidate]
 
 permissions: {}
 concurrency:
