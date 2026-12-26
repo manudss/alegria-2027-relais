@@ -44,7 +44,7 @@ empty
 
 docker run -d --name "$api" --network "$net" --user node --cap-drop ALL --security-opt no-new-privileges \
   --memory 1g --cpus 1.5 -e NODE_ENV=production -e DB_SSL=false -e DATABASE_URL="$url" \
-  -e CORS_ORIGIN=http://127.0.0.1:18084 -e PREVIEW_DEPLOYMENT=false -e FAMILY_MAIL_PROVIDER=disabled \
+  -e CORS_ORIGIN=http://127.0.0.1:18084 -e PREVIEW_DEPLOYMENT=false -e FAMILY_MAIL_PROVIDER=disabled -e ALEGRIA_DISABLE_SWAGGER=true \
   -e PREPROD_DISABLE_EXTERNAL_MAP_SERVICES=true -p 127.0.0.1::3000 "$runtime"
 base=http://$(docker port "$api" 3000/tcp)
 for _ in $(seq 1 45); do
@@ -55,5 +55,7 @@ if ! bash "$(dirname "$0")/smoke.sh" "$base"; then
   docker logs --tail 150 "$api"
   exit 1
 fi
+# Private smoke exercises the same production setting used before publishing.
+[[ $(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "$base/api/docs-json") == 404 ]]
 empty
 printf 'Validated %s migrations; replay unchanged; no users, participants or document links after API startup.\n' "$before"

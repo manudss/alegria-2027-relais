@@ -2,7 +2,7 @@ name: Alegria VPS production
 
 on:
   push:
-    branches: [prod, release/alegria-vps-pilot, release/alegria-production-better-auth-candidate]
+    branches: [prod, release/alegria-vps-pilot, release/alegria-production-better-auth-candidate, release/alegria-production-better-auth-hardened]
 
 permissions: {}
 concurrency:
@@ -31,7 +31,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          file: Dockerfile.preview
+          file: Dockerfile.vps-production
           platforms: linux/amd64
           load: true
           tags: ${{ env.LOCAL }}:${{ github.sha }}
@@ -41,7 +41,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          file: Dockerfile.preview
+          file: Dockerfile.vps-production
           target: build
           platforms: linux/amd64
           load: true
@@ -55,6 +55,22 @@ jobs:
             --mount "type=bind,src=$PWD/deploy/production/check-database.cjs,dst=/app/check-database.cjs,readonly" \
             "$LOCAL:migrate-$GITHUB_SHA" node < deploy/production/check-database-test.cjs
       - run: bash deploy/production/check-candidate.sh "$LOCAL:$GITHUB_SHA" "$LOCAL:migrate-$GITHUB_SHA"
+      - name: Extract static runtime package and process inventory without executing the image
+        run: |
+          set -euo pipefail
+          mkdir -p runtime-inventory
+          image="$LOCAL:$GITHUB_SHA"
+          container=$(docker create "$image")
+          trap 'docker rm "$container"' EXIT
+          docker cp "$container:/app/alegria-runtime-dependencies.json" runtime-inventory/packages.json
+          docker image inspect "$image" | jq '.[0] | {Id, RepoTags, Cmd: .Config.Cmd, Entrypoint: .Config.Entrypoint, Layers: .RootFS.Layers}' > runtime-inventory/image.json
+          node deploy/production/package-api-runtime.mjs --verify runtime-inventory/packages.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alegria-vps-runtime-inventory-${{ github.sha }}
+          path: runtime-inventory/
+          retention-days: 2
+          if-no-files-found: error
       - name: Export verified isolated VPS pilot images
         if: github.event_name == 'push' && github.ref == 'refs/heads/release/alegria-vps-pilot'
         run: docker save "$LOCAL:$GITHUB_SHA" "$LOCAL:migrate-$GITHUB_SHA" | gzip -1 > alegria-vps-images.tar.gz
@@ -70,6 +86,7 @@ jobs:
         if: >-
           github.event_name == 'push' && github.repository == 'manudss/intranet-allegria-2027' &&
           (github.ref == 'refs/heads/release/alegria-production-better-auth-candidate' ||
+            github.ref == 'refs/heads/release/alegria-production-better-auth-hardened' ||
             (github.ref == 'refs/heads/prod' && vars.ALEGRIA_VPS_PRODUCTION_ENABLED == 'true'))
         with:
           registry: ghcr.io
@@ -80,6 +97,7 @@ jobs:
         if: >-
           github.event_name == 'push' && github.repository == 'manudss/intranet-allegria-2027' &&
           (github.ref == 'refs/heads/release/alegria-production-better-auth-candidate' ||
+            github.ref == 'refs/heads/release/alegria-production-better-auth-hardened' ||
             (github.ref == 'refs/heads/prod' && vars.ALEGRIA_VPS_PRODUCTION_ENABLED == 'true'))
         run: |
           set -euo pipefail

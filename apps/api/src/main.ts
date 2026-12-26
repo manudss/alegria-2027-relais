@@ -30,26 +30,29 @@ async function bootstrap() {
       exclude: [{ path: 'health', method: RequestMethod.GET }],
     });
 
-    const swaggerConfig = new DocumentBuilder()
-      .setTitle('MEJ Alegria 2027 API')
-      .setDescription(
-        'API REST Intranet Alegria 2027 - participants, equipes, hebergement, sante et RBAC',
-      )
-      .setVersion('1.0.0')
-      .addBearerAuth(
-        {
-          type: 'http',
-          scheme: 'bearer',
-          bearerFormat: 'token',
-          description: 'Token retourne par POST /api/auth/login',
-        },
-        'bearer',
-      )
-      .build();
-    const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
-    SwaggerModule.setup(`${globalPrefix}/docs`, app, swaggerDocument, {
-      swaggerOptions: { persistAuthorization: true },
-    });
+    const swaggerEnabled = configService.get<string>('ALEGRIA_DISABLE_SWAGGER') !== 'true';
+    if (swaggerEnabled) {
+      const swaggerConfig = new DocumentBuilder()
+        .setTitle('MEJ Alegria 2027 API')
+        .setDescription(
+          'API REST Intranet Alegria 2027 - participants, equipes, hebergement, sante et RBAC',
+        )
+        .setVersion('1.0.0')
+        .addBearerAuth(
+          {
+            type: 'http',
+            scheme: 'bearer',
+            bearerFormat: 'token',
+            description: 'Token retourne par POST /api/auth/login',
+          },
+          'bearer',
+        )
+        .build();
+      const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
+      SwaggerModule.setup(`${globalPrefix}/docs`, app, swaggerDocument, {
+        swaggerOptions: { persistAuthorization: true },
+      });
+    }
 
     configureFamilyPortal(app);
     const webStaticDir = resolveWebStaticDir(configService.get<string>('WEB_STATIC_DIR'));
@@ -61,7 +64,7 @@ async function bootstrap() {
 
     await app.listen(port, '0.0.0.0');
     logger.log(`Application is running on ${await app.getUrl()}/${globalPrefix}`);
-    logger.log(`Swagger is available on ${await app.getUrl()}/${globalPrefix}/docs`);
+    if (swaggerEnabled) logger.log(`Swagger is available on ${await app.getUrl()}/${globalPrefix}/docs`);
   } catch (error) {
     logger.error(
       'Application startup failed.',
