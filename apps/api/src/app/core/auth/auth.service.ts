@@ -5,7 +5,8 @@ import { Repository } from 'typeorm';
 import { Role, User, UserRole } from '../entities';
 import { LoginDto } from './auth.types';
 import { verifyPassword } from './password.util';
-import { attestManagedDatabase, managedProfile, managedSessionIdentity, type ManagedProfile } from './prod-managed-auth';
+import { attestManagedDatabase, managedProfile, managedSessionCookie, managedSessionIdentity, type ManagedProfile } from './prod-managed-auth';
+import { NeonAuth } from './neon-auth';
 
 type SessionUser = {
   id: number;
@@ -25,6 +26,7 @@ export class AuthService {
     private readonly userRolesRepository: Repository<UserRole>,
     @InjectRepository(Role)
     private readonly rolesRepository: Repository<Role>,
+    private readonly neon: NeonAuth = new NeonAuth(),
   ) {}
 
   async login(dto: LoginDto) {
@@ -52,6 +54,25 @@ export class AuthService {
         roles,
       },
     };
+  }
+
+  /**
+   * Connexion Better Auth gérée par Neon. Le fournisseur authentifie, puis le
+   * compte doit être rattaché et actif : sinon la session est immédiatement fermée
+   * chez le fournisseur et rien n'est renvoyé au navigateur.
+   */
+  async loginManaged(email: string, password: string) {
+    const session = await this.neon.signIn(email, password);
+    const user = await this.resolveManagedSession(session.cookie);
+    if (!user) {
+      await this.neon.signOut(session.cookie).catch(() => undefined);
+      throw new UnauthorizedException('Ce compte n’a pas accès à Alegria.');
+    }
+    return { user, cookies: session.cookies };
+  }
+
+  logoutManaged(header: string | undefined) {
+    return this.neon.signOut(managedSessionCookie(header));
   }
 
   /**

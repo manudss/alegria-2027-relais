@@ -1,4 +1,4 @@
-import { ServiceUnavailableException } from '@nestjs/common';
+import { ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
 
 /**
  * Profil d'identité managée de la production (Better Auth géré par Neon).
@@ -23,6 +23,12 @@ export type ManagedProfile = {
 };
 
 export type ManagedIdentity = { id: string; email: string; emailVerified?: boolean };
+
+/** Origine exacte du profil : une requête d'un autre site ne peut pas ouvrir de session. */
+export function assertManagedOrigin(origin: string | undefined, env: NodeJS.ProcessEnv = process.env): void {
+  const profile = managedProfile(env);
+  if (!profile || origin !== profile.origin) throw new ForbiddenException('Origine non autorisée.');
+}
 
 export const MANAGED_SESSION_COOKIE = '__Secure-neon-auth.session_token';
 
