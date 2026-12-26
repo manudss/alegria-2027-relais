@@ -1,3 +1,5 @@
+> **Procédure actuelle :** [cycle prod du nouveau VPS Neon](release-cycle/README.md). La page ci-dessous décrit le slot historique ; ne pas lancer ses commandes pour une livraison `prod`.
+
 # Alegria sur le VPS : mise en production
 
 ## Ce que cette PR active (et ce qu'elle n'active pas)

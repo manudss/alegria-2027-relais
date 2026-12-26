@@ -25,7 +25,11 @@ export class AuthApiService {
   }
 
   getCurrentUser() {
-    return this.http.get<User>('/api/users/me');
+    return this.http.get<User>('/api/users/me', { headers: { 'ngsw-bypass': 'true' } });
+  }
+
+  logout() {
+    return this.http.post<void>('/api/auth/logout', {});
   }
 }
 

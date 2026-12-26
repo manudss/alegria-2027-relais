@@ -61,7 +61,8 @@ const migrationOptions: DataSourceOptions = {
   username: process.env.DB_USER ?? 'mej_user',
   password: process.env.DB_PASSWORD ?? 'mej_password',
   entities: ['apps/api/src/**/*.entity.ts'],
-  migrations: ['apps/api/src/database/migrations/*.ts'],
+  // Timestamped migrations only; test modules must never load in the CLI.
+  migrations: ['apps/api/src/database/migrations/[0-9]*.ts'],
   ...(process.env.ALEGRIA_PRODUCTION_STRICT_DB === 'true' ? { installExtensions: false } : {}),
   synchronize: false,
   ...createConnectionOptions(

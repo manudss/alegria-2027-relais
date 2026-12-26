@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User } from '../entities';
 import { CreateUserDto, UpdateUserDto } from './auth.types';
 import { hashPassword } from './password.util';
+import { managedProfile } from './prod-managed-auth';
 
 export interface UserSearchParams {
   q?: string;
@@ -237,6 +238,12 @@ export class UsersService {
     volunteerId: number,
     email: string,
   ): Promise<{ userId: number; provisionalPassword: string | null }> {
+    // Avec une identité managée attestée, un compte local à mot de passe provisoire
+    // serait inutilisable : la création reste fermée tant que le rattachement et le
+    // canal d'invitation ne sont pas décidés. La transaction annule la fiche créée.
+    if (managedProfile()) {
+      throw new ServiceUnavailableException('Création de compte managé non configurée.');
+    }
     const mail = email.toLowerCase().trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) throw new BadRequestException("L'adresse email est invalide");
     let provisional: string | null = null;

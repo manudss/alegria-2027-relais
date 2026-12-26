@@ -1,5 +1,6 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
 import { AuthService } from './auth.service';
+import { managedProfile, managedSessionCookie } from './prod-managed-auth';
 
 @Injectable()
 export class AuthTokenGuard implements CanActivate {
@@ -9,20 +10,32 @@ export class AuthTokenGuard implements CanActivate {
     const request = context.switchToHttp().getRequest();
     const authorization = request.headers.authorization as string | undefined;
 
-    if (!authorization || !authorization.startsWith('Bearer ')) {
-      throw new UnauthorizedException('Token manquant');
+    if (authorization?.startsWith('Bearer ')) {
+      const token = authorization.slice('Bearer '.length).trim();
+
+      const authenticatedUser = await this.authService.resolveToken(token);
+
+      if (!authenticatedUser) {
+        throw new UnauthorizedException('Token invalide');
+      }
+
+      request.user = authenticatedUser;
+
+      return true;
     }
 
-    const token = authorization.slice('Bearer '.length).trim();
-
-    const authenticatedUser = await this.authService.resolveToken(token);
-
-    if (!authenticatedUser) {
-      throw new UnauthorizedException('Token invalide');
+    // Session Better Auth gérée par Neon : acceptée uniquement quand le profil de
+    // production est attesté. Sans profil, le comportement reste celui d'avant.
+    const cookie = managedSessionCookie(request.headers.cookie as string | undefined);
+    if (cookie && managedProfile()) {
+      const managedUser = await this.authService.resolveManagedSession(cookie);
+      if (managedUser) {
+        request.user = managedUser;
+        return true;
+      }
+      throw new UnauthorizedException('Session invalide');
     }
 
-    request.user = authenticatedUser;
-
-    return true;
+    throw new UnauthorizedException('Token manquant');
   }
 }

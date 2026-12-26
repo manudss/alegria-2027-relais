@@ -6,6 +6,7 @@ import { AccessRightsService } from '../access-rights/access-rights.service';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { AuthTokenGuard } from './auth-token.guard';
+import { NeonAuth } from './neon-auth';
 import { GlobalAuthGuard } from './global-auth.guard';
 import { RoleGuard } from './role.guard';
 import { RolesController } from './roles.controller';
@@ -18,6 +19,7 @@ import { UsersService } from './users.service';
   controllers: [AuthController, UsersController, RolesController],
   providers: [
     AuthService,
+    NeonAuth,
     UsersService,
     RolesService,
     AuthTokenGuard,
