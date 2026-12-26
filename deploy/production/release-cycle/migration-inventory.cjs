@@ -1,7 +1,8 @@
 // Read-only TypeORM inventory. `migration:show` can create a tracking table.
 const app = process.cwd();  // The build image provides WORKDIR /app.
 const requireApp = require('node:module').createRequire(`${app}/package.json`);
-requireApp('ts-node').register({ project: `${app}/tsconfig.json`, transpileOnly: true });
+requireApp('ts-node').register({ project: `${app}/tsconfig.json`, transpileOnly: true,
+  compilerOptions: { module: 'Node16', moduleResolution: 'Node16' } });
 const { default: dataSource } = requireApp(`${app}/apps/api/src/database/typeorm.config.ts`);
 async function main() {
   await dataSource.initialize();

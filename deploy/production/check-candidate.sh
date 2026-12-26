@@ -52,8 +52,14 @@ smoke() {
   bash "$(dirname "$0")/smoke.sh" "$base"
 }
 empty() {
-  [[ $(sql 'SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM participants), (SELECT count(*) FROM document_links)') == '0|0|0' ]]
+  local count=${1:-0}
+  [[ $(sql 'SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM participants), (SELECT count(*) FROM document_links)') == "0|$count|0" ]]
 }
+participant_count=0
+verify_fixture() {
+  [[ $(sql 'SELECT "firstName", "lastName", type FROM participants WHERE id = 990117') == 'Fixture|Cycle release|JEUNE' ]]
+}
+
 if [[ -n ${PREVIOUS_SHA-} ]]; then
   [[ "$PREVIOUS_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
   [[ "$PREVIOUS_RUNTIME" =~ ^ghcr\.io/manudss/intranet-allegria-2027-vps-production@sha256:[a-f0-9]{64}$ &&
@@ -61,26 +67,29 @@ if [[ -n ${PREVIOUS_SHA-} ]]; then
   migrate "$PREVIOUS_MIGRATION"
   previous_base="http://$(launch "$project-previous" "$PREVIOUS_RUNTIME")"
   smoke "$previous_base"
-  sql 'CREATE SCHEMA prior_release_rehearsal; CREATE TABLE prior_release_rehearsal.sentinel (id int); INSERT INTO prior_release_rehearsal.sentinel VALUES (117)'
+  empty
+  sql "INSERT INTO participants (id, \"firstName\", \"lastName\") VALUES (990117, 'Fixture', 'Cycle release')"
+  participant_count=1
+  verify_fixture
 fi
 migrate
 [[ $(inventory | jq -er '.pending | tostring') == 0 ]]
 if [[ -n ${PREVIOUS_SHA-} ]]; then
-  [[ $(sql 'SELECT id FROM prior_release_rehearsal.sentinel') == 117 ]]
+  verify_fixture
   smoke "$previous_base"
   # Restart rather than measuring only the already-running process after DDL.
   docker restart "$project-previous"
   smoke "$previous_base"
   docker stop "$project-previous"
 fi
-empty
+empty "$participant_count"
 before=$(sql 'SELECT count(*) FROM migrations')
 [[ "$before" =~ ^[1-9][0-9]*$ ]]
 sql 'CREATE SCHEMA candidate_rehearsal; CREATE TABLE candidate_rehearsal.sentinel (id int); INSERT INTO candidate_rehearsal.sentinel VALUES (907)'
 migrate
 [[ $(sql 'SELECT count(*) FROM migrations') == "$before" ]]
 [[ $(sql 'SELECT id FROM candidate_rehearsal.sentinel') == 907 ]]
-empty
+empty "$participant_count"
 
 base="http://$(launch "$api" "$runtime")"
 if ! smoke "$base"; then
@@ -89,8 +98,9 @@ if ! smoke "$base"; then
 fi
 # Private smoke exercises the same production setting used before publishing.
 [[ $(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "$base/api/docs-json") == 404 ]]
-empty
-printf 'Validated %s migrations; replay unchanged; no users, participants or document links after API startup.\n' "$before"
+empty "$participant_count"
+if [[ "$participant_count" == 1 ]]; then verify_fixture; fi
+printf 'Validated %s migrations; replay unchanged; no demo seed (only the explicit participant fixture when rehearsing a previous runtime).\n' "$before"
 if [[ -n ${PREVIOUS_SHA-} ]]; then
   jq -n --arg previous "$PREVIOUS_SHA" --arg candidate "$GITHUB_SHA" '{previous_sha:$previous, candidate_sha:$candidate, previous_runtime_expanded_schema:"pass", previous_runtime_rehearsal:"measured"}' > migration-evidence.json
 fi

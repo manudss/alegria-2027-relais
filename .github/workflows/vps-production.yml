@@ -60,6 +60,7 @@ jobs:
           set -euo pipefail
           PYTHONDONTWRITEBYTECODE=1 python3 deploy/production/release-cycle/test_broker.py
           for script in deploy/production/release-cycle/*.sh; do bash -n "$script"; done
+          bash deploy/production/release-cycle/test_verify_request.sh
 
   candidate:
     name: Production images and isolated migration check
