@@ -21,14 +21,28 @@ describe('AuthService : session par cookie, plus aucun jeton dans le navigateur'
     return TestBed.inject(AuthService);
   }
 
-  it('ne stocke rien dans le navigateur après connexion et ne renvoie que l’utilisateur', () => {
-    const auth = setup({ login: vi.fn(() => of({ user })) as never });
+  it('ne stocke rien dans le navigateur quand la session est réellement établie', () => {
+    const auth = setup({ login: vi.fn(() => of({ user })) as never, getCurrentUser: vi.fn(() => of(user)) as never });
     let result: unknown;
     auth.login({ email: 'fiction@example.invalid', password: 'fixture' }).subscribe((value) => { result = value; });
-    expect(result).toEqual({ user });
+    expect(result).toEqual(user);
     expect(localStorage.length).toBe(0);
     expect(auth.currentUser()).toEqual(user);
     expect(auth.isAuthenticated()).toBe(true);
+  });
+
+  it('ne se croit pas connecté si la session n’est pas utilisable (API sans profil ou version antérieure)', () => {
+    // Réponse de l'ancienne API : un jeton, aucun cookie. Le front ne doit pas afficher « connecté ».
+    const auth = setup({
+      login: vi.fn(() => of({ accessToken: 'historique', tokenType: 'Bearer', user })) as never,
+      getCurrentUser: vi.fn(() => throwError(() => new Error('401'))) as never,
+    });
+    let failed = false;
+    auth.login({ email: 'fiction@example.invalid', password: 'fixture' }).subscribe({ error: () => { failed = true; } });
+    expect(failed).toBe(true);
+    expect(auth.currentUser()).toBeNull();
+    expect(auth.isAuthenticated()).toBe(false);
+    expect(localStorage.length).toBe(0);
   });
 
   it('restaure la session auprès du serveur, sans lire de jeton local', () => {
@@ -52,7 +66,7 @@ describe('AuthService : session par cookie, plus aucun jeton dans le navigateur'
 
   it('ferme la session côté serveur avant d’oublier l’utilisateur', () => {
     const logout = vi.fn(() => of(undefined));
-    const auth = setup({ login: vi.fn(() => of({ user })) as never, logout: logout as never });
+    const auth = setup({ login: vi.fn(() => of({ user })) as never, getCurrentUser: vi.fn(() => of(user)) as never, logout: logout as never });
     auth.login({ email: 'fiction@example.invalid', password: 'fixture' }).subscribe();
     auth.logout(false);
     expect(logout).toHaveBeenCalledTimes(1);
