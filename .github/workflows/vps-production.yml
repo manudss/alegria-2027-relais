@@ -61,6 +61,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 deploy/production/release-cycle/test_broker.py
           for script in deploy/production/release-cycle/*.sh; do bash -n "$script"; done
           bash deploy/production/release-cycle/test_verify_request.sh
+          bash deploy/production/release-cycle/test_find_prior.sh
 
   candidate:
     name: Production images and isolated migration check
