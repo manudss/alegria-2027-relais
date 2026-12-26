@@ -16,7 +16,7 @@ const child = { id: 'br-pr93', name: 'preview/pr-93', parent_id: 'br-template', 
 const parent = { id: 'br-template', name: 'preview/template', project_id: 'test-project', default: false };
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status });
 
-function fake({ parentBranch = parent, childBranch = child, alreadyHasAuth = false, badConnection = false, signupFails = false, missingDomain = false, activeWebhook = false, wrongSandbox = false, settings = env, oauth = [], badVerification = false } = {}) {
+function fake({ parentBranch = parent, childBranch = child, alreadyHasAuth = false, badConnection = false, signupFails = false, missingDomain = false, activeWebhook = false, wrongSandbox = false, settings = env, oauth = [], oauthDeleteStatus, oauthReadback = [], badVerification = false } = {}) {
   const calls = [];
   let enabled = alreadyHasAuth;
   let signupClosed = false;
@@ -75,8 +75,11 @@ function fake({ parentBranch = parent, childBranch = child, alreadyHasAuth = fal
       verifyOnSignup = body.send_verification_email_on_sign_up;
       verifyOnSignin = body.send_verification_email_on_sign_in;
       revokeOnReset = body.revoke_sessions_on_password_reset;
-    } else if (method === 'DELETE' && path === `${authPath}/oauth_providers/google`) providers = [];
-    else if (method === 'PATCH' && path === `${authPath}/email_provider`) mail = body;
+    } else if (method === 'DELETE' && path === `${authPath}/oauth_providers/google`) {
+      if (oauthDeleteStatus && oauthDeleteStatus >= 400) return json({ message: 'synthetic-private-provider-body' }, oauthDeleteStatus);
+      providers = oauthReadback;
+      if (oauthDeleteStatus) return new Response(null, { status: oauthDeleteStatus });
+    } else if (method === 'PATCH' && path === `${authPath}/email_provider`) mail = body;
     else if (method === 'PATCH' && path === `${authPath}/plugins/magic-link`) magic = body;
     else if (method === 'PUT' && path === `${authPath}/users/provider-user/role`) assert.deepEqual(body, { roles: ['admin'] });
     else if (method === 'POST' && path === `${authPath}/domains`) {
@@ -193,6 +196,40 @@ test('preview2 attests the fresh receipt, confines auth to password and never co
   assert.deepEqual(signUp.map(({ body }) => [body.disable_sign_up, body.send_verification_email_on_sign_up, body.send_verification_email_on_sign_in]),
     [[false, false, false], [true, false, false]]);
   assert.ok(writes.indexOf(signUp[1]) < writes.findIndex(({ path }) => path.endsWith('/domains')));
+});
+
+test('preview2 accepts the documented bodyless OAuth DELETE only after an exact empty readback', async () => {
+  const fixture = relayFixture({ oauth: [{ id: 'google', type: 'shared' }], oauthDeleteStatus: 200 });
+  const providersPath = `/api/v2/projects/${relayEnv.NEON_PROJECT_ID}/branches/${relayChild.id}/auth/oauth_providers`;
+  await provisionPreview(relayEnv, { ...fixture, now: relayNow, attestDatabase: async () => {} });
+  const steps = fixture.calls.map(({ method, path }) => `${method} ${path}`);
+  const index = steps.indexOf(`DELETE ${providersPath}/google`);
+  assert.ok(index >= 0);
+  assert.deepEqual(steps.filter((step) => step.startsWith('DELETE ')), [`DELETE ${providersPath}/google`]);
+  assert.deepEqual(steps.slice(index - 1, index + 3), [
+    `GET ${providersPath}`, `DELETE ${providersPath}/google`, `GET ${providersPath}`,
+    `PATCH ${providersPath.replace(/oauth_providers$/, 'email_and_password')}`,
+  ]);
+});
+
+test('preview2 fails closed if OAuth DELETE is refused or its empty list is not independently verified', async () => {
+  const shared = [{ id: 'google', type: 'shared' }];
+  for (const [status, readback, diagnostic] of [
+    [200, shared, 'oauth-readback (check-failed)'],
+    [200, '', 'oauth-readback (check-failed)'],
+    [200, { length: 0 }, 'oauth-readback (check-failed)'],
+    [200, null, 'oauth-readback (check-failed)'],
+    [403, [], 'oauth-disable (http-403)'],
+  ]) {
+    const fixture = relayFixture({ oauth: shared, oauthDeleteStatus: status, oauthReadback: readback });
+    let stage;
+    await assert.rejects(provisionPreview(relayEnv, { ...fixture, now: relayNow, observeStage: (value) => { stage = value; } }), (error) => {
+      assert.equal(previewProvisionDiagnostic(stage, error), `Managed preview provision failed: ${diagnostic}.`);
+      return true;
+    });
+    assert.equal(fixture.writes().filter(({ method }) => method === 'DELETE').length, 1);
+    assert.ok(!fixture.writes().some(({ path }) => /(?:email_and_password|sign-up\/email|domains)$/.test(path)));
+  }
 });
 
 test('preview2 never writes on the wrong child, expiry or checkout and blocks unexpected feature settings before publication', async () => {
