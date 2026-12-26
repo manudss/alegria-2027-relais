@@ -5,6 +5,7 @@ import { Repository } from 'typeorm';
 import { Role, User, UserRole } from '../entities';
 import { LoginDto } from './auth.types';
 import { verifyPassword } from './password.util';
+import { attestManagedDatabase, managedProfile, managedSessionIdentity, type ManagedProfile } from './prod-managed-auth';
 
 type SessionUser = {
   id: number;
@@ -15,6 +16,7 @@ type SessionUser = {
 @Injectable()
 export class AuthService {
   private readonly sessions = new Map<string, SessionUser>();
+  private managedAttested = false;
 
   constructor(
     @InjectRepository(User)
@@ -50,6 +52,33 @@ export class AuthService {
         roles,
       },
     };
+  }
+
+  /**
+   * Session Better Auth gérée par Neon. Fermée par défaut : sans profil attesté
+   * (et sans cible de base vérifiée), aucune session managée n'est acceptée et
+   * la connexion historique reste le seul chemin. Aucun repli sur un e-mail.
+   */
+  async resolveManagedSession(cookie: string | undefined): Promise<SessionUser | null> {
+    const profile = managedProfile();
+    if (!profile || !cookie) return null;
+    await this.attestManagedTarget(profile);
+    const identity = await managedSessionIdentity(profile, cookie);
+    if (!identity || identity.emailVerified !== true) return null;
+    const [bound] = await this.usersRepository.query(
+      `SELECT u.id FROM public.users u
+        WHERE u."isActive" AND u.neon_auth_issuer = $1 AND u.neon_auth_id = $2`,
+      [profile.issuer, identity.id],
+    );
+    if (!Number.isSafeInteger(bound?.id) || bound.id <= 0) return null;
+    const roles = await this.findUserRoleCodes(bound.id);
+    return { id: bound.id, email: identity.email, roles };
+  }
+
+  private async attestManagedTarget(profile: ManagedProfile): Promise<void> {
+    if (this.managedAttested) return;
+    await attestManagedDatabase(profile, (sql) => this.usersRepository.query(sql));
+    this.managedAttested = true;
   }
 
   async resolveToken(token: string): Promise<SessionUser | null> {
