@@ -11,6 +11,7 @@ import {
   managedProfile,
   managedSessionCookie,
   managedSessionIdentity,
+  readManagedDatabaseObservation,
   type ManagedDatabaseObservation,
 } from './prod-managed-auth';
 
@@ -27,13 +28,13 @@ const fictional = (): NodeJS.ProcessEnv => ({
   ALEGRIA_PROD_AUTH_ORIGIN: origin,
   ALEGRIA_PROD_AUTH_ISSUER: issuer,
   ALEGRIA_PRODUCTION_STRICT_DB: 'true',
-  DATABASE_URL: 'postgresql://fiction_runtime:placeholder@ep-fiction-prod-pooler.eu-west-1.aws.neon.tech/allegria_prod_fiction?sslmode=verify-full',
+  DATABASE_URL: 'postgresql://fiction_runtime:placeholder@ep-fiction-prod.eu-west-1.aws.neon.tech/allegria_prod_fiction?sslmode=verify-full',
 });
 const mockEnv = (): NodeJS.ProcessEnv => ({
   ...fictional(),
   ALEGRIA_PROD_AUTH_ISSUER: 'http://127.0.0.1:18729/allegria_prod_fiction/auth',
   ALEGRIA_PROD_AUTH_ORIGIN: 'http://127.0.0.1:18729',
-  DATABASE_URL: 'postgresql://fiction_runtime:placeholder@ep-fiction-prod-pooler.eu-west-1.aws.neon.tech/allegria_prod_fiction?sslmode=verify-full',
+  DATABASE_URL: 'postgresql://fiction_runtime:placeholder@ep-fiction-prod.eu-west-1.aws.neon.tech/allegria_prod_fiction?sslmode=verify-full',
 });
 const observation: ManagedDatabaseObservation = {
   database: 'allegria_prod_fiction', loginRole: 'fiction_runtime', branch: 'br-fiction-prod',
@@ -60,14 +61,31 @@ describe("Profil d'identité managée de production : attestation stricte", () =
       { ...fictional(), ALEGRIA_PROD_AUTH_RUNTIME_ROLE: 'fiction_migrator' },
       { ...fictional(), ALEGRIA_PROD_AUTH_RUNTIME_ROLE: 'neondb_owner' },
       { ...fictional(), ALEGRIA_PROD_AUTH_DATABASE: 'postgres' },
+      { ...fictional(), DATABASE_URL: fictional().DATABASE_URL?.replace('ep-fiction-prod.', 'ep-fiction-prod-pooler.') },
       { ...fictional(), ALEGRIA_PRODUCTION_STRICT_DB: 'false' },
       { ...fictional(), PREVIEW_DEPLOYMENT: 'true' },
       { ...fictional(), NEON_AUTH_SEED_TARGET: 'durable-ovh-preprod' },
       { ...fictional(), NEON_AUTH_DURABLE_CANARY: 'true' },
-      { ...fictional(), DATABASE_URL: 'postgresql://fiction_runtime:placeholder@ep-fiction-prod-pooler.eu-west-1.aws.neon.tech/allegria_prod_fiction' },
-      { ...fictional(), DATABASE_URL: 'postgresql://fiction_migrator:placeholder@ep-fiction-prod-pooler.eu-west-1.aws.neon.tech/allegria_prod_fiction?sslmode=verify-full' },
+      { ...fictional(), DATABASE_URL: 'postgresql://fiction_runtime:placeholder@ep-fiction-prod.eu-west-1.aws.neon.tech/allegria_prod_fiction' },
+      { ...fictional(), DATABASE_URL: 'postgresql://fiction_migrator:placeholder@ep-fiction-prod.eu-west-1.aws.neon.tech/allegria_prod_fiction?sslmode=verify-full' },
     ];
     for (const env of divergences) expect(managedProfile(env)).toBeNull();
+  });
+
+  it('requires a verified TLS socket on the actual client used for the query', async () => {
+    const query = vi.fn(async () => [{ ...observation, tls: false }]);
+    const release = vi.fn(async () => undefined);
+    const runner = (authorized: boolean, encrypted = true) => ({
+      connect: async () => ({ connection: { stream: { encrypted, authorized } } }), query, release,
+    });
+    await expect(readManagedDatabaseObservation(runner(false), MANAGED_OBSERVATION_SQL))
+      .rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(readManagedDatabaseObservation(runner(true, false), MANAGED_OBSERVATION_SQL))
+      .rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(query).not.toHaveBeenCalled();
+    await expect(readManagedDatabaseObservation(runner(true), MANAGED_OBSERVATION_SQL)).resolves.toEqual([observation]);
+    expect(query).toHaveBeenCalledWith(MANAGED_OBSERVATION_SQL);
+    expect(release).toHaveBeenCalledTimes(3);
   });
 
   it('n’accepte qu’un seul cookie de session fournisseur', () => {
@@ -129,9 +147,13 @@ describe('Session managée : fournisseur fictif local et appariement strict', ()
   const service = (rows: { bound?: { id: number }[]; observation?: ManagedDatabaseObservation; roles?: string[] }) => {
     const queries: string[] = [];
     const users = {
+      manager: { connection: { createQueryRunner: () => ({
+        connect: async () => ({ connection: { stream: { encrypted: true, authorized: (rows.observation ?? observation).tls } } }),
+        query: async (sql: string) => { queries.push(sql); return [rows.observation ?? observation]; },
+        release: async () => undefined,
+      }) } },
       query: async (sql: string) => {
         queries.push(sql);
-        if (sql.includes('pg_stat_ssl')) return [rows.observation ?? observation];
         if (sql.includes('FROM public.users u')) return rows.bound ?? [];
         throw new Error(`Requête inattendue: ${sql}`);
       },
@@ -155,7 +177,7 @@ describe('Session managée : fournisseur fictif local et appariement strict', ()
       await expect(bound.auth.resolveManagedSession(`${MANAGED_SESSION_COOKIE}=fiction-session`))
         .resolves.toEqual({ id: 42, email: 'fiction@example.invalid', roles: ['ADMIN'] });
       // Une seule attestation de cible par processus, puis appariement par (issuer, subject).
-      expect(bound.queries.filter((sql) => sql.includes('pg_stat_ssl'))).toHaveLength(1);
+      expect(bound.queries.filter((sql) => sql === MANAGED_OBSERVATION_SQL)).toHaveLength(1);
       expect(bound.queries.some((sql) => sql.includes('neon_auth_issuer = $1'))).toBe(true);
 
       const unbound = service({ bound: [] });

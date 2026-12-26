@@ -82,8 +82,8 @@ export function managedProfile(env: NodeJS.ProcessEnv = process.env): ManagedPro
     }
 
     const dsn = new URL(env.DATABASE_URL ?? '');
-    // En fixture locale le suffixe de région vient du DSN fictif, pas de l'hôte mocké.
-    const dsnHost = mockHost ? dsn.hostname.startsWith(`${endpoint}-pooler`) : dsn.hostname === `${endpoint}-pooler${suffix}`;
+    // Production uses the same direct endpoint as the deploy-time identity check.
+    const dsnHost = mockHost ? dsn.hostname.startsWith(`${endpoint}.`) : dsn.hostname === `${endpoint}${suffix}`;
     const dsnOk = dsn.protocol === 'postgresql:' &&
       dsnHost && dsn.username === runtimeRole && !!dsn.password &&
       (!dsn.port || dsn.port === '5432') && dsn.pathname === `/${database}` &&
@@ -151,8 +151,32 @@ export function assertManagedTarget(profile: ManagedProfile, observed: ManagedDa
 }
 
 export const MANAGED_OBSERVATION_SQL = `SELECT current_database() AS database, current_user AS "loginRole",
-  current_setting('neon.branch_id', true) AS branch, current_setting('neon.endpoint_id', true) AS endpoint,
-  (SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()) AS tls`;
+  current_setting('neon.branch_id', true) AS branch, current_setting('neon.endpoint_id', true) AS endpoint`;
+
+type DatabaseWire = { connection?: { stream?: { encrypted?: boolean; authorized?: boolean } } };
+
+type ManagedQueryRunner = {
+  connect(): Promise<DatabaseWire>;
+  query(sql: string): Promise<Omit<ManagedDatabaseObservation, 'tls'>[]>;
+  release(): Promise<void>;
+};
+
+/** Neon terminates client TLS in its proxy; pg_stat_ssl describes the downstream hop. */
+export async function readManagedDatabaseObservation(
+  runner: ManagedQueryRunner,
+  sql: string,
+): Promise<ManagedDatabaseObservation[]> {
+  try {
+    const client = await runner.connect();
+    const peer = client?.connection?.stream;
+    if (peer?.encrypted !== true || peer.authorized !== true) {
+      throw new ServiceUnavailableException("Cible d'identité managée non attestée.");
+    }
+    return (await runner.query(sql)).map((row) => ({ ...row, tls: true }));
+  } finally {
+    await runner.release();
+  }
+}
 
 export async function attestManagedDatabase(
   profile: ManagedProfile,

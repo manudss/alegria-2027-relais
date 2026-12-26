@@ -17,7 +17,7 @@ const profileEnv = (): Record<string, string> => ({
   ALEGRIA_PROD_AUTH_ORIGIN: 'http://127.0.0.1:18729',
   ALEGRIA_PROD_AUTH_ISSUER: 'http://127.0.0.1:18729/allegria_prod_fiction/auth',
   ALEGRIA_PRODUCTION_STRICT_DB: 'true',
-  DATABASE_URL: 'postgresql://fiction_runtime:placeholder@ep-fiction-prod-pooler.eu-west-1.aws.neon.tech/allegria_prod_fiction?sslmode=verify-full',
+  DATABASE_URL: 'postgresql://fiction_runtime:placeholder@ep-fiction-prod.eu-west-1.aws.neon.tech/allegria_prod_fiction?sslmode=verify-full',
 });
 const stub = () => { for (const [key, value] of Object.entries(profileEnv())) vi.stubEnv(key, value); };
 const unstub = () => vi.unstubAllEnvs();
@@ -97,9 +97,14 @@ describe('Client managé : connexion, session, déconnexion contre un fournisseu
         signIn: vi.fn(async () => ({ user: { id: 'subject-inconnu', email: 'fiction@example.invalid' }, cookies: ['cookie'], cookie: `${MANAGED_SESSION_COOKIE}=fiction-value` })),
         signOut,
       };
-      const users = { query: async (sql: string) => (sql.includes('pg_stat_ssl')
-        ? [{ database: 'allegria_prod_fiction', loginRole: 'fiction_runtime', branch: 'br-fiction-prod', endpoint: 'ep-fiction-prod', tls: true }]
-        : []) };
+      const users = {
+        manager: { connection: { createQueryRunner: () => ({
+          connect: async () => ({ connection: { stream: { encrypted: true, authorized: true } } }),
+          query: async () => [{ database: 'allegria_prod_fiction', loginRole: 'fiction_runtime', branch: 'br-fiction-prod', endpoint: 'ep-fiction-prod' }],
+          release: async () => undefined,
+        }) } },
+        query: async () => [],
+      };
       const service = new AuthService(users as never, { find: async () => [] } as never, {} as never, neon as never);
       await expect(service.loginManaged('fiction@example.invalid', 'fixture-password')).rejects.toBeInstanceOf(UnauthorizedException);
       expect(signOut).toHaveBeenCalledWith(`${MANAGED_SESSION_COOKIE}=fiction-value`);

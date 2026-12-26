@@ -5,7 +5,7 @@ import { Repository } from 'typeorm';
 import { Role, User, UserRole } from '../entities';
 import { LoginDto } from './auth.types';
 import { verifyPassword } from './password.util';
-import { attestManagedDatabase, managedProfile, managedSessionCookie, managedSessionIdentity, type ManagedProfile } from './prod-managed-auth';
+import { attestManagedDatabase, managedProfile, managedSessionCookie, managedSessionIdentity, readManagedDatabaseObservation, type ManagedProfile } from './prod-managed-auth';
 import { NeonAuth } from './neon-auth';
 
 type SessionUser = {
@@ -98,7 +98,9 @@ export class AuthService {
 
   private async attestManagedTarget(profile: ManagedProfile): Promise<void> {
     if (this.managedAttested) return;
-    await attestManagedDatabase(profile, (sql) => this.usersRepository.query(sql));
+    await attestManagedDatabase(profile, (sql) => readManagedDatabaseObservation(
+      this.usersRepository.manager.connection.createQueryRunner(), sql,
+    ));
     this.managedAttested = true;
   }
 

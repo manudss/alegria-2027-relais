@@ -2,6 +2,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it } from 'vitest';
+// eslint-disable-next-line @nx/enforce-module-boundaries -- shared deployment fixture, test only
 import { applyIdentityFoundation } from '../../../../../../deploy/production/auth-profile-local/identity-foundation.mjs';
 import { defaultEffectiveForRoles } from '../access-rights/access-defaults';
 import { AccessRightsService } from '../access-rights/access-rights.service';

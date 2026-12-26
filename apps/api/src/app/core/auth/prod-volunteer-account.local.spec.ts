@@ -14,7 +14,7 @@ const profileEnv: Record<string, string> = {
   ALEGRIA_PROD_AUTH_ORIGIN: 'https://fiction.example.invalid',
   ALEGRIA_PROD_AUTH_ISSUER: 'https://ep-fiction-prod.neonauth.eu-west-1.aws.neon.tech/allegria_prod_fiction/auth',
   ALEGRIA_PRODUCTION_STRICT_DB: 'true',
-  DATABASE_URL: 'postgresql://fiction_runtime:placeholder@ep-fiction-prod-pooler.eu-west-1.aws.neon.tech/allegria_prod_fiction?sslmode=verify-full',
+  DATABASE_URL: 'postgresql://fiction_runtime:placeholder@ep-fiction-prod.eu-west-1.aws.neon.tech/allegria_prod_fiction?sslmode=verify-full',
 };
 
 async function withFixture(callback: (db: PGlite, controller: UsersController) => Promise<void>) {
