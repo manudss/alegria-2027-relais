@@ -9,7 +9,7 @@ net=$project-net
 pg=$project-db
 api=$project-api
 cleanup() {
-  docker rm -fv "$api" "$pg" || true
+  docker rm -fv "$api" "$pg" "$project-previous" || true
   docker network rm "$net" || true
 }
 trap cleanup EXIT
@@ -24,15 +24,55 @@ done
 docker exec "$pg" pg_isready -h 127.0.0.1 -U candidate -d candidate
 url="postgresql://candidate:candidate-only@$pg:5432/candidate"
 migrate() {
+  local image=${1:-$migration}
   docker run --rm --network "$net" --user node --cap-drop ALL --security-opt no-new-privileges \
     --memory 1g --cpus 1.5 -e NODE_ENV=production -e DB_SSL=false -e DATABASE_URL="$url" \
-    "$migration" npm run migration:run
+    "$image" npm run migration:run
 }
 sql() { docker exec "$pg" psql -X -qAt -v ON_ERROR_STOP=1 -U candidate -d candidate -c "$1"; }
+inventory() {
+  docker run --rm --network "$net" --user node --cap-drop ALL --security-opt no-new-privileges \
+    --memory 1g --cpus 1.5 -e NODE_ENV=production -e DB_SSL=false -e DATABASE_URL="$url" \
+    "$migration" node /app/deploy/production/release-cycle/migration-inventory.cjs
+}
+launch() {
+  local name=$1 image=$2
+  docker run -d --name "$name" --network "$net" --user node --cap-drop ALL --security-opt no-new-privileges \
+    --memory 1g --cpus 1.5 -e NODE_ENV=production -e DB_SSL=false -e DATABASE_URL="$url" \
+    -e CORS_ORIGIN=http://127.0.0.1:18084 -e PREVIEW_DEPLOYMENT=false -e FAMILY_MAIL_PROVIDER=disabled -e ALEGRIA_DISABLE_SWAGGER=true \
+    -e PREPROD_DISABLE_EXTERNAL_MAP_SERVICES=true -p 127.0.0.1::3000 "$image" >&2
+  docker port "$name" 3000/tcp
+}
+smoke() {
+  local base=$1
+  for _ in $(seq 1 45); do
+    if curl -fSs "$base/health"; then break; fi
+    sleep 2
+  done
+  bash "$(dirname "$0")/smoke.sh" "$base"
+}
 empty() {
   [[ $(sql 'SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM participants), (SELECT count(*) FROM document_links)') == '0|0|0' ]]
 }
+if [[ -n ${PREVIOUS_SHA-} ]]; then
+  [[ "$PREVIOUS_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+  [[ "$PREVIOUS_RUNTIME" =~ ^ghcr\.io/manudss/intranet-allegria-2027-vps-production@sha256:[a-f0-9]{64}$ &&
+     "$PREVIOUS_MIGRATION" =~ ^ghcr\.io/manudss/intranet-allegria-2027-vps-production@sha256:[a-f0-9]{64}$ ]]
+  migrate "$PREVIOUS_MIGRATION"
+  previous_base="http://$(launch "$project-previous" "$PREVIOUS_RUNTIME")"
+  smoke "$previous_base"
+  sql 'CREATE SCHEMA prior_release_rehearsal; CREATE TABLE prior_release_rehearsal.sentinel (id int); INSERT INTO prior_release_rehearsal.sentinel VALUES (117)'
+fi
 migrate
+[[ $(inventory | jq -er '.pending | tostring') == 0 ]]
+if [[ -n ${PREVIOUS_SHA-} ]]; then
+  [[ $(sql 'SELECT id FROM prior_release_rehearsal.sentinel') == 117 ]]
+  smoke "$previous_base"
+  # Restart rather than measuring only the already-running process after DDL.
+  docker restart "$project-previous"
+  smoke "$previous_base"
+  docker stop "$project-previous"
+fi
 empty
 before=$(sql 'SELECT count(*) FROM migrations')
 [[ "$before" =~ ^[1-9][0-9]*$ ]]
@@ -42,16 +82,8 @@ migrate
 [[ $(sql 'SELECT id FROM candidate_rehearsal.sentinel') == 907 ]]
 empty
 
-docker run -d --name "$api" --network "$net" --user node --cap-drop ALL --security-opt no-new-privileges \
-  --memory 1g --cpus 1.5 -e NODE_ENV=production -e DB_SSL=false -e DATABASE_URL="$url" \
-  -e CORS_ORIGIN=http://127.0.0.1:18084 -e PREVIEW_DEPLOYMENT=false -e FAMILY_MAIL_PROVIDER=disabled -e ALEGRIA_DISABLE_SWAGGER=true \
-  -e PREPROD_DISABLE_EXTERNAL_MAP_SERVICES=true -p 127.0.0.1::3000 "$runtime"
-base=http://$(docker port "$api" 3000/tcp)
-for _ in $(seq 1 45); do
-  if curl -fsS "$base/health"; then break; fi
-  sleep 2
-done
-if ! bash "$(dirname "$0")/smoke.sh" "$base"; then
+base="http://$(launch "$api" "$runtime")"
+if ! smoke "$base"; then
   docker logs --tail 150 "$api"
   exit 1
 fi
@@ -59,3 +91,6 @@ fi
 [[ $(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "$base/api/docs-json") == 404 ]]
 empty
 printf 'Validated %s migrations; replay unchanged; no users, participants or document links after API startup.\n' "$before"
+if [[ -n ${PREVIOUS_SHA-} ]]; then
+  jq -n --arg previous "$PREVIOUS_SHA" --arg candidate "$GITHUB_SHA" '{previous_sha:$previous, candidate_sha:$candidate, previous_runtime_expanded_schema:"pass", previous_runtime_rehearsal:"measured"}' > migration-evidence.json
+fi
