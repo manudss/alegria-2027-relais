@@ -663,6 +663,9 @@ export class AuthApiService {
   startGoogle() {
     return this.http.post<{ url: string }>('/api/auth/social/start', { surface: 'web' });
   }
+  resendVerification() {
+    return this.http.post<void>('/api/auth/verify-email/resend', { surface: 'web' });
+  }
 }
 
 // ─── Tableau de bord opérationnel Jour J ─────────────────────────────────────

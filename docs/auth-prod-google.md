@@ -13,13 +13,14 @@ Suite de `docs/auth-prod-liens-connexion.md`. Cette PR s'empile sur celle des li
 
 | Réglage | Valeur attendue | Pourquoi |
 | --- | --- | --- |
-| Fournisseur Google | clés propres au projet (Google Cloud), jamais les clés partagées de Neon | les clés partagées ne doivent pas servir à des utilisateurs réels |
+| Fournisseur Google | clés partagées de Neon pour la recette, puis client propre au projet (Google Cloud) | décision d'Emmanuel du 27/12 : tester d'abord avec les clés partagées. Elles affichent le nom de Neon sur l'écran de consentement et ne doivent pas servir aux vrais utilisateurs : à remplacer avant l'ouverture réelle. |
 | URI de redirection autorisée | `{NEON_AUTH_BASE_URL}/callback/google` | c'est l'URI du fournisseur, pas l'adresse de l'application |
 | Domaines de confiance | `https://intranet.alegria2027.fr`, `https://m.alegria2027.fr` | l'URL de retour doit être autorisée |
 
 Côté service applicatif : `ALEGRIA_PROD_AUTH_GOOGLE_ENABLED=true`.
-Le rattachement des comptes existants reste fermé tant qu'Emmanuel n'a pas tranché :
-`ALEGRIA_PROD_AUTH_GOOGLE_LINK_EMAIL=true` l'active.
+Le rattachement des comptes existants a été accepté par Emmanuel le 27/12 :
+`ALEGRIA_PROD_AUTH_GOOGLE_LINK_EMAIL=true` l'active. Il reste fermé par défaut pour que
+l'ouverture soit un geste explicite, après la recette.
 
 ## Règle de rattachement
 

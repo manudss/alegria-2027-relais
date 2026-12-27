@@ -1,4 +1,4 @@
-import { Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -10,11 +10,14 @@ import { NeonAuth } from './neon-auth';
 import { authMailEnabled, authMailOrigin, callbackOrigin, loginPage, validMailValue, type MailSurface } from './auth-mail';
 import { MagicMailAttempt, newMagicAttempt } from './magic-mail-attempt';
 import { googleEnabled, googleLinkVerifiedEmail } from './auth-social';
+import { emailVerificationEnabled } from './auth-verification';
 
 type SessionUser = {
   id: number;
   email: string;
   roles: string[];
+  /** Le fournisseur atteste que l'adresse est validée ; l'accès n'en dépend pas. */
+  emailVerified?: boolean;
 };
 
 @Injectable()
@@ -216,6 +219,61 @@ export class AuthService {
   }
 
   /**
+   * Demande d'envoi du lien de validation, pour l'adresse du compte connecté
+   * uniquement : jamais une adresse fournie par l'appelant.
+   */
+  async requestVerificationEmail(
+    email: string,
+    surface: MailSurface,
+    requestOrigin: string | undefined,
+  ): Promise<void> {
+    const origin = callbackOrigin(requestOrigin);
+    if (!emailVerificationEnabled() || !origin) {
+      throw new ServiceUnavailableException('Validation d’adresse non configurée.');
+    }
+    const address = email.trim().toLowerCase();
+    const account = await this.usersRepository.findOneBy({ email: address, isActive: true });
+    if (!account?.neonAuthId) return;
+    await this.neon.sendVerificationEmail(address, `${origin}/api/auth/verify-email/callback/${surface}`);
+  }
+
+  /**
+   * Invitation d'un compte existant : envoie un lien de connexion à l'adresse du
+   * compte, jamais à une adresse fournie par l'appelant. Un seul courriel, une
+   * seule action pour le bénévole : il clique, il entre, et son adresse est prouvée.
+   */
+  async sendInvitation(userId: number, surface: MailSurface, requestOrigin: string | undefined): Promise<void> {
+    const origin = callbackOrigin(requestOrigin);
+    if (!authMailEnabled() || !origin) throw new ServiceUnavailableException('Envoi des invitations non configuré.');
+    const user = await this.usersRepository.findOneBy({ id: userId });
+    if (!user || !user.isActive) throw new NotFoundException('Compte introuvable ou inactif.');
+    if (!user.neonAuthId || !user.neonAuthIssuer) {
+      throw new ServiceUnavailableException('Ce compte n’est pas rattaché à la connexion actuelle.');
+    }
+    const callback = new URL(`/api/auth/invite/callback/${surface}`, origin);
+    await this.neon.requestMagicLink(user.email, callback.href, `${origin}${loginPage(surface)}?auth=invite-error`);
+  }
+
+  /**
+   * Retour du lien d'invitation : le fournisseur valide son lien, le compte doit
+   * exister et être actif, puis l'adresse est marquée validée — c'est la preuve
+   * demandée par Emmanuel : cliquer le lien reçu prouve l'adresse.
+   */
+  async finishInvitation(verifier: unknown): Promise<string[] | null> {
+    const session = await this.neon.exchangeEmailVerifier(verifier);
+    if (!session) return null;
+    const user = await this.resolveManagedSession(session.cookie);
+    if (!user) {
+      await this.neon.signOut(session.cookie).catch(() => undefined);
+      return null;
+    }
+    if (session.user.emailVerified !== true) {
+      await this.neon.markEmailVerified(session.user.id).catch(() => undefined);
+    }
+    return session.cookies;
+  }
+
+  /**
    * Session Better Auth gérée par Neon. Fermée par défaut : sans profil attesté
    * (et sans cible de base vérifiée), aucune session managée n'est acceptée et
    * la connexion historique reste le seul chemin. Aucun repli sur un e-mail.
@@ -237,7 +295,9 @@ export class AuthService {
     if (!profile || !cookie || managedSessionCookie(cookie) !== cookie) return null;
     await this.attestManagedTarget(profile);
     const identity = await managedSessionIdentity(profile, cookie);
-    if (!identity || identity.emailVerified !== true) return null;
+    // La connexion n'exige plus une adresse validée : le bandeau la demande, mais
+    // un compte légitime ne perd pas l'accès. La validation reste visible dans la session.
+    if (!identity) return null;
     const [bound] = await this.usersRepository.query(
       `SELECT u.id FROM public.users u
         WHERE u."isActive" AND u.neon_auth_issuer = $1 AND u.neon_auth_id = $2`,
@@ -245,7 +305,14 @@ export class AuthService {
     );
     if (!Number.isSafeInteger(bound?.id) || bound.id <= 0) return null;
     const roles = await this.findUserRoleCodes(bound.id);
-    return { issuer: profile.issuer, subject: identity.id, user: { id: bound.id, email: identity.email, roles } };
+    // Le champ est indispensable au bandeau de validation côté web : sans lui, une
+    // adresse non validée n'affiche aucune demande. Il vient du fournisseur, qui
+    // l'atteste dans la session ; l'accès, lui, n'en dépend pas.
+    return {
+      issuer: profile.issuer,
+      subject: identity.id,
+      user: { id: bound.id, email: identity.email, roles, emailVerified: identity.emailVerified === true },
+    };
   }
 
   private async attestManagedTarget(profile: ManagedProfile): Promise<void> {
