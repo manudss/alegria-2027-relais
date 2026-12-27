@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { User } from '../entities';
 import { CreateUserDto, UpdateUserDto } from './auth.types';
 import { hashPassword } from './password.util';
-import { managedProfile } from './prod-managed-auth';
+import { NeonAuth } from './neon-auth';
+import { attestManagedDatabase, managedProfile, readManagedDatabaseObservation, type ManagedProfile } from './prod-managed-auth';
 
 export interface UserSearchParams {
   q?: string;
@@ -39,7 +40,72 @@ export class UsersService {
   constructor(
     @InjectRepository(User)
     private readonly usersRepository: Repository<User>,
+    private readonly neon: NeonAuth,
   ) {}
+
+  /**
+   * Transaction pouvant créer des comptes de connexion : si elle échoue, les comptes
+   * créés chez le fournisseur pendant son déroulement sont retirés.
+   */
+  private async accountTransaction<T>(work: (manager: EntityManager, created: string[]) => Promise<T>): Promise<T> {
+    const created: string[] = [];
+    try {
+      return await this.usersRepository.manager.transaction((manager) => work(manager, created));
+    } catch (error) {
+      if (created.length) await this.discardManagedAccounts(created);
+      throw error;
+    }
+  }
+
+  private async discardManagedAccounts(ids: string[]): Promise<void> {
+    try {
+      const admin = await this.neon.administrator();
+      try {
+        for (const id of ids) await admin.remove(id);
+      } finally {
+        await admin.close();
+      }
+    } catch {
+      new Logger(UsersService.name).error(`Compte de connexion orphelin à retirer : ${ids.join(', ')}`);
+    }
+  }
+
+  /** Compte chez le fournisseur, rattaché strictement par (issuer, subject). */
+  private async createManagedUser(
+    profile: ManagedProfile,
+    manager: EntityManager,
+    mail: string,
+    created: string[],
+  ): Promise<{ userId: number; provisionalPassword: string | null }> {
+    const [existing] = await manager.query(
+      `SELECT id, neon_auth_issuer, neon_auth_id FROM users WHERE email = $1 FOR UPDATE`, [mail]);
+    if (existing) {
+      // Jamais de rattachement d'un compte existant d'après son seul e-mail.
+      if (existing.neon_auth_issuer !== profile.issuer || !existing.neon_auth_id) {
+        throw new ConflictException('Ce compte Alegria existe sans rattachement à la connexion actuelle.');
+      }
+      return { userId: Number(existing.id), provisionalPassword: null };
+    }
+    await attestManagedDatabase(profile, (sql) => readManagedDatabaseObservation(
+      this.usersRepository.manager.connection.createQueryRunner(), sql,
+    ));
+    const provisional = this.provisionalPassword();
+    const admin = await this.neon.administrator();
+    let subject: string;
+    try {
+      subject = (await admin.create(mail, provisional)).id;
+      created.push(subject);
+    } finally {
+      await admin.close();
+    }
+    // passwordHash reste obligatoire : empreinte d'un secret aléatoire jamais communiqué.
+    const [row] = await manager.query(
+      `INSERT INTO users (email, "passwordHash", "isActive", neon_auth_issuer, neon_auth_id)
+       VALUES ($1, $2, true, $3, $4) RETURNING id`,
+      [mail, hashPassword(randomBytes(32).toString('base64url')), profile.issuer, subject],
+    );
+    return { userId: Number(row.id), provisionalPassword: provisional };
+  }
 
   async create(dto: CreateUserDto): Promise<User> {
     const user = this.usersRepository.create({
@@ -232,52 +298,49 @@ export class UsersService {
     return randomBytes(9).toString('base64url');
   }
 
+  private async createLocalUser(manager: EntityManager, mail: string): Promise<{ userId: number; provisionalPassword: string | null }> {
+    const [existing] = await manager.query(`SELECT id FROM users WHERE email = $1`, [mail]);
+    if (existing) return { userId: Number(existing.id), provisionalPassword: null };
+    const provisional = this.provisionalPassword();
+    const [row] = await manager.query(
+      `INSERT INTO users (email, "passwordHash", "isActive") VALUES ($1, $2, true) RETURNING id`,
+      [mail, hashPassword(provisional)],
+    );
+    return { userId: Number(row.id), provisionalPassword: provisional };
+  }
+
   /** Crée (ou retrouve par email) le compte d'une fiche, lui donne le rôle ANIMATOR et le lie. */
   private async createAccountForVolunteer(
-    manager: import('typeorm').EntityManager,
+    manager: EntityManager,
     volunteerId: number,
     email: string,
+    created: string[],
   ): Promise<{ userId: number; provisionalPassword: string | null }> {
-    // Avec une identité managée attestée, un compte local à mot de passe provisoire
-    // serait inutilisable : la création reste fermée tant que le rattachement et le
-    // canal d'invitation ne sont pas décidés. La transaction annule la fiche créée.
-    if (managedProfile()) {
-      throw new ServiceUnavailableException('Création de compte managé non configurée.');
-    }
     const mail = email.toLowerCase().trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) throw new BadRequestException("L'adresse email est invalide");
-    let provisional: string | null = null;
-    const [existing] = await manager.query(`SELECT id FROM users WHERE email = $1`, [mail]);
-    let userId: number;
-    if (existing) {
-      userId = Number(existing.id);
-      const [taken] = await manager.query(`SELECT id FROM volunteers WHERE user_id = $1 AND id <> $2`, [userId, volunteerId]);
-      if (taken) throw new ConflictException('Cet email a déjà un compte lié à une autre fiche.');
-    } else {
-      provisional = this.provisionalPassword();
-      const [row] = await manager.query(
-        `INSERT INTO users (email, "passwordHash", "isActive") VALUES ($1, $2, true) RETURNING id`,
-        [mail, hashPassword(provisional)],
-      );
-      userId = Number(row.id);
-    }
+    const profile = managedProfile();
+    const { userId, provisionalPassword } = profile
+      ? await this.createManagedUser(profile, manager, mail, created)
+      : await this.createLocalUser(manager, mail);
+    const [taken] = await manager.query(`SELECT id FROM volunteers WHERE user_id = $1 AND id <> $2`, [userId, volunteerId]);
+    if (taken) throw new ConflictException('Cet email a déjà un compte lié à une autre fiche.');
     await manager.query(`UPDATE volunteers SET user_id = $1 WHERE id = $2`, [userId, volunteerId]);
     await manager.query(
       `INSERT INTO user_roles (user_id, role_id) SELECT $1, id FROM roles WHERE code = 'ANIMATOR' ON CONFLICT DO NOTHING`,
       [userId],
     );
-    return { userId, provisionalPassword: provisional };
+    return { userId, provisionalPassword };
   }
 
   /** Crée le compte d'une fiche existante (rôle ANIMATOR par défaut, comme les bénévoles validés). */
   async createAccountFor(volunteerId: number, email?: string) {
-    return this.usersRepository.manager.transaction(async (manager) => {
+    return this.accountTransaction(async (manager, created) => {
       const [vol] = await manager.query(`SELECT id, email, user_id FROM volunteers WHERE id = $1`, [volunteerId]);
       if (!vol) throw new NotFoundException(`Fiche bénévole ${volunteerId} introuvable`);
       if (vol.user_id !== null) throw new ConflictException('Cette fiche a déjà un compte.');
       const mail = email ?? vol.email;
       if (!mail) throw new BadRequestException("Un email est nécessaire pour créer le compte.");
-      return this.createAccountForVolunteer(manager, volunteerId, mail);
+      return this.createAccountForVolunteer(manager, volunteerId, mail, created);
     });
   }
 
@@ -288,14 +351,14 @@ export class UsersService {
     if (!firstName || !lastName) throw new BadRequestException('Prénom et nom obligatoires.');
     const email = String(input.email ?? '').trim() || null;
     const phone = String(input.phone ?? '').trim().slice(0, 40) || null;
-    return this.usersRepository.manager.transaction(async (manager) => {
+    return this.accountTransaction(async (manager, created) => {
       const [row] = await manager.query(
         `INSERT INTO volunteers ("firstName", "lastName", email, phone) VALUES ($1, $2, $3, $4) RETURNING id`,
         [firstName, lastName, email, phone],
       );
       const volunteerId = Number(row.id);
       if (input.createAccount && email) {
-        const acc = await this.createAccountForVolunteer(manager, volunteerId, email);
+        const acc = await this.createAccountForVolunteer(manager, volunteerId, email, created);
         return { volunteerId, ...acc };
       }
       return { volunteerId, userId: null, provisionalPassword: null };
@@ -312,7 +375,7 @@ export class UsersService {
 
   /** Valide une candidature : fiche bénévole + compte + rôle ANIMATOR. Aucun email envoyé. */
   async approveApplication(id: number) {
-    return this.usersRepository.manager.transaction(async (manager) => {
+    return this.accountTransaction(async (manager, created) => {
       const [app] = await manager.query(`SELECT * FROM volunteer_applications WHERE id = $1 FOR UPDATE`, [id]);
       if (!app) throw new NotFoundException('Candidature introuvable.');
       if (app.status !== 'PENDING') throw new BadRequestException('Candidature déjà traitée.');
@@ -320,7 +383,7 @@ export class UsersService {
         `INSERT INTO volunteers ("firstName", "lastName", email, phone) VALUES ($1, $2, $3, $4) RETURNING id`,
         [app.firstName, app.lastName, app.email, app.phone],
       );
-      const acc = await this.createAccountForVolunteer(manager, Number(row.id), app.email);
+      const acc = await this.createAccountForVolunteer(manager, Number(row.id), app.email, created);
       await manager.query(`UPDATE volunteer_applications SET status = 'APPROVED' WHERE id = $1`, [id]);
       return { volunteerId: Number(row.id), ...acc };
     });
