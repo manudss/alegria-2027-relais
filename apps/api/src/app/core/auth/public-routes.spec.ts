@@ -78,6 +78,7 @@ describe('public routes allow-list', () => {
         'POST /auth/password-reset/complete',
         'POST /auth/social/start',
         'GET /auth/social/callback/:surface',
+        'GET /auth/verify-email/callback/:surface',
         'GET /sso/team/login',
         'POST /sso/team/login',
         'GET /sso/team/consent',

@@ -10,11 +10,14 @@ import { NeonAuth } from './neon-auth';
 import { authMailEnabled, authMailOrigin, callbackOrigin, loginPage, validMailValue, type MailSurface } from './auth-mail';
 import { MagicMailAttempt, newMagicAttempt } from './magic-mail-attempt';
 import { googleEnabled, googleLinkVerifiedEmail } from './auth-social';
+import { emailVerificationEnabled } from './auth-verification';
 
 type SessionUser = {
   id: number;
   email: string;
   roles: string[];
+  /** Le fournisseur atteste que l'adresse est validée ; l'accès n'en dépend pas. */
+  emailVerified?: boolean;
 };
 
 @Injectable()
@@ -216,6 +219,25 @@ export class AuthService {
   }
 
   /**
+   * Demande d'envoi du lien de validation, pour l'adresse du compte connecté
+   * uniquement : jamais une adresse fournie par l'appelant.
+   */
+  async requestVerificationEmail(
+    email: string,
+    surface: MailSurface,
+    requestOrigin: string | undefined,
+  ): Promise<void> {
+    const origin = callbackOrigin(requestOrigin);
+    if (!emailVerificationEnabled() || !origin) {
+      throw new ServiceUnavailableException('Validation d’adresse non configurée.');
+    }
+    const address = email.trim().toLowerCase();
+    const account = await this.usersRepository.findOneBy({ email: address, isActive: true });
+    if (!account?.neonAuthId) return;
+    await this.neon.sendVerificationEmail(address, `${origin}/api/auth/verify-email/callback/${surface}`);
+  }
+
+  /**
    * Session Better Auth gérée par Neon. Fermée par défaut : sans profil attesté
    * (et sans cible de base vérifiée), aucune session managée n'est acceptée et
    * la connexion historique reste le seul chemin. Aucun repli sur un e-mail.
@@ -237,7 +259,9 @@ export class AuthService {
     if (!profile || !cookie || managedSessionCookie(cookie) !== cookie) return null;
     await this.attestManagedTarget(profile);
     const identity = await managedSessionIdentity(profile, cookie);
-    if (!identity || identity.emailVerified !== true) return null;
+    // La connexion n'exige plus une adresse validée : le bandeau la demande, mais
+    // un compte légitime ne perd pas l'accès. La validation reste visible dans la session.
+    if (!identity) return null;
     const [bound] = await this.usersRepository.query(
       `SELECT u.id FROM public.users u
         WHERE u."isActive" AND u.neon_auth_issuer = $1 AND u.neon_auth_id = $2`,

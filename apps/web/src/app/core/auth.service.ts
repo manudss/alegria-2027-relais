@@ -39,6 +39,9 @@ export class AuthService {
   startGoogle() {
     return this.api.startGoogle();
   }
+  resendVerification() {
+    return this.api.resendVerification();
+  }
   login(credentials: LoginCredentials) {
     // La session est vérifiée auprès du serveur avant d'être considérée établie :
     // une réponse de connexion sans cookie utilisable (API sans profil managé, ou

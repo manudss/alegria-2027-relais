@@ -44,6 +44,9 @@ export class AuthService {
   startGoogle() {
     return this.api.startGoogle();
   }
+  resendVerification() {
+    return this.api.resendVerification();
+  }
   login(credentials: LoginCredentials) {
     return this.api.login(credentials).pipe(
       switchMap(() => this.api.getCurrentUser()),

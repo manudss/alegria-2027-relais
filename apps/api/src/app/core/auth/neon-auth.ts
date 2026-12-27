@@ -113,6 +113,12 @@ export class NeonAuth {
     return url;
   }
 
+  /** Demande l'envoi du lien de validation de l'adresse e-mail. */
+  async sendVerificationEmail(email: string, callbackURL: string): Promise<void> {
+    const response = await this.request('send-verification-email', { body: { email, callbackURL }, proxy: true });
+    if (!response.ok) throw new ServiceUnavailableException('Envoi du lien de validation indisponible.');
+  }
+
   /**
    * Échange le vérificateur renvoyé par le fournisseur contre une session.
    *
