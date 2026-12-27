@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { TuiCheckbox, TuiNotification } from '@taiga-ui/core';
@@ -10,6 +10,9 @@ import { TuiChip } from '@taiga-ui/kit';
 import { MODULE_LABELS } from '../../core/route-modules';
 import { DataTableAction, DataTableActionEvent, DataTableColumn } from '../../shared/data-table';
 import { SelectFieldComponent, SelectOption } from '../../shared/select-field.component';
+
+/** Durée d'affichage du mot de passe provisoire, en secondes. */
+const CREATED_VISIBLE_SECONDS = 120;
 import { SHARED_IMPORTS } from '../../shared/shared-imports';
 
 const VOLUNTEER_SAVE_TIMEOUT_MS = 40_000;
@@ -113,13 +116,24 @@ type AccessRequest = {
       }
 
       @if (created(); as c) {
-        <div tuiNotification appearance="positive" role="status">
+        <div tuiNotification appearance="positive" role="status" class="created">
           <h3 class="tui-notification-title">Compte créé pour {{ c.email }}</h3>
           @if (c.password) {
-            Mot de passe provisoire, à communiquer vous-même, affiché une seule fois : <code>{{ c.password }}</code>. Rôle donné : Animateur.
+            <p class="created-label">Mot de passe provisoire, à communiquer vous-même :</p>
+            <div class="created-password">
+              <code class="created-value">{{ c.password }}</code>
+              <button tuiButton size="s" appearance="secondary" type="button" (click)="copyPassword(c.password)">
+                {{ copied() ? 'Copié' : 'Copier' }}
+              </button>
+              <button tuiButton size="s" appearance="flat" type="button" (click)="hideCreated()">Masquer</button>
+            </div>
+            <p class="created-hint">
+              Affiché une seule fois. Ce message disparaît dans {{ secondsLeft() }} s.
+            </p>
           } @else {
-            Cet e-mail avait déjà un compte : il a été lié, son mot de passe n’a pas changé. Rôle donné : Animateur.
+            <p>Cet e-mail avait déjà un compte : il a été lié, son mot de passe n’a pas changé.</p>
           }
+          <p class="created-hint">Rôle donné : Animateur.</p>
         </div>
       }
 
@@ -312,7 +326,11 @@ type AccessRequest = {
     }
   `,
 })
-export class UtilisateursPage implements OnInit {
+export class UtilisateursPage implements OnInit, OnDestroy {
+  ngOnDestroy(): void {
+    this.stopHideCountdown();
+  }
+
   private readonly http = inject(HttpClient);
   protected readonly notice = signal<{ text: string; appearance: 'positive' | 'negative' } | null>(null);
   private readonly confirm = inject(ConfirmDialogService);
@@ -336,6 +354,10 @@ export class UtilisateursPage implements OnInit {
   protected readonly override = computed(() => this.overrides().find((o) => o.id === this.selectedKey()) ?? null);
   protected readonly request = computed(() => this.requests().find((r) => r.id === this.selectedKey()) ?? null);
   protected readonly created = signal<{ email: string; password: string | null } | null>(null);
+  /** Mot de passe provisoire : copie et disparition automatique, il ne reste pas à l'écran. */
+  protected readonly copied = signal(false);
+  protected readonly secondsLeft = signal(CREATED_VISIBLE_SECONDS);
+  private hideTimer: ReturnType<typeof setInterval> | null = null;
   protected readonly accountEmail = signal('');
   protected readonly grantModule = signal('');
   protected readonly grantLevel = signal('VIEW');
@@ -553,8 +575,43 @@ export class UtilisateursPage implements OnInit {
     else this.rejectApplication(event.row);
   }
 
+  /** Le mot de passe provisoire n'est affiché qu'un temps : il ne doit pas rester à l'écran. */
   private showCreated(email: string, r: Created): void {
     this.created.set({ email, password: r.provisionalPassword });
+    this.copied.set(false);
+    this.startHideCountdown();
+  }
+
+  private startHideCountdown(): void {
+    this.stopHideCountdown();
+    this.secondsLeft.set(CREATED_VISIBLE_SECONDS);
+    this.hideTimer = setInterval(() => {
+      const left = this.secondsLeft() - 1;
+      if (left <= 0) {
+        this.hideCreated();
+        return;
+      }
+      this.secondsLeft.set(left);
+    }, 1000);
+  }
+
+  private stopHideCountdown(): void {
+    if (this.hideTimer) clearInterval(this.hideTimer);
+    this.hideTimer = null;
+  }
+
+  protected hideCreated(): void {
+    this.stopHideCountdown();
+    this.created.set(null);
+  }
+
+  protected copyPassword(password: string): void {
+    const clipboard = globalThis.navigator?.clipboard;
+    if (!clipboard) return this.fail('Copie impossible : sélectionnez le mot de passe à la main.');
+    clipboard.writeText(password).then(
+      () => this.copied.set(true),
+      () => this.fail('Copie impossible : sélectionnez le mot de passe à la main.'),
+    );
   }
 
   protected addVolunteer(): void {
