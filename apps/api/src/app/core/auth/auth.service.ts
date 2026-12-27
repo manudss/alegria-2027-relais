@@ -7,6 +7,8 @@ import { LoginDto } from './auth.types';
 import { verifyPassword } from './password.util';
 import { attestManagedDatabase, managedProfile, managedSessionCookie, managedSessionIdentity, readManagedDatabaseObservation, type ManagedProfile } from './prod-managed-auth';
 import { NeonAuth } from './neon-auth';
+import { authMailEnabled, authMailOrigin, callbackOrigin, loginPage, validMailValue, type MailSurface } from './auth-mail';
+import { MagicMailAttempt, newMagicAttempt } from './magic-mail-attempt';
 
 type SessionUser = {
   id: number;
@@ -17,6 +19,7 @@ type SessionUser = {
 @Injectable()
 export class AuthService {
   private readonly sessions = new Map<string, SessionUser>();
+  private readonly logger = new Logger(AuthService.name);
   private managedAttested = false;
 
   constructor(
@@ -27,6 +30,7 @@ export class AuthService {
     @InjectRepository(Role)
     private readonly rolesRepository: Repository<Role>,
     private readonly neon: NeonAuth = new NeonAuth(),
+    private readonly magicAttempts?: MagicMailAttempt,
   ) {}
 
   async login(dto: LoginDto) {
@@ -73,6 +77,64 @@ export class AuthService {
 
   logoutManaged(header: string | undefined) {
     return this.neon.signOut(managedSessionCookie(header));
+  }
+
+  /**
+   * Demande d'envoi d'un lien (réinitialisation ou connexion).
+   *
+   * Réponse uniforme : une adresse inconnue, un compte sans rattachement ou un
+   * envoi refusé par le fournisseur produisent exactement la même réponse que le
+   * cas nominal. Aucun courriel ne part vers une adresse qui n'est pas un compte
+   * Alegria actif et rattaché : c'est ce qui protège la réputation d'envoi.
+   */
+  async requestAuthMail(
+    email: string,
+    surface: MailSurface,
+    kind: 'reset' | 'magic',
+    requestOrigin: string | undefined,
+  ): Promise<string[]> {
+    const attempt = kind === 'magic' ? newMagicAttempt() : null;
+    const acknowledgement = attempt ? [attempt.cookie] : [];
+    const origin = callbackOrigin(requestOrigin);
+    if (!authMailEnabled() || !origin) return acknowledgement;
+    const address = email.trim().toLowerCase();
+    const account = await this.usersRepository.findOneBy({ email: address, isActive: true });
+    if (!account?.neonAuthId || !account.neonAuthIssuer) return acknowledgement;
+    try {
+      if (kind === 'reset') {
+        await this.neon.requestPasswordReset(address, `${origin}/api/auth/password-reset/callback/${surface}`);
+      } else if (attempt && this.magicAttempts) {
+        await this.magicAttempts.remember(attempt, account.neonAuthId, surface);
+        const callback = new URL(`/api/auth/magic-link/callback/${surface}`, origin);
+        callback.searchParams.set('attempt', attempt.id);
+        await this.neon.requestMagicLink(address, callback.href, `${origin}${loginPage(surface)}?auth=magic-error`);
+      }
+    } catch {
+      this.logger.warn('Le fournisseur n’a pas confirmé une demande de lien de connexion.');
+    }
+    return acknowledgement;
+  }
+
+  resetPassword(token: string, newPassword: string) {
+    return this.neon.resetPassword(token, newPassword);
+  }
+
+  /**
+   * Fin du lien magique : la preuve navigateur est consommée avant l'échange,
+   * puis le compte Alegria doit correspondre exactement à l'identité du fournisseur.
+   */
+  async finishMagicLink(verifier: unknown, attempt: unknown, header: string | undefined, surface: MailSurface) {
+    if (!validMailValue(verifier) || !verifier.startsWith('ml-') || !this.magicAttempts) return null;
+    const subject = await this.magicAttempts.take(attempt, header, surface);
+    if (!subject) return null;
+    const session = await this.neon.exchangeEmailVerifier(verifier);
+    if (!session) return null;
+    const user = session.user.id === subject ? await this.resolveManagedSession(session.cookie) : null;
+    if (!user) {
+      await this.neon.signOut(session.cookie).catch(() => undefined);
+      return null;
+    }
+    return session.cookies;
   }
 
   /**

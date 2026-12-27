@@ -440,6 +440,13 @@ export interface LoginCredentials {
   email: string;
   password: string;
 }
+export interface AuthMethods {
+  password: boolean;
+  magicLink: boolean;
+  passwordReset: boolean;
+  google: boolean;
+  emailVerification: boolean;
+}
 export interface LoginResponse {
   user: User;
 }

@@ -1,10 +1,44 @@
-import { Body, Controller, Header, HttpCode, Post, Req, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Header, HttpCode, NotFoundException, Param, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { assertManagedOrigin, managedProfile } from './prod-managed-auth';
 import { AuthService } from './auth.service';
 import { LoginDto } from './auth.types';
 import { Public } from './public.decorator';
+import { CLEAR_RESET_COOKIE, RESET_COOKIE, RESET_COOKIE_ATTRS, authMailEnabled, loginPage, mailSurface, resetContext, validMailValue, type MailSurface } from './auth-mail';
+import { CLEAR_MAGIC_ATTEMPT } from './magic-mail-attempt';
+
+/** Contrôle linéaire, sans expression régulière : aucune longueur ne peut faire dérailler le serveur. */
+function validEmail(value: string): boolean {
+  if (value.length === 0 || value.length > 254) return false;
+  const at = value.indexOf('@');
+  if (at <= 0 || at !== value.lastIndexOf('@') || at === value.length - 1) return false;
+  const local = value.slice(0, at);
+  const domain = value.slice(at + 1);
+  if (local.length > 64 || domain.length > 253) return false;
+  if (domain.startsWith('.') || domain.endsWith('.') || !domain.includes('.')) return false;
+  for (const part of domain.split('.')) if (part.length === 0) return false;
+  for (const character of value) {
+    const code = character.charCodeAt(0);
+    if (code <= 32 || code === 127) return false;
+  }
+  return true;
+}
+
+/** Corps d'une demande de lien : adresse valide et écran d'origine connu. */
+function mailRequest(body: { email?: unknown; surface?: unknown }) {
+  const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const surface = mailSurface(body?.surface);
+  if (!validEmail(email)) throw new BadRequestException('Adresse e-mail invalide.');
+  if (!surface) throw new BadRequestException('Écran inconnu.');
+  return { email, surface };
+}
+
+/** Les liens ne sont servis que lorsque le mode d'envoi est ouvert. */
+function mailEnabled(): void {
+  if (!authMailEnabled()) throw new NotFoundException();
+}
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -42,5 +76,108 @@ export class AuthController {
     if (!managedProfile()) return;
     assertManagedOrigin(req.headers.origin);
     res.setHeader('Set-Cookie', await this.authService.logoutManaged(req.headers.cookie));
+  }
+
+  /**
+   * Méthodes réellement disponibles : l'écran de connexion n'affiche que celles
+   * que le serveur confirme, jamais un bouton qui échouerait.
+   */
+  @Public()
+  @Get('methods')
+  @Header('Cache-Control', 'private, no-store')
+  methods() {
+    const mail = authMailEnabled();
+    return {
+      password: !!managedProfile(),
+      magicLink: mail,
+      passwordReset: mail,
+      google: false,
+      emailVerification: false,
+    };
+  }
+
+  @Public()
+  @Post('password-reset/request')
+  @HttpCode(202)
+  @Header('Cache-Control', 'private, no-store')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ 'auth-mail': { limit: 5, ttl: 600000 } })
+  async requestPasswordReset(@Body() body: { email?: unknown; surface?: unknown }, @Req() req: Request) {
+    mailEnabled();
+    assertManagedOrigin(req.headers.origin);
+    const { email, surface } = mailRequest(body);
+    await this.authService.requestAuthMail(email, surface, 'reset', req.headers.origin);
+  }
+
+  /** Retour du lien de réinitialisation : le jeton reste hors de l'URL affichée. */
+  @Public()
+  @Get('password-reset/callback/:surface')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  resetCallback(@Param('surface') surface: string, @Req() req: Request, @Res() res: Response) {
+    mailEnabled();
+    const known = mailSurface(surface);
+    if (!known) throw new NotFoundException();
+    const token = req.query['token'];
+    if (req.query['error'] || !validMailValue(token)) {
+      res.setHeader('Set-Cookie', CLEAR_RESET_COOKIE);
+      res.redirect(303, `${loginPage(known)}?auth=reset-error`);
+      return;
+    }
+    res.setHeader('Set-Cookie', `${RESET_COOKIE}=${token}; ${RESET_COOKIE_ATTRS}; Max-Age=600`);
+    res.redirect(303, `${loginPage(known)}?auth=reset`);
+  }
+
+  @Public()
+  @Post('password-reset/complete')
+  @HttpCode(204)
+  @Header('Cache-Control', 'private, no-store')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ 'auth-mail': { limit: 8, ttl: 600000 } })
+  async completePasswordReset(@Body() body: { newPassword?: unknown }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    mailEnabled();
+    assertManagedOrigin(req.headers.origin);
+    const token = resetContext(req.headers.cookie);
+    const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
+    if (newPassword.length < 12 || newPassword.length > 128) {
+      throw new BadRequestException('Le nouveau mot de passe doit contenir entre 12 et 128 caractères.');
+    }
+    const accepted = token ? await this.authService.resetPassword(token, newPassword) : false;
+    res.setHeader('Set-Cookie', CLEAR_RESET_COOKIE);
+    if (!accepted) throw new BadRequestException('Ce lien est invalide ou a expiré. Demandez un nouveau lien.');
+  }
+
+  @Public()
+  @Post('magic-link/request')
+  @HttpCode(202)
+  @Header('Cache-Control', 'private, no-store')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ 'auth-mail': { limit: 5, ttl: 600000 } })
+  async requestMagicLink(@Body() body: { email?: unknown; surface?: unknown }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    mailEnabled();
+    assertManagedOrigin(req.headers.origin);
+    const { email, surface } = mailRequest(body);
+    const cookies = await this.authService.requestAuthMail(email, surface, 'magic', req.headers.origin);
+    // Preuve de navigateur, pas un identifiant de connexion : valeur aléatoire courte,
+    // conservée hachée côté serveur, jamais réutilisable, et transmise uniquement par
+    // un cookie HttpOnly/Secure sur HTTPS.
+    if (cookies.length) res.setHeader('Set-Cookie', cookies);
+  }
+
+  /** Retour du lien de connexion : la preuve navigateur est consommée avant l'échange. */
+  @Public()
+  @Get('magic-link/callback/:surface')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  async magicCallback(@Param('surface') surface: string, @Req() req: Request, @Res() res: Response) {
+    mailEnabled();
+    const known: MailSurface | null = mailSurface(surface);
+    if (!known) throw new NotFoundException();
+    const cookies = !req.query['error']
+      ? await this.authService.finishMagicLink(req.query['neon_auth_session_verifier'], req.query['attempt'], req.headers.cookie, known)
+        .catch(() => null)
+      : null;
+    if (cookies?.length) res.setHeader('Set-Cookie', [CLEAR_MAGIC_ATTEMPT, ...cookies]);
+    res.redirect(303, cookies?.length ? (known === 'mobile' ? '/m/' : '/accueil') : `${loginPage(known)}?auth=magic-error`);
   }
 }

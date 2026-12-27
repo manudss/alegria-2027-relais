@@ -14,6 +14,14 @@ export interface LoginCredentials {
   password: string;
 }
 
+export interface AuthMethods {
+  password: boolean;
+  magicLink: boolean;
+  passwordReset: boolean;
+  google: boolean;
+  emailVerification: boolean;
+}
+
 export interface LoginResponse {
   user: User;
 }
