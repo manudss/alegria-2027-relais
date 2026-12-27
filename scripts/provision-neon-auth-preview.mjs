@@ -75,7 +75,7 @@ export async function provisionPreview(env, {
   }
   const projectPath = `/api/v2/projects/${project}`;
   const target = `${projectPath}/branches/${branch}`;
-  const api = async (method, path, body, { notFound = false, emptyCreated = false } = {}) => {
+  const api = async (method, path, body, { notFound = false, emptyCreated = false, bodylessOk = false } = {}) => {
     const res = await fetcher(new URL(path, apiOrigin), {
       method,
       redirect: 'error',
@@ -85,7 +85,7 @@ export async function provisionPreview(env, {
     });
     if (notFound && res.status === 404) return null;
     if (!res.ok) throw new PreviewProviderError(`Neon ${method} ${path.split('?')[0]}: HTTP ${res.status}`, res.status);
-    if (res.status === 204 || (emptyCreated && res.status === 201)) return {};
+    if (res.status === 204 || (emptyCreated && res.status === 201) || (bodylessOk && res.status === 200)) return {};
     try {
       return await res.json();
     } catch {
@@ -197,9 +197,14 @@ export async function provisionPreview(env, {
       throw new Error('Unexpected Neon Auth OAuth provider on the disposable preview2 branch.');
     }
     observeStage('oauth-disable');
-    for (const provider of providers.providers) await api('DELETE', `${target}/auth/oauth_providers/${provider.id}`);
+    // Neon documents a successful OAuth DELETE as HTTP 200 with no response schema.
+    // Only the subsequent branch-local list, not the DELETE response, proves OAuth is off.
+    for (const provider of providers.providers) {
+      await api('DELETE', `${target}/auth/oauth_providers/${provider.id}`, undefined, { bodylessOk: true });
+    }
     observeStage('oauth-readback');
-    if ((await api('GET', `${target}/auth/oauth_providers`)).providers?.length !== 0) {
+    const remainingProviders = (await api('GET', `${target}/auth/oauth_providers`))?.providers;
+    if (!Array.isArray(remainingProviders) || remainingProviders.length !== 0) {
       throw new Error('Preview2 OAuth was not disabled.');
     }
   }
