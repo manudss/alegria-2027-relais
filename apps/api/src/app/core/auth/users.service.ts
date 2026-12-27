@@ -35,7 +35,6 @@ export interface UserSearchResult {
   hasMore: boolean;
 }
 
-@Injectable()
 /**
  * Contrôle linéaire, sans expression régulière : aucune longueur d'adresse ne peut
  * faire dérailler le serveur. Même règle que la connexion par lien.
@@ -56,6 +55,7 @@ function validEmailShape(value: string): boolean {
   return true;
 }
 
+@Injectable()
 export class UsersService {
   constructor(
     @InjectRepository(User)
