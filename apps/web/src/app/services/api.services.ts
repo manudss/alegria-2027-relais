@@ -37,6 +37,7 @@ import {
   ProposeJeunesRepartitionResult,
   HostFamily,
   HostFamilyPayload,
+  AuthMethods,
   LoginCredentials,
   LoginResponse,
   Participant,
@@ -646,6 +647,24 @@ export class AuthApiService {
   }
   getCurrentUser() {
     return this.http.get<User>('/api/users/me');
+  }
+  methods() {
+    return this.http.get<AuthMethods>('/api/auth/methods');
+  }
+  requestMagicLink(email: string) {
+    return this.http.post<void>('/api/auth/magic-link/request', { email, surface: 'web' });
+  }
+  requestPasswordReset(email: string) {
+    return this.http.post<void>('/api/auth/password-reset/request', { email, surface: 'web' });
+  }
+  completePasswordReset(newPassword: string) {
+    return this.http.post<void>('/api/auth/password-reset/complete', { newPassword });
+  }
+  startGoogle() {
+    return this.http.post<{ url: string }>('/api/auth/social/start', { surface: 'web' });
+  }
+  resendVerification() {
+    return this.http.post<void>('/api/auth/verify-email/resend', { surface: 'web' });
   }
 }
 
