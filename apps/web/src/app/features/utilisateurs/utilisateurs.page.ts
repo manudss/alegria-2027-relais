@@ -10,6 +10,7 @@ import { TuiChip } from '@taiga-ui/kit';
 import { MODULE_LABELS } from '../../core/route-modules';
 import { DataTableAction, DataTableActionEvent, DataTableColumn } from '../../shared/data-table';
 import { SelectFieldComponent, SelectOption } from '../../shared/select-field.component';
+import { OrganizationNodeTreeComponent } from '../../shared/organization-node-tree.component';
 
 /** Durée d'affichage du mot de passe provisoire, en secondes. */
 const CREATED_VISIBLE_SECONDS = 120;
@@ -74,7 +75,7 @@ type AccessRequest = {
 @Component({
   selector: 'app-utilisateurs',
   standalone: true,
-  imports: [FormsModule, TuiChip, TuiTabs, TuiCheckbox, TuiNotification, SelectFieldComponent, ...SHARED_IMPORTS],
+  imports: [FormsModule, TuiChip, TuiTabs, TuiCheckbox, TuiNotification, SelectFieldComponent, OrganizationNodeTreeComponent, ...SHARED_IMPORTS],
   styleUrls: ['../../shared/crud.scss'],
   styles: `
     .toolbar { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; }
@@ -293,23 +294,29 @@ type AccessRequest = {
           </tui-textfield>
           <div class="group">
             <h3>Équipes / commissions</h3>
-            <div class="roles-grid">
-              @for (t of teams(); track t.id) {
-                <button
-                  type="button"
-                  tuiButton
-                  class="role-toggle"
-                  [appearance]="newTeams().includes(t.id) ? 'primary' : 'secondary'"
-                  [disabled]="addPending()"
-                  [attr.aria-pressed]="newTeams().includes(t.id)"
-                  (click)="toggleNewTeam(t.id)"
-                >
-                  <span class="role-check" aria-hidden="true">{{ newTeams().includes(t.id) ? '✓' : '+' }}</span>
-                  {{ t.name }}
-                </button>
-              }
-              @if (!teams().length) { <p class="muted">Aucune équipe enregistrée.</p> }
-            </div>
+            <app-organization-node-tree
+              [nodes]="nodeOptions()"
+              [selected]="codesFor(newTeams())"
+              (picked)="toggleNewTeamByCode($event)"
+            />
+            @if (otherTeams().length) {
+              <div class="roles-grid">
+                @for (t of otherTeams(); track t.id) {
+                  <button
+                    type="button"
+                    tuiButton
+                    class="role-toggle"
+                    [appearance]="newTeams().includes(t.id) ? 'primary' : 'secondary'"
+                    [disabled]="addPending()"
+                    [attr.aria-pressed]="newTeams().includes(t.id)"
+                    (click)="toggleNewTeam(t.id)"
+                  >
+                    <span class="role-check" aria-hidden="true">{{ newTeams().includes(t.id) ? '✓' : '+' }}</span>
+                    {{ t.name }}
+                  </button>
+                }
+              </div>
+            }
             @if (grantsFor(newTeams()); as grants) {
               @if (grants.length) {
                 <p class="muted">
@@ -388,23 +395,29 @@ type AccessRequest = {
         </div>
         <div class="group">
           <h3>Équipes / commissions</h3>
-          <div class="roles-grid">
-            @for (t of teams(); track t.id) {
-              <button
-                type="button"
-                tuiButton
-                class="role-toggle"
-                [appearance]="appTeams().includes(t.id) ? 'primary' : 'secondary'"
-                [disabled]="busy()"
-                [attr.aria-pressed]="appTeams().includes(t.id)"
-                (click)="toggleAppTeam(t.id)"
-              >
-                <span class="role-check" aria-hidden="true">{{ appTeams().includes(t.id) ? '✓' : '+' }}</span>
-                {{ t.name }}
-              </button>
-            }
-            @if (!teams().length) { <p class="muted">Aucune équipe enregistrée.</p> }
-          </div>
+          <app-organization-node-tree
+            [nodes]="nodeOptions()"
+            [selected]="codesFor(appTeams())"
+            (picked)="toggleAppTeamByCode($event)"
+          />
+          @if (otherTeams().length) {
+            <div class="roles-grid">
+              @for (t of otherTeams(); track t.id) {
+                <button
+                  type="button"
+                  tuiButton
+                  class="role-toggle"
+                  [appearance]="appTeams().includes(t.id) ? 'primary' : 'secondary'"
+                  [disabled]="busy()"
+                  [attr.aria-pressed]="appTeams().includes(t.id)"
+                  (click)="toggleAppTeam(t.id)"
+                >
+                  <span class="role-check" aria-hidden="true">{{ appTeams().includes(t.id) ? '✓' : '+' }}</span>
+                  {{ t.name }}
+                </button>
+              }
+            </div>
+          }
           @if (grantsFor(appTeams()); as grants) {
             @if (grants.length) {
               <p class="muted">
@@ -506,6 +519,7 @@ export class UtilisateursPage implements OnInit, OnDestroy {
     modules: { code: string; label: string }[];
     levels: { code: string; label: string }[];
     scopes: { code: string; label: string }[];
+    organizationNodes?: { code: string; label: string; kind: string; parentCode: string | null }[];
   } | null>(null);
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -606,6 +620,7 @@ export class UtilisateursPage implements OnInit, OnDestroy {
         modules: { code: string; label: string }[];
         levels: { code: string; label: string }[];
         scopes: { code: string; label: string }[];
+        organizationNodes?: { code: string; label: string; kind: string; parentCode: string | null }[];
       }>('/api/access/catalog')
       .subscribe({ next: (c) => this.accessCatalog.set(c), error: () => this.accessCatalog.set(null) });
     // L'envoi d'un lien n'apparaît que si le serveur confirme que l'e-mail est configuré.
@@ -800,7 +815,33 @@ export class UtilisateursPage implements OnInit, OnDestroy {
     );
   }
 
-  /** Droits qu'apportent les commissions cochées : ce que la personne obtiendra sans rôle supplémentaire. */
+  /** Noeuds d'organigramme affiches en arbre dans les formulaires. */
+  protected readonly nodeOptions = computed(() => this.accessCatalog()?.organizationNodes ?? []);
+  /** Equipes sans commission : elles restent proposees a part de l'arbre. */
+  protected readonly otherTeams = computed(() => this.teams().filter((t) => !t.organizationKind));
+
+  /** Codes des equipes selectionnees, pour la selection de l'arbre. */
+  protected codesFor(ids: number[]): string[] {
+    return this.teams()
+      .filter((t) => ids.includes(t.id))
+      .map((t) => t.code);
+  }
+
+  private teamIdForCode(code: string): number | null {
+    return this.teams().find((t) => t.code === code)?.id ?? null;
+  }
+
+  protected toggleNewTeamByCode(code: string): void {
+    const id = this.teamIdForCode(code);
+    if (id !== null) this.toggleNewTeam(id);
+  }
+
+  protected toggleAppTeamByCode(code: string): void {
+    const id = this.teamIdForCode(code);
+    if (id !== null) this.toggleAppTeam(id);
+  }
+
+  /** Droits qu'apportent les commissions cochees : ce que la personne obtiendra sans role supplementaire. */
   protected grantsFor(teamIds: number[]): { module: string; level: string; scope: string }[] {
     const codes = new Set(
       this.teams()

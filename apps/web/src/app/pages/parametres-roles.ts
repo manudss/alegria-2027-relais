@@ -2,6 +2,7 @@ import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { DatePipe } from '@angular/common';
 import { PersonPickerComponent, PersonSummary } from '../shared/person-picker.component';
+import { OrganizationNodeTreeComponent } from '../shared/organization-node-tree.component';
 
 type Opt = { code: string; label: string };
 type Catalog = {
@@ -63,7 +64,7 @@ const ACTION_LABELS: Record<string, string> = {
 @Component({
   selector: 'app-parametres-roles',
   standalone: true,
-  imports: [DatePipe, PersonPickerComponent],
+  imports: [DatePipe, PersonPickerComponent, OrganizationNodeTreeComponent],
   templateUrl: './parametres-roles.html',
   styleUrl: './parametres-roles.scss',
 })
@@ -105,6 +106,11 @@ export class ParametresRoles implements OnInit {
     const c = this.catalog();
     if (!c) return { roles: [], types: [], nodes: [] };
     return { roles: c.roles, types: c.teamTypes, nodes: c.organizationNodes ?? [] };
+  });
+  /** Noeud d'organigramme actuellement regle, pour la selection de l'arbre. */
+  protected readonly selectedNodeCodes = computed(() => {
+    const [kind, key] = this.subject().split(':');
+    return kind === 'ORG_NODE' ? [key] : [];
   });
   protected readonly subjectLabel = computed(() => {
     const [kind, key] = this.subject().split(':');
@@ -192,6 +198,11 @@ export class ParametresRoles implements OnInit {
     this.subject.set(value);
     this.buildDraft();
     this.message.set(null);
+  }
+
+  /** Choix d'une commission dans l'arbre : meme sujet qu'une entree du selecteur. */
+  protected pickNode(code: string) {
+    this.pickSubject(`ORG_NODE:${code}`);
   }
 
   protected setCell(module: string, field: 'level' | 'scope', value: string) {
