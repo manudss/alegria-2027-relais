@@ -145,6 +145,38 @@ class WorkflowContract(unittest.TestCase):
             validate_request(request)
 
 
+class RoutingGroupContract(unittest.TestCase):
+    @staticmethod
+    def routes(groups, *, body='unchanged'):
+        children = [{'group': group, 'handle': [{'handler': 'static_response', 'body': body}]}
+                    for group in groups]
+        outside = {'match': [{'host': ['outside.fixture.invalid']}],
+                   'handle': [{'handler': 'subroute', 'routes': children}]}
+        return {'apps': {'http': {'servers': {'srv0': {'routes': [outside]}}}}}
+
+    def test_adapter_group_ids_can_shift_without_a_semantic_change(self):
+        check_routing(self.routes(['group3', 'group3', 'group4']),
+                      self.routes(['group4', 'group4', 'group5']), None, None)
+
+    def test_group_membership_and_unrelated_configuration_are_preserved(self):
+        groups = ['group3', 'group3', 'group4']
+        for changed in (self.routes(['group4', 'group5', 'group5']),
+                        self.routes(['group4', 'group4', 'group4']),
+                        self.routes(['group4', 'group4', 'custom']),
+                        self.routes(groups, body='changed')):
+            with self.subTest(changed=changed), self.assertRaisesRegex(Refused, 'unrelated'):
+                check_routing(self.routes(groups), changed, None, None)
+
+    def test_production_cannot_share_an_unrelated_group(self):
+        after = self.routes(['group4'])
+        after['apps']['http']['servers']['srv0']['routes'] += [
+            {'match': [{'host': [host]}], 'group': 'group4' if index == 0 else f'group{20+index}',
+             'handle': [{'handler': 'reverse_proxy', 'upstreams': [{'dial': f'127.0.0.1:{PORTS["b"]}'}]}]}
+            for index, host in enumerate(HOSTS)]
+        with self.assertRaisesRegex(Refused, 'share a Caddy group'):
+            check_routing(self.routes(['group3']), after, None, 'b')
+
+
 @unittest.skipUnless(os.environ.get('CADDY_BIN') or shutil.which('caddy'), 'Caddy binary unavailable')
 class CaddyContract(unittest.TestCase):
     def setUp(self):
