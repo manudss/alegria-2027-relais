@@ -62,6 +62,7 @@ jobs:
           for script in deploy/production/release-cycle/*.sh; do bash -n "$script"; done
           bash deploy/production/release-cycle/test_verify_request.sh
           bash deploy/production/release-cycle/test_find_prior.sh
+          bash deploy/production/release-cycle/test_rehearsal_restart.sh
 
   candidate:
     name: Production images and isolated migration check
@@ -111,9 +112,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CI_RUN: ${{ needs.release-gate.outputs.ci_run }}
+          PR_REHEARSAL: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'prod' }}
         run: |
           set -euo pipefail
-          if [[ -n "$CI_RUN" ]]; then
+          if [[ -n "$CI_RUN" || "$PR_REHEARSAL" == true ]]; then
             prior=$(bash deploy/production/release-cycle/find-prior.sh)
             if [[ -n "$prior" ]]; then
               read -r PREVIOUS_SHA runtime migration <<< "$prior"
@@ -124,6 +126,7 @@ jobs:
               done
             fi
           fi
+          unset GH_TOKEN
           bash deploy/production/check-candidate.sh "$LOCAL:$GITHUB_SHA" "$LOCAL:migrate-$GITHUB_SHA"
       - name: Extract static runtime package and process inventory without executing the image
         run: |
