@@ -41,7 +41,13 @@ launch() {
     --memory 1g --cpus 1.5 -e NODE_ENV=production -e DB_SSL=false -e DATABASE_URL="$url" \
     -e CORS_ORIGIN=http://127.0.0.1:18084 -e PREVIEW_DEPLOYMENT=false -e FAMILY_MAIL_PROVIDER=disabled -e ALEGRIA_DISABLE_SWAGGER=true \
     -e PREPROD_DISABLE_EXTERNAL_MAP_SERVICES=true -p 127.0.0.1::3000 "$image" >&2
-  docker port "$name" 3000/tcp
+  loopback_port "$name"
+}
+loopback_port() {
+  local address
+  address=$(docker port "$1" 3000/tcp) || return
+  [[ "$address" =~ ^127[.]0[.]0[.]1:[0-9]{1,5}$ ]] || { echo "Expected one loopback port binding" >&2; return 1; }
+  printf "%s\n" "$address"
 }
 smoke() {
   local base=$1
@@ -79,6 +85,8 @@ if [[ -n ${PREVIOUS_SHA-} ]]; then
   smoke "$previous_base"
   # Restart rather than measuring only the already-running process after DDL.
   docker restart "$project-previous"
+  # Docker may reallocate an ephemeral published port on restart.
+  previous_base="http://$(loopback_port "$project-previous")"
   smoke "$previous_base"
   docker stop "$project-previous"
 fi

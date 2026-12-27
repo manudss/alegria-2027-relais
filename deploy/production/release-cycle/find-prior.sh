@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Fetch only a prior, successful, exact prod publication. Missing history means no ability to rehearse DDL.
 set -euo pipefail
-[[ "$GITHUB_REPOSITORY" == manudss/intranet-allegria-2027 && "$GITHUB_REF" == refs/heads/prod && "$GITHUB_EVENT_NAME" == push ]]
+[[ "$GITHUB_REPOSITORY" == manudss/intranet-allegria-2027 ]]
+if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+  [[ ${PR_REHEARSAL-} == true && ${GITHUB_BASE_REF-} == prod && "$GITHUB_REF" =~ ^refs/pull/[1-9][0-9]*/merge$ ]]
+else
+  [[ "$GITHUB_REF" == refs/heads/prod && "$GITHUB_EVENT_NAME" == push ]]
+fi
 [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
 rows=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/vps-production.yml/runs" \
   -f event=push -f branch=prod -f status=success -f per_page=20 |
