@@ -38,6 +38,11 @@ done
 out=$(FIXTURE_MODE=recorded bash "$source_script")
 IFS=$'\t' read -r sha runtime migration <<< "$out"
 [[ "$sha" == "$FIXTURE_PRIOR" && "$runtime" =~ ^sha256:a{64}$ && "$migration" =~ ^sha256:b{64}$ ]]
+pr_out=$(FIXTURE_MODE=recorded GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=prod GITHUB_REF=refs/pull/123/merge PR_REHEARSAL=true bash "$source_script")
+[[ "$pr_out" == "$out" ]]
+if FIXTURE_MODE=recorded GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=prod GITHUB_REF=refs/pull/123/merge PR_REHEARSAL=false bash "$source_script"; then
+  echo 'Unexpected PR was allowed to load history' >&2; exit 1
+fi
 if FIXTURE_MODE=invalid bash "$source_script"; then
   echo 'Mismatched prior release was accepted' >&2
   exit 1
