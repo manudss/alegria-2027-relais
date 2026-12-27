@@ -30,6 +30,93 @@ La tâche hebdomadaire devra vivre sur le futur hôte Mailman, dans le fuseau Eu
 - Avant toute mise en service réelle : choisir le domaine SMTP dédié et valider avec l'hébergeur l'entrée/sortie SMTP et le quota ; tester les signatures et la délivrabilité transmise, les rebonds et les limites par domaine. Ne pas supposer que le service d'e-mails transactionnels couvre les listes. Ne pas pointer les MX du domaine principal sur le service de listes. REST n'est jamais exposé à Internet ; routage réduit aux points d'entrée strictement nécessaires. Le contrôle des droits d'envoi doit vérifier l'identité de l'expéditeur en amont de Mailman : les en-têtes d'adresse seuls ne prouvent pas son identité. Fermer les voies mail `-join`, `-leave`, `-request`, `-subscribe`, `-unsubscribe` et l'interface d'auto-inscription. Valider côté SMTP les voies réellement nécessaires pour rebonds, modération et réponses.
 - Sans sauvegarde Mailman, les listes et leurs membres peuvent être recréés à partir de l'intranet. En revanche, les messages en attente, les digests non envoyés et l'état des rebonds ne peuvent pas être reconstruits à partir de ces données. Aucune décision de conservation n'est prise dans ce lot.
 
+
+### Profil d'hebergement Mailman (catalogue Ansible)
+
+`deploy/ansible/render_profiles.py` connait desormais un profil `mailman`, rendu et verifie
+hors ligne comme les trois profils existants (Nextcloud, visio, boite de capture). Il ne
+tire aucune image et ne touche a aucun hote : il produit un Compose de revue.
+
+Deux services, tous en `pull_policy: never` avec des empreintes fournies par l'operateur :
+
+| Service | Role | Exposition |
+| --- | --- | --- |
+| `core` | Noyau Mailman, API REST et LMTP | `127.0.0.1:191xx:8001` uniquement |
+| `database` | Base dediee du noyau | aucune |
+
+Le MTA ne fait pas partie de ce lot. Le noyau expose deja LMTP sur le reseau interne, et la
+passerelle SMTP sera un profil separe : c'est elle qui remettra les messages entrants.
+
+Contraintes posees dans le rendu : un fichier d'environnement par conteneur dans
+`/etc/alegria-managed/mailman/`, deux volumes nommes (`core-var`, `mailman-db`), et un reseau
+`mailman` **interne**, sans route sortante. Aucun port SMTP (25, 465, 587) n'est
+publie, aucun MX n'est cree, et l'API REST n'est jamais joignable depuis Internet. La
+passerelle SMTP separee, les MX du sous-domaine de listes et le relais sortant restent des
+etapes distinctes, a prouver avant toute mise en service.
+
+Images : `maxking/mailman-core` et le Postgres officiel sont valides. Les deux images sont
+epinglees par empreinte dans l'inventaire, jamais par tag, comme le profil Nextcloud.
+
+Il n'y a pas d'entree de catalogue a ecrire : `apply.py` ne gere que trois interfaces HTTP sans
+etat, et Mailman a un etat, des volumes et des fichiers d'environnement. Le profil de rendu est
+donc le bon endroit, et la passerelle SMTP reste un profil distinct, a construire plus tard.
+
+### Installation sur l'hote declare
+
+Le workflow `Alegria Mailman install (declared host)` installe la pile, et seulement elle :
+il ne touche ni l'application, ni les routes, ni le broker de production. Il vit dans
+l'environnement protege `alegria-mailman`, avec ses propres identifiants SSH.
+
+Entrees du dispatch :
+
+| Entree | Role |
+| --- | --- |
+| `mode` | `check` (defaut) valide l'entree sans toucher l'hote ; `install` applique ; `verify` controle la pile en lecture seule |
+| `core_image` | image du noyau, epinglee par empreinte |
+| `database_image` | image de la base, epinglee par empreinte |
+| `port` | port REST en boucle locale, entre 19100 et 19199 |
+| `pull_images` | `no` (defaut) exige que les images soient deja sur l'hote ; `yes` les tire par empreinte, jamais par tag |
+| `api_container` | conteneur applicatif a rattacher au reseau interne (vide = aucun) |
+
+Secrets de l'environnement, jamais dans le depot : `ALEGRIA_MAILMAN_SSH_HOST`,
+`ALEGRIA_MAILMAN_SSH_USER`, `ALEGRIA_MAILMAN_SSH_KEY`, `ALEGRIA_MAILMAN_SSH_KNOWN_HOSTS`,
+puis les deux fichiers d'environnement en clair, une ligne `CLE=valeur` par variable :
+`ALEGRIA_MAILMAN_CORE_ENV` et `ALEGRIA_MAILMAN_DATABASE_ENV`.
+
+Variables attendues cote noyau : `DATABASE_URL` (vers le service `database`), `DATABASE_TYPE=postgres`,
+`DATABASE_CLASS=mailman.database.postgresql.PostgreSQLDatabase`, `MAILMAN_REST_USER`,
+`MAILMAN_REST_PASSWORD`, `MAILMAN_REST_PORT=8001`, `MM_HOSTNAME=0.0.0.0`.
+Cote base : `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`. Le planificateur refuse tout
+ecart : utilisateur, base ou mot de passe differents entre `DATABASE_URL` et la base, hote autre
+que `database`, valeur sur plusieurs lignes, variable inconnue, image non epinglee.
+
+Ce que l'installation fait : cree `/opt/alegria-managed/mailman` en `0700`, ecrit les deux
+fichiers d'environnement en `0600`, rend le Compose, verifie que les deux images sont deja
+presentes (le profil ne tire jamais d'image), demarre le projet `alegria-target-mailman`,
+attend la base puis la reponse REST en boucle locale, et rattache si demande le conteneur
+applicatif au reseau `alegria-target-mailman_mailman`.
+
+Ce qu'elle ne fait pas : aucun MTA, aucun port 25/465/587 publie, aucun MX, aucune route
+sortante sur le reseau `mailman`, et l'API REST reste en `127.0.0.1`. Un message poste dans
+une liste ne peut donc pas quitter l'hote tant que la passerelle SMTP n'existe pas.
+
+Cote application, la boucle de synchronisation joint le noyau par le reseau interne :
+`MAILMAN_CORE_URL=http://core:8001`, avec `MAILMAN_CORE_USER` et `MAILMAN_CORE_PASSWORD`
+identiques a `MAILMAN_REST_USER` et `MAILMAN_REST_PASSWORD`, `MAILMAN_LIST_DOMAIN`,
+`MAILMAN_MODE`, `MAILMAN_SYNC_ENABLED` et `MAILMAN_SYNC_INTERVAL_SECONDS=60`. Sans le
+rattachement du conteneur applicatif, la boucle tourne et signale `stale` : c'est le symptome
+attendu d'un reseau non partage.
+
+Le mode `verify` ne change rien : il lit l'etat des conteneurs, interroge la REST en boucle
+locale, verifie qu'aucun port 25/465/587 n'ecoute, que le reseau Mailman est interne, et
+compte les listes presentes dans le noyau. Il sert de test reproductible apres installation,
+sans terminal sur l'hote.
+
+Rejeu : le role est idempotent avec les memes entrees. Pour repartir de zero, retirer le
+projet Compose et son repertoire, puis rejouer ; les listes et leurs membres se reconstruisent
+depuis l'intranet par la synchronisation. Les messages en attente, les digests non envoyes et
+l'etat des rebonds ne se reconstruisent pas.
+
 ## Documentation de référence
 
 - [REST Core](https://docs.mailman3.org/projects/mailman/en/latest/src/mailman/rest/docs/rest.html), [listes](https://docs.mailman3.org/projects/mailman/en/latest/src/mailman/rest/docs/lists.html), [configuration](https://docs.mailman3.org/projects/mailman/en/latest/src/mailman/rest/docs/listconf.html).
