@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "check = simulation ; install = applique sur l'hote declare"
+        description: "check = valide l'entree sans hote ; install = applique ; verify = controle en lecture seule"
         type: choice
-        options: [check, install]
+        options: [check, install, verify]
         default: check
       core_image:
         description: 'Image du noyau, epinglee par empreinte (docker.io/maxking/mailman-core@sha256:...)'
@@ -115,7 +115,7 @@ jobs:
           PY
 
       - name: Prepare the dedicated SSH identity
-        if: inputs.mode == 'install'
+        if: inputs.mode != 'check'
         run: |
           set -euo pipefail
           umask 077
@@ -132,7 +132,7 @@ jobs:
           EOF
 
       - name: Install Ansible into an isolated environment
-        if: inputs.mode == 'install'
+        if: inputs.mode != 'check'
         run: |
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/ansible"
@@ -146,6 +146,13 @@ jobs:
           ansible-playbook -i "$RUNNER_TEMP/inventory.ini" deploy/ansible/mailman.yml \
             --extra-vars "@$RUNNER_TEMP/mailman-input.json" \
             --extra-vars "alegria_mailman_pull=${{ inputs.pull_images == 'yes' }}"
+
+      - name: Verify the installed stack, read-only
+        if: inputs.mode == 'verify'
+        run: |
+          set -euo pipefail
+          ansible-playbook -i "$RUNNER_TEMP/inventory.ini" deploy/ansible/mailman-verify.yml \\
+            --extra-vars "@$RUNNER_TEMP/mailman-input.json"
 
       - name: Remove the temporary identity
         if: always()

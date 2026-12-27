@@ -71,7 +71,7 @@ Entrees du dispatch :
 
 | Entree | Role |
 | --- | --- |
-| `mode` | `check` (defaut) valide l'entree et n'ecrit rien ; `install` applique sur l'hote |
+| `mode` | `check` (defaut) valide l'entree sans toucher l'hote ; `install` applique ; `verify` controle la pile en lecture seule |
 | `core_image` | image du noyau, epinglee par empreinte |
 | `database_image` | image de la base, epinglee par empreinte |
 | `port` | port REST en boucle locale, entre 19100 et 19199 |
@@ -106,6 +106,11 @@ identiques a `MAILMAN_REST_USER` et `MAILMAN_REST_PASSWORD`, `MAILMAN_LIST_DOMAI
 `MAILMAN_MODE`, `MAILMAN_SYNC_ENABLED` et `MAILMAN_SYNC_INTERVAL_SECONDS=60`. Sans le
 rattachement du conteneur applicatif, la boucle tourne et signale `stale` : c'est le symptome
 attendu d'un reseau non partage.
+
+Le mode `verify` ne change rien : il lit l'etat des conteneurs, interroge la REST en boucle
+locale, verifie qu'aucun port 25/465/587 n'ecoute, que le reseau Mailman est interne, et
+compte les listes presentes dans le noyau. Il sert de test reproductible apres installation,
+sans terminal sur l'hote.
 
 Rejeu : le role est idempotent avec les memes entrees. Pour repartir de zero, retirer le
 projet Compose et son repertoire, puis rejouer ; les listes et leurs membres se reconstruisent

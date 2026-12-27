@@ -32,6 +32,7 @@ jobs:
           python3 -B -m unittest discover -s deploy/ansible/tests -v
           ansible-playbook -i deploy/ansible/tests/inventory.ini --syntax-check deploy/ansible/site.yml
           ansible-playbook -i deploy/ansible/tests/inventory.ini --syntax-check deploy/ansible/mailman.yml
+          ansible-playbook -i deploy/ansible/tests/inventory.ini --syntax-check deploy/ansible/mailman-verify.yml
       - name: Apply the three operations on the throwaway runner
         run: bash deploy/ansible/tests/rehearse.sh
       - name: Require the independently pinned SSH key on a local fixture
