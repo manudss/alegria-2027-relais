@@ -26,6 +26,7 @@ case "$1 $2" in
     ;;
   'api repos/manudss/intranet-allegria-2027/compare/'*)
     # The active revision must be an ancestor of the rehearsed previous release.
+    [[ "$FIXTURE" != evidence-compare-error ]] || exit 1
     [[ "$FIXTURE" == evidence-ancestor ]] && printf 'ahead\n' || printf 'diverged\n'
     ;;
   'run download')
@@ -35,7 +36,7 @@ case "$1 $2" in
     [[ "$FIXTURE" != fake-digest ]] || runtime=latest
     jq -n --arg sha "$GITHUB_SHA" --arg runtime "$runtime" --arg migration "$migration" \
       '{version:1,branch:"prod",sha:$sha,publication_run:"1234",ci_run:"5678",runtime_digest:$runtime,migration_digest:$migration}' > "$dest/release.json"
-    if [[ "$FIXTURE" == evidence || "$FIXTURE" == evidence-ancestor ]]; then
+    if [[ "$FIXTURE" == evidence || "$FIXTURE" == evidence-ancestor || "$FIXTURE" == evidence-compare-error ]]; then
       jq -n --arg candidate "$GITHUB_SHA" '{candidate_sha:$candidate,previous_sha:"7777777777777777777777777777777777777777",previous_runtime_expanded_schema:"pass",previous_runtime_rehearsal:"measured"}' > "$dest/migration-evidence.json"
     fi
     ;;
@@ -61,6 +62,8 @@ export ACTIVE=7777777777777777777777777777777777777777
 FIXTURE=good assert_refused
 FIXTURE=evidence bash "$script"
 ACTIVE=8888888888888888888888888888888888888888 FIXTURE=evidence assert_refused
+# A failed ancestry check must refuse, never approve.
+ACTIVE=8888888888888888888888888888888888888888 FIXTURE=evidence-compare-error assert_refused
 # A published but never activated release still covers the active image when it descends from it.
 ACTIVE=8888888888888888888888888888888888888888 FIXTURE=evidence-ancestor bash "$script"
 jq -e '.operation == "prepare" and .migration_policy == "expand-only" and .expected_active == "8888888888888888888888888888888888888888"' "$receipt" >/dev/null
