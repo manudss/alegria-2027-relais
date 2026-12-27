@@ -78,6 +78,9 @@ type AccessRequest = {
     .toolbar tui-textfield { flex: 1 1 18rem; max-width: 28rem; }
     .section { display: grid; gap: 1rem; }
     .roles-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .5rem 1rem; }
+    /* Cible tactile franche : un bouton plein, 44 px de haut, toute la ligne cliquable. */
+    .role-toggle { min-height: 44px; justify-content: flex-start; gap: .5rem; text-align: left; }
+    .role-check { display: inline-flex; width: 1.25rem; justify-content: center; font-weight: 700; }
     .group { display: grid; gap: .75rem; padding-block: .75rem; border-top: 1px solid var(--tui-border-normal, #ddd); }
     .group h3 { margin: 0; font-size: 1rem; }
     .row-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
@@ -189,10 +192,18 @@ type AccessRequest = {
             <h3>Rôles</h3>
             <div class="roles-grid">
               @for (r of roles(); track r.id) {
-                <label class="check">
-                  <input type="checkbox" tuiCheckbox size="s" [name]="'role-' + r.id" [ngModel]="p.roles.includes(r.code)" (ngModelChange)="setRole(p, r, $event)" [disabled]="busy()" />
+                <button
+                  type="button"
+                  tuiButton
+                  class="role-toggle"
+                  [appearance]="p.roles.includes(r.code) ? 'primary' : 'secondary'"
+                  [disabled]="busy()"
+                  [attr.aria-pressed]="p.roles.includes(r.code)"
+                  (click)="setRole(p, r, !p.roles.includes(r.code))"
+                >
+                  <span class="role-check" aria-hidden="true">{{ p.roles.includes(r.code) ? '✓' : '+' }}</span>
                   {{ r.label }}
-                </label>
+                </button>
               }
             </div>
           </div>
