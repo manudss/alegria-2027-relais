@@ -228,6 +228,12 @@ type AccessRequest = {
           </div>
           <div class="group">
             <h3>Compte</h3>
+            @if (canSendLink()) {
+              <button tuiButton size="s" appearance="secondary" type="button" [disabled]="busy()" (click)="sendAccessLink(p)">
+                Envoyer un lien d’accès par e-mail
+              </button>
+              <p class="muted">Un seul courriel : le bénévole clique, entre, et son adresse est validée du même geste.</p>
+            }
             <button tuiButton type="button" [appearance]="p.isActive ? 'secondary-destructive' : 'secondary'" [disabled]="busy()" (click)="setActive(p, !p.isActive)">
               {{ p.isActive ? 'Désactiver le compte' : 'Réactiver le compte' }}
             </button>
@@ -354,6 +360,7 @@ export class UtilisateursPage implements OnInit, OnDestroy {
   protected readonly override = computed(() => this.overrides().find((o) => o.id === this.selectedKey()) ?? null);
   protected readonly request = computed(() => this.requests().find((r) => r.id === this.selectedKey()) ?? null);
   protected readonly created = signal<{ email: string; password: string | null } | null>(null);
+  protected readonly authMethods = signal<{ magicLink: boolean; passwordReset: boolean } | null>(null);
   /** Mot de passe provisoire : copie et disparition automatique, il ne reste pas à l'écran. */
   protected readonly copied = signal(false);
   protected readonly secondsLeft = signal(CREATED_VISIBLE_SECONDS);
@@ -445,6 +452,11 @@ export class UtilisateursPage implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.reload();
     this.http.get<RoleOpt[]>('/api/roles').subscribe((r) => this.roles.set(r));
+    // L'envoi d'un lien n'apparaît que si le serveur confirme que l'e-mail est configuré.
+    this.http.get<{ magicLink: boolean; passwordReset: boolean }>('/api/auth/methods').subscribe({
+      next: (m) => this.authMethods.set(m),
+      error: () => this.authMethods.set(null),
+    });
   }
 
   protected moduleLabel(code: string): string {
@@ -576,6 +588,18 @@ export class UtilisateursPage implements OnInit, OnDestroy {
   }
 
   /** Le mot de passe provisoire n'est affiché qu'un temps : il ne doit pas rester à l'écran. */
+  /** Méthodes d'authentification ouvertes côté serveur : le bouton n'apparaît que si l'envoi existe. */
+  protected readonly canSendLink = computed(() => this.authMethods()?.magicLink === true);
+
+  protected sendAccessLink(p: Person): void {
+    if (!p.userId) return;
+    this.run(
+      this.http.post(`/api/users/${p.userId}/send-access-link`, { surface: 'web' }),
+      'Lien envoyé à l’adresse du compte.',
+      'Envoi impossible.',
+    );
+  }
+
   private showCreated(email: string, r: Created): void {
     this.created.set({ email, password: r.provisionalPassword });
     this.copied.set(false);
