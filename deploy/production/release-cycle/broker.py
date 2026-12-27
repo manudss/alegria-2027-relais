@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import stat
 import subprocess
 import sys
@@ -91,13 +92,13 @@ def validate_request(request):
     require(type(request['replace_rollback']) is bool and (not request['replace_rollback'] or request['operation'] == 'prepare'),
             'invalid previous-slot replacement confirmation')
     op = request['operation']
-    require(op in ('status', 'prepare', 'validate', 'activate', 'rollback'), 'unsupported operation')
+    require(op in ('status', 'probe', 'prepare', 'validate', 'activate', 'rollback'), 'unsupported operation')
     expected = request['expected_active']
     backup = request['rollback_to']
     policy = request['migration_policy']
     evidence = request['migration_evidence']
     receipt = request['release']
-    if op == 'status':
+    if op in ('status', 'probe'):
         require(expected == backup == '' and receipt is None, 'status does not change state')
     else:
         require(expected == 'none' or matches(expected, SHA), 'expected live revision required')
@@ -152,6 +153,53 @@ def state_report(state):
             'private_validated': state['validated'], 'withdraw_allowed': state['withdraw_allowed'],
             'slots': {key: {'sha': val['sha'], 'digest': val['runtime_digest'], 'port': PORTS[key]}
                       for key, val in state['slots'].items()}}
+
+
+PROBE_TARGETS = (('gmail-smtp-in.l.google.com', 25), ('mx1.mail.ovh.net', 25),
+                 ('smtp.gmail.com', 587), ('one.one.one.one', 443))
+PROBE_TIMEOUT = 5
+
+
+def probe_outcome(host, port):
+    """One TCP connection attempt. Read-only: it opens the connection, then closes it."""
+    started = time.monotonic()
+    try:
+        with socket.create_connection((host, port), timeout=PROBE_TIMEOUT):
+            outcome = 'connected'
+    except socket.timeout:
+        outcome = 'timeout'
+    except ConnectionRefusedError:
+        outcome = 'refused'
+    except OSError:
+        outcome = 'error'
+    return {'host': host, 'port': port, 'outcome': outcome,
+            'elapsed_ms': int((time.monotonic() - started) * 1000)}
+
+
+def source_address():
+    # A connected UDP socket sends nothing; it only resolves the local source address.
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(('1.1.1.1', 53))
+        return sock.getsockname()[0]
+    except OSError:
+        return None
+    finally:
+        sock.close()
+
+
+def probe_report(probe=None):
+    """Whether this host can reach an SMTP server directly. A refused connection still proves egress."""
+    probe = probe or probe_outcome
+    results = [probe(host, port) for host, port in PROBE_TARGETS]
+    smtp = [row['outcome'] for row in results if row['port'] == 25]
+    if any(outcome in ('connected', 'refused') for outcome in smtp):
+        verdict = 'egress-25-open'
+    elif all(outcome == 'timeout' for outcome in smtp):
+        verdict = 'egress-25-blocked'
+    else:
+        verdict = 'inconclusive'
+    return {'source_address': source_address(), 'verdict': verdict, 'results': results}
 
 
 class Host:
@@ -425,6 +473,8 @@ def operate(host, request):
     host.check_edge(active)
     if op == 'status':
         return state_report(state)
+    if op == 'probe':
+        return {**state_report(state), 'probe': probe_report()}
     current = receipts[active]['sha'] if active else 'none'
     require(current == request['expected_active'], 'active revision changed; obtain a fresh status')
     if op == 'rollback':

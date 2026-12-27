@@ -13,7 +13,7 @@ import threading
 import time
 import unittest
 
-from broker import HOSTS, PORTS, Refused, check_routing, edge_bytes, operate, validate_request, REPO
+from broker import HOSTS, PORTS, PROBE_TARGETS, Refused, check_routing, edge_bytes, operate, probe_report, validate_request, REPO
 
 A, B, C = 'a' * 40, 'b' * 40, 'c' * 40
 
@@ -24,7 +24,7 @@ def release(sha):
 
 
 def req(op, target=None, active='none', rollback='', replace=False):
-    return {'version': 1, 'operation': op, 'expected_active': active if op != 'status' else '', 'rollback_to': rollback,
+    return {'version': 1, 'operation': op, 'expected_active': active if op not in ('status', 'probe') else '', 'rollback_to': rollback,
             'migration_policy': 'no-pending', 'migration_evidence': '', 'operation_run': '123',
             'attempt': '1', 'release': release(target) if target else None, 'replace_rollback': replace}
 
@@ -92,6 +92,28 @@ class WorkflowContract(unittest.TestCase):
         self.assertEqual(self.execute('rollback', active=B, rollback='none')['active_sha'], 'none')
         self.assertEqual(self.host.log[mark:], [('edge', 'b', None)])
         self.assertEqual(self.host.rows, {9, 27})
+
+    def test_probe_is_read_only_and_never_touches_the_release(self):
+        before = self.host.load()
+        report = self.execute('probe')
+        self.assertEqual(self.host.load(), before)
+        self.assertIsNone(self.host.edge)
+        self.assertEqual(self.host.log, [])
+        self.assertEqual(report['active_sha'], 'none')
+        self.assertIn(report['probe']['verdict'], ('egress-25-open', 'egress-25-blocked', 'inconclusive'))
+        self.assertEqual([(row['host'], row['port']) for row in report['probe']['results']],
+                         [(host, port) for host, port in PROBE_TARGETS])
+        with self.assertRaisesRegex(Refused, 'status does not change state'):
+            self.execute('probe', B)
+
+    def test_probe_verdict_separates_blocked_from_open_and_unknown(self):
+        def outcome(mapping):
+            return lambda host, port: {'host': host, 'port': port, 'outcome': mapping.get(port, 'connected'),
+                                       'elapsed_ms': 1}
+        self.assertEqual(probe_report(outcome({25: 'timeout'}))['verdict'], 'egress-25-blocked')
+        self.assertEqual(probe_report(outcome({25: 'refused'}))['verdict'], 'egress-25-open')
+        self.assertEqual(probe_report(outcome({25: 'connected'}))['verdict'], 'egress-25-open')
+        self.assertEqual(probe_report(outcome({25: 'error'}))['verdict'], 'inconclusive')
 
     def test_live_reload_and_application_rollback(self):
         self.host.state['active'] = self.host.edge = 'a'

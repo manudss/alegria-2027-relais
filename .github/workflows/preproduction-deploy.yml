@@ -10,7 +10,7 @@ on:
       operation:
         description: "L'opération à exécuter. C'est le seul choix nécessaire. deploy enchaîne prepare, validate puis activate et s'arrête au premier refus."
         type: choice
-        options: [status, prepare, validate, activate, deploy, rollback]
+        options: [status, probe, prepare, validate, activate, deploy, rollback]
         default: status
         required: true
       migration_policy:
