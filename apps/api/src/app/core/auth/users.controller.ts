@@ -131,7 +131,16 @@ export class UsersController {
   @AccessModule('ADMIN')
   @Post('admin/volunteers')
   addVolunteer(
-    @Body() body: { firstName?: string; lastName?: string; email?: string; phone?: string; createAccount?: boolean },
+    @Body()
+    body: {
+      firstName?: string;
+      lastName?: string;
+      email?: string;
+      phone?: string;
+      createAccount?: boolean;
+      roleCodes?: string[];
+      teamIds?: number[];
+    },
   ) {
     return this.usersService.addVolunteer(body ?? {});
   }
@@ -139,8 +148,14 @@ export class UsersController {
   @ApiOperation({ summary: "Créer le compte d'une fiche bénévole (ADMIN)" })
   @AccessModule('ADMIN')
   @Post('admin/volunteers/:id/account')
-  createAccountFor(@Param('id', ParseIntPipe) id: number, @Body() body: { email?: string }) {
-    return this.usersService.createAccountFor(id, body?.email);
+  createAccountFor(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { email?: string; roleCodes?: string[]; teamIds?: number[] },
+  ) {
+    return this.usersService.createAccountFor(id, body?.email, {
+      roleCodes: body?.roleCodes,
+      teamIds: body?.teamIds,
+    });
   }
 
   @ApiOperation({ summary: 'Candidatures bénévoles à valider (ADMIN)' })
@@ -153,8 +168,14 @@ export class UsersController {
   @ApiOperation({ summary: 'Valider une candidature : fiche, compte et rôle animateur (ADMIN)' })
   @AccessModule('ADMIN')
   @Post('admin/applications/:id/approve')
-  approveApplication(@Param('id', ParseIntPipe) id: number) {
-    return this.usersService.approveApplication(id);
+  approveApplication(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body?: { roleCodes?: string[]; teamIds?: number[] },
+  ) {
+    return this.usersService.approveApplication(id, {
+      roleCodes: body?.roleCodes,
+      teamIds: body?.teamIds,
+    });
   }
 
   @ApiOperation({ summary: 'Refuser une candidature (ADMIN)' })
