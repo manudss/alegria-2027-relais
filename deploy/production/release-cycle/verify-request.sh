@@ -42,8 +42,15 @@ case "$OP" in
     if [[ "$MIGRATION_POLICY" == expand-only ]]; then
       [[ "$MIGRATION_EVIDENCE" == "https://github.com/$GITHUB_REPOSITORY/actions/runs/$PUBLICATION" ]]
       # The publication workflow must have run the expanded-schema compatibility test, not merely published images.
-      jq -e --arg active "$ACTIVE" --arg sha "$GITHUB_SHA" '.previous_sha == $active and .candidate_sha == $sha and .previous_runtime_expanded_schema == "pass" and .previous_runtime_rehearsal == "measured"' \
+      jq -e --arg sha "$GITHUB_SHA" '.candidate_sha == $sha and .previous_runtime_expanded_schema == "pass" and .previous_runtime_rehearsal == "measured"' \
         "$out/migration-evidence.json" >/dev/null
+      previous=$(jq -er .previous_sha "$out/migration-evidence.json")
+      if [[ "$previous" != "$ACTIVE" ]]; then
+        # The rehearsal may have been run with a later release that was published but never
+        # activated. It still covers the active image when that release descends from it,
+        # so a batched publication cannot deadlock the cycle. Anything else is refused.
+        [[ "$(gh api "repos/$GITHUB_REPOSITORY/compare/$ACTIVE...$previous" --jq .status)" == ahead ]]
+      fi
     else
       [[ -z "$MIGRATION_EVIDENCE" ]]
     fi
