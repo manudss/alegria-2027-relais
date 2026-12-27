@@ -10,6 +10,7 @@ type Catalog = {
   scopes: Opt[];
   roles: Opt[];
   teamTypes: (Opt & { isActive: boolean })[];
+  organizationNodes: (Opt & { kind: string; parentCode: string | null })[];
 };
 type Rule = {
   subjectKind: string;
@@ -102,13 +103,18 @@ export class ParametresRoles implements OnInit {
 
   protected readonly subjectOptions = computed(() => {
     const c = this.catalog();
-    if (!c) return { roles: [], types: [] };
-    return { roles: c.roles, types: c.teamTypes };
+    if (!c) return { roles: [], types: [], nodes: [] };
+    return { roles: c.roles, types: c.teamTypes, nodes: c.organizationNodes ?? [] };
   });
   protected readonly subjectLabel = computed(() => {
     const [kind, key] = this.subject().split(':');
     const c = this.catalog();
-    const list = kind === 'ROLE' ? c?.roles : c?.teamTypes;
+    const list =
+      kind === 'ROLE'
+        ? c?.roles
+        : kind === 'ORG_NODE'
+          ? c?.organizationNodes
+          : c?.teamTypes;
     return list?.find((x) => x.code === key)?.label ?? key;
   });
   protected readonly userOverrides = computed(() =>

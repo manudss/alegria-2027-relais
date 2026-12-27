@@ -58,6 +58,13 @@
           <option [value]="'TEAM_TYPE:' + t.code">{{ t.label }}</option>
           }
         </optgroup>
+        <optgroup label="Commissions et sous-commissions">
+          @for (n of subjectOptions().nodes; track n.code) {
+          <option [value]="'ORG_NODE:' + n.code">
+            {{ n.kind === 'SUB_COMMISSION' ? '— ' : '' }}{{ n.label }}
+          </option>
+          }
+        </optgroup>
       </select>
     </label>
     <div class="actions">

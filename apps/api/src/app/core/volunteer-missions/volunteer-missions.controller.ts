@@ -14,7 +14,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthTokenGuard } from '../auth/auth-token.guard';
 import { RoleGuard } from '../auth/role.guard';
-import { AccessModule, AccessLevelRequired } from '../auth/access-module.decorator';
+import { AccessModule, AccessLevelRequired, VolunteerScopeAware } from '../auth/access-module.decorator';
 import {
   ChangeVolunteerMissionStatusDto,
   ChangeVolunteerShiftStatusDto,
@@ -59,6 +59,7 @@ export class VolunteerMissionsController {
 
   @ApiOperation({ summary: 'Lister les missions benevoles' })
   @AccessModule('OPERATIONAL_TEAMS')
+  @VolunteerScopeAware()
   @Get()
   findAll(@Req() req: UserRequest, @Query() query: FindVolunteerMissionsQueryDto) {
     return this.volunteerMissionsService.findAll(req.user, query);
@@ -66,6 +67,7 @@ export class VolunteerMissionsController {
 
   @ApiOperation({ summary: 'Vue mobile jour J des shifts' })
   @AccessModule('OPERATIONAL_TEAMS')
+  @VolunteerScopeAware()
   @Get('day-view')
   dayView(@Req() req: UserRequest, @Query() query: DayViewQueryDto) {
     return this.volunteerMissionsService.dayView(req.user, query);
@@ -73,6 +75,7 @@ export class VolunteerMissionsController {
 
   @ApiOperation({ summary: 'Lister tous les créneaux (planning, kanban) avec filtres équipes/période/statut' })
   @AccessModule('OPERATIONAL_TEAMS')
+  @VolunteerScopeAware()
   @Get('shifts')
   listAllShifts(@Req() req: UserRequest, @Query() query: FindVolunteerShiftsQueryDto) {
     return this.volunteerMissionsService.listShiftsFiltered(req.user, query);
@@ -80,6 +83,7 @@ export class VolunteerMissionsController {
 
   @ApiOperation({ summary: 'Recuperer une mission benevole' })
   @AccessModule('OPERATIONAL_TEAMS')
+  @VolunteerScopeAware()
   @Get(':id')
   findOne(@Req() req: UserRequest, @Param('id', ParseIntPipe) id: number) {
     return this.volunteerMissionsService.findOne(req.user, id);

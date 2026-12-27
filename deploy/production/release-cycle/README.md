@@ -34,7 +34,11 @@ gh workflow run "$workflow" -R "$repo" --ref prod -f operation=status
 gh workflow run "$workflow" -R "$repo" --ref prod -f operation=prepare
 gh workflow run "$workflow" -R "$repo" --ref prod -f operation=validate
 gh workflow run "$workflow" -R "$repo" --ref prod -f operation=activate
+# Un seul lancement : prepare, validate puis activate, arrêt au premier refus.
+gh workflow run "$workflow" -R "$repo" --ref prod -f operation=deploy
 ```
+
+`deploy` enchaîne les trois opérations dans un seul run. Chaque étape reste une requête distincte au broker, avec les mêmes contrôles : publication du SHA en tête de prod, révision active lue sur l'hôte, politique de migration et sa preuve, et le broker refuse toujours d'activer sans qu'une passe de validation distincte ait réussi. La chaîne s'arrête au premier refus : une validation en échec n'active rien. Ce qui disparaît, c'est le clic entre `validate` et `activate`, pas la vérification.
 
 Ce qui est résolu, et à partir de quoi : `publication_run` = la dernière publication réussie de `vps-production.yml` portant l'artefact du SHA en tête de `prod` ; `expected_active` = le SHA actif du dernier reçu d'état du broker, publié par chaque opération réussie en artefact `alegria-release-state-<run>` (à défaut, relu dans le log du run d'opération le plus récent, une seule valeur acceptée) ; `migration_evidence` = l'URL du run de publication retenu ; `rollback_to` = le slot précédent attesté, ou `none` pour retirer la première ouverture. `publication_run`, `expected_active` et `migration_evidence` restent disponibles comme dérogations facultatives : une valeur fournie est contrôlée, pas obéie.
 
