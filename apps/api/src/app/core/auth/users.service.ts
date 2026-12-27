@@ -315,7 +315,7 @@ export class UsersService {
     volunteerId: number,
     email: string,
     created: string[],
-  ): Promise<{ userId: number; provisionalPassword: string | null }> {
+  ): Promise<{ userId: number; provisionalPassword: string | null; roleCodes?: string[] }> {
     const mail = email.toLowerCase().trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) throw new BadRequestException("L'adresse email est invalide");
     const profile = managedProfile();
@@ -325,11 +325,23 @@ export class UsersService {
     const [taken] = await manager.query(`SELECT id FROM volunteers WHERE user_id = $1 AND id <> $2`, [userId, volunteerId]);
     if (taken) throw new ConflictException('Cet email a déjà un compte lié à une autre fiche.');
     await manager.query(`UPDATE volunteers SET user_id = $1 WHERE id = $2`, [userId, volunteerId]);
-    await manager.query(
-      `INSERT INTO user_roles (user_id, role_id) SELECT $1, id FROM roles WHERE code = 'ANIMATOR' ON CONFLICT DO NOTHING`,
+    // Le rôle doit exister pour être réellement attribué : sans cette vérification,
+    // l'insertion ne faisait rien et l'écran annonçait quand même « Rôle donné ».
+    const granted: { role_id: number }[] = await manager.query(
+      `INSERT INTO user_roles (user_id, role_id)
+       SELECT $1, id FROM roles WHERE code = 'ANIMATOR' ON CONFLICT DO NOTHING
+       RETURNING role_id`,
       [userId],
     );
-    return { userId, provisionalPassword };
+    if (granted.length === 0) {
+      const [exists] = await manager.query(`SELECT 1 FROM roles WHERE code = 'ANIMATOR'`);
+      if (!exists) {
+        throw new ServiceUnavailableException(
+          'Le rôle Animateur est absent du référentiel des rôles : aucun rôle n’a été attribué.',
+        );
+      }
+    }
+    return { userId, provisionalPassword, roleCodes: ['ANIMATOR'] };
   }
 
   /** Crée le compte d'une fiche existante (rôle ANIMATOR par défaut, comme les bénévoles validés). */
