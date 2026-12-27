@@ -616,10 +616,14 @@ export class UtilisateursPage implements OnInit, OnDestroy {
   }
 
   protected moduleLabel(code: string): string {
-    return MODULE_LABELS[code] ?? code;
+    return this.accessCatalog()?.modules.find((m) => m.code === code)?.label ?? MODULE_LABELS[code] ?? code;
   }
   protected levelLabel(code: string): string {
-    return this.levelOptions.find((l) => l.value === code)?.label ?? code;
+    return (
+      this.accessCatalog()?.levels.find((l) => l.code === code)?.label ??
+      this.levelOptions.find((l) => l.value === code)?.label ??
+      code
+    );
   }
   protected overrideLabel(o: Override): string {
     return `${this.moduleLabel(o.module)} · ${this.levelLabel(o.level)}`;
@@ -813,12 +817,6 @@ export class UtilisateursPage implements OnInit, OnDestroy {
     return [...seen.values()].sort((a, b) => this.moduleLabel(a.module).localeCompare(this.moduleLabel(b.module)));
   }
 
-  protected moduleLabel(code: string): string {
-    return this.accessCatalog()?.modules.find((m) => m.code === code)?.label ?? code;
-  }
-  protected levelLabel(code: string): string {
-    return this.accessCatalog()?.levels.find((l) => l.code === code)?.label ?? code;
-  }
   protected scopeLabel(code: string): string {
     return this.accessCatalog()?.scopes.find((s) => s.code === code)?.label ?? code;
   }
