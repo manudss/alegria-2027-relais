@@ -190,7 +190,7 @@ type AccessRequest = {
             <div class="roles-grid">
               @for (r of roles(); track r.id) {
                 <label class="check">
-                  <input type="checkbox" tuiCheckbox size="s" [checked]="p.roles.includes(r.code)" [disabled]="busy()" (change)="setRole(p, r, $any($event.target).checked)" />
+                  <input type="checkbox" tuiCheckbox size="s" [name]="'role-' + r.id" [ngModel]="p.roles.includes(r.code)" (ngModelChange)="setRole(p, r, $event)" [disabled]="busy()" />
                   {{ r.label }}
                 </label>
               }
@@ -593,12 +593,43 @@ export class UtilisateursPage implements OnInit {
   }
 
   protected setActive(p: Person, isActive: boolean): void {
-    this.run(this.http.patch(`/api/users/${p.userId}`, { isActive }), isActive ? 'Compte réactivé.' : 'Compte désactivé.', 'Changement impossible.');
+    this.run(
+      this.http.patch(`/api/users/${p.userId}`, { isActive }),
+      isActive ? 'Compte réactivé.' : 'Compte désactivé.',
+      'Changement impossible.',
+      () => {
+        this.people.update((rows) => rows.map((row) => (row.id === p.id ? { ...row, isActive } : row)));
+        this.reload();
+      },
+    );
   }
 
+  /**
+   * Coche ou décoche un rôle. La liste locale est mise à jour tout de suite pour que
+   * la case suive le clic, puis la réponse du serveur confirme ou annule. Sans cela,
+   * la case reprenait sa valeur chargée et le clic semblait sans effet.
+   */
   protected setRole(p: Person, role: RoleOpt, checked: boolean): void {
+    if (!p.userId) return;
+    const previous = p.roles;
+    const roles = checked
+      ? [...new Set([...previous, role.code])]
+      : previous.filter((code) => code !== role.code);
+    this.people.update((rows) => rows.map((row) => (row.id === p.id ? { ...row, roles } : row)));
     const url = `/api/roles/users/${p.userId}/${role.id}`;
-    this.run(checked ? this.http.post(url, {}) : this.http.delete(url), checked ? 'Rôle ajouté.' : 'Rôle retiré (appliqué à la prochaine connexion).', 'Changement de rôle impossible.');
+    this.busy.set(true);
+    (checked ? this.http.post(url, {}) : this.http.delete(url)).subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.ok(checked ? 'Rôle ajouté.' : 'Rôle retiré (appliqué à la prochaine connexion).');
+        this.reload();
+      },
+      error: (e) => {
+        this.busy.set(false);
+        this.people.update((rows) => rows.map((row) => (row.id === p.id ? { ...row, roles: previous } : row)));
+        this.fail(e?.error?.message ? String(e.error.message) : 'Changement de rôle impossible.');
+      },
+    });
   }
 
   protected grant(p: Person): void {
