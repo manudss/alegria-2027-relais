@@ -1,0 +1,55 @@
+---
+# Pose la cle publique dediee de Mailman dans les authorized_keys de l'utilisateur SSH.
+# Ne change rien d'autre : ni la pile, ni les fichiers d'environnement, ni docker.
+# Entree : alegria_mailman_public_key (cle ed25519 publique, generee sur le runner).
+- name: Amorcer la cle dediee de Mailman
+  hosts: alegria
+  gather_facts: false
+  any_errors_fatal: true
+  serial: 1
+  tasks:
+    - name: Refuser une cle absente ou d'un autre type
+      ansible.builtin.assert:
+        that:
+          - alegria_mailman_public_key is string
+          - alegria_mailman_public_key is search('^ssh-ed25519 AAAA[0-9A-Za-z+/]+')
+          - alegria_mailman_public_key.split() | length >= 2
+        fail_msg: 'Refus : une cle ed25519 publique est attendue.'
+        quiet: true
+
+    - name: Verifier que l'utilisateur SSH pilote docker sans sudo
+      ansible.builtin.command:
+        argv: ['/usr/bin/docker', 'info', '--format', '{{ "{{" }}.ServerVersion{{ "}}" }}']
+      register: alegria_mailman_docker
+      changed_when: false
+      failed_when: false
+
+    - name: Arreter si docker demande sudo
+      ansible.builtin.assert:
+        that: alegria_mailman_docker.rc == 0
+        fail_msg: >-
+          Refus : l'utilisateur SSH ne peut pas piloter docker sans sudo. Ce role ne
+          devine aucun mot de passe sudo : ajouter l'utilisateur au groupe docker (ou
+          fournir un acces equivalent) puis rejouer.
+        quiet: true
+
+    - name: Preparer le repertoire .ssh
+      ansible.builtin.file:
+        path: '~/.ssh'
+        state: directory
+        mode: '0700'
+
+    - name: Poser la cle publique dediee, sans toucher aux autres
+      ansible.builtin.lineinfile:
+        path: '~/.ssh/authorized_keys'
+        line: '{{ alegria_mailman_public_key | trim }}'
+        create: true
+        mode: '0600'
+        state: present
+
+    - name: Rapporter l'amorcage, sans aucun secret
+      ansible.builtin.debug:
+        msg:
+          utilisateur: '{{ ansible_user }}'
+          cle_posee: 'ed25519, empreinte publiee par le runner'
+          docker_sans_sudo: true

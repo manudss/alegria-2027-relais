@@ -71,7 +71,7 @@ Entrees du dispatch :
 
 | Entree | Role |
 | --- | --- |
-| `mode` | `check` (defaut) valide l'entree sans toucher l'hote ; `install` applique ; `verify` controle la pile en lecture seule |
+| `mode` | `check` (defaut) valide l'entree sans toucher l'hote ; `install` applique ; `verify` controle la pile en lecture seule ; `bootstrap` pose seulement la cle dediee |
 | `core_image` | image du noyau, epinglee par empreinte |
 | `database_image` | image de la base, epinglee par empreinte |
 | `port` | port REST en boucle locale, entre 19100 et 19199 |
@@ -79,9 +79,24 @@ Entrees du dispatch :
 | `api_container` | conteneur applicatif a rattacher au reseau interne (vide = aucun) |
 
 Secrets de l'environnement, jamais dans le depot : `ALEGRIA_MAILMAN_SSH_HOST`,
-`ALEGRIA_MAILMAN_SSH_USER`, `ALEGRIA_MAILMAN_SSH_KEY`, `ALEGRIA_MAILMAN_SSH_KNOWN_HOSTS`,
-et deux mots de passe seulement : `ALEGRIA_MAILMAN_POSTGRES_PASSWORD` (base dediee) et
-`ALEGRIA_MAILMAN_REST_PASSWORD` (compte REST du noyau).
+`ALEGRIA_MAILMAN_SSH_USER`, `ALEGRIA_MAILMAN_SSH_KNOWN_HOSTS`, **soit** une cle dediee
+`ALEGRIA_MAILMAN_SSH_KEY`, **soit** le mot de passe de l'utilisateur
+`ALEGRIA_MAILMAN_SSH_PASSWORD`, et deux mots de passe seulement :
+`ALEGRIA_MAILMAN_POSTGRES_PASSWORD` (base dediee) et `ALEGRIA_MAILMAN_REST_PASSWORD`
+(compte REST du noyau).
+
+Amorcage par mot de passe : si `SSH_KEY` est vide et `SSH_PASSWORD` present, le workflow
+installe `sshpass` sur le runner et se connecte par mot de passe, sans jamais l'ecrire dans
+les logs (il est masque, et `sshpass` le lit dans l'environnement, pas dans la ligne de
+commande). Un run `install` ou `bootstrap` genere alors sur le runner une paire ed25519
+dediee a Mailman, pose la cle publique dans les `authorized_keys` de l'utilisateur SSH, et
+publie la cle privee en artefact d'un jour. Il reste a la coller dans `ALEGRIA_MAILMAN_SSH_KEY`
+puis a supprimer l'artefact : les runs suivants utilisent la cle. L'empreinte de l'hote reste
+verifiee (`StrictHostKeyChecking=yes`) : `ALEGRIA_MAILMAN_SSH_KNOWN_HOSTS` est requis dans
+les deux modes, et aucun TOFU n'est fait.
+
+Le playbook d'amorcage verifie aussi que l'utilisateur SSH pilote `docker` sans `sudo`. Si ce
+n'est pas le cas, il s'arrete avec ce message plutot que de deviner un mot de passe `sudo`.
 
 Le workflow compose lui-meme les deux fichiers d'environnement a partir de ces deux valeurs.
 Tout le reste est fixe dans le depot (`mailman_plan.environment`) : `DATABASE_TYPE=postgres`,
