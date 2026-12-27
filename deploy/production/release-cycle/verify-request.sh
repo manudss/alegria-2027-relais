@@ -18,14 +18,17 @@ release=null
 replace_rollback=false
 case "$OP" in
   status)
-    [[ -z "$PUBLICATION$ACTIVE$ROLLBACK_TO$CONFIRM" ]]
+    [[ -z "$PUBLICATION$ACTIVE$ROLLBACK_TO" ]]
     ;;
   prepare|validate|activate)
     sha_or_none "$ACTIVE"
-    if [[ "$OP" == prepare && "$CONFIRM" == prepare-replaces-rollback ]]; then
+    # Two slots: whenever a rollback target is recorded it is the inactive slot, so
+    # every prepare replaces it. The former confirm string only restated that fact.
+    # The guardrails that matter stay here and on the host: the exact publication of
+    # the head of prod, the active revision read from the broker, and a separate
+    # validate run before activate.
+    if [[ "$OP" == prepare ]]; then
       replace_rollback=true
-    else
-      [[ "$CONFIRM" == "$OP" ]]
     fi
     [[ -z "$ROLLBACK_TO" && "$PUBLICATION" =~ ^[1-9][0-9]+$ ]]
     verified_run "$PUBLICATION" .github/workflows/vps-production.yml
@@ -56,7 +59,7 @@ case "$OP" in
     fi
     ;;
   rollback)
-    [[ "$CONFIRM" == rollback && -z "$PUBLICATION" && "$ACTIVE" != none && "$ACTIVE" != "$ROLLBACK_TO" ]]
+    [[ -z "$PUBLICATION" && "$ACTIVE" != none && "$ACTIVE" != "$ROLLBACK_TO" ]]
     sha_or_none "$ACTIVE"
     sha_or_none "$ROLLBACK_TO"
     ;;

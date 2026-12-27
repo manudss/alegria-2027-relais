@@ -7,7 +7,7 @@ mkdir "$fixture/bin"
 export PATH="$fixture/bin:$PATH" RUNNER_TEMP="$fixture"
 export GITHUB_REPOSITORY=manudss/intranet-allegria-2027 GITHUB_REF=refs/heads/prod GITHUB_EVENT_NAME=workflow_dispatch
 export GITHUB_SHA=1111111111111111111111111111111111111111 GITHUB_RUN_ID=4321 GITHUB_RUN_ATTEMPT=1
-export ACTIVE=none ROLLBACK_TO='' PUBLICATION=1234 OP=prepare CONFIRM=prepare
+export ACTIVE=none ROLLBACK_TO='' PUBLICATION=1234 OP=prepare
 export MIGRATION_POLICY=no-pending MIGRATION_EVIDENCE='' FIXTURE=good
 cat > "$fixture/bin/gh" <<'R9BP'
 #!/usr/bin/env bash
@@ -53,9 +53,11 @@ assert_refused() {
 }
 receipt="$RUNNER_TEMP/alegria-release-request.json"
 bash "$script"
-jq -e '.operation == "prepare" and .release.publication_run == "1234" and .replace_rollback == false' "$receipt" >/dev/null
-CONFIRM=prepare-replaces-rollback bash "$script"
-jq -e '.replace_rollback == true' "$receipt" >/dev/null
+jq -e '.operation == "prepare" and .release.publication_run == "1234" and .replace_rollback == true' "$receipt" >/dev/null
+# prepare alone carries the rollback-slot replacement; validate never does.
+OP=validate bash "$script"
+jq -e '.operation == "validate" and .replace_rollback == false and .migration_policy == "no-pending" and .release.publication_run == "1234"' "$receipt" >/dev/null
+OP=prepare
 for FIXTURE in wrong-sha wrong-repo fake-digest; do assert_refused; done
 export MIGRATION_POLICY=expand-only MIGRATION_EVIDENCE=https://github.com/manudss/intranet-allegria-2027/actions/runs/1234
 export ACTIVE=7777777777777777777777777777777777777777
@@ -67,6 +69,6 @@ ACTIVE=8888888888888888888888888888888888888888 FIXTURE=evidence-compare-error a
 # A published but never activated release still covers the active image when it descends from it.
 ACTIVE=8888888888888888888888888888888888888888 FIXTURE=evidence-ancestor bash "$script"
 jq -e '.operation == "prepare" and .migration_policy == "expand-only" and .expected_active == "8888888888888888888888888888888888888888"' "$receipt" >/dev/null
-OP=rollback EXPECTED=unused CONFIRM=rollback PUBLICATION='' ROLLBACK_TO=none MIGRATION_POLICY=no-pending MIGRATION_EVIDENCE='' bash "$script"
+OP=rollback EXPECTED=unused PUBLICATION='' ROLLBACK_TO=none MIGRATION_POLICY=no-pending MIGRATION_EVIDENCE='' bash "$script"
 jq -e '.operation == "rollback" and .release == null and .rollback_to == "none"' "$receipt" >/dev/null
 printf 'Verified release-run receipts, active compatibility, explicit rollback and malformed refusals.\n'
