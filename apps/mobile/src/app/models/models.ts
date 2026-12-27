@@ -4,6 +4,8 @@ export interface User {
   id: number;
   email: string;
   roles: string[];
+  /** Adresse validée par le fournisseur : le bandeau la demande, l'accès n'en dépend pas. */
+  emailVerified?: boolean;
   isActive?: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -12,6 +14,14 @@ export interface User {
 export interface LoginCredentials {
   email: string;
   password: string;
+}
+
+export interface AuthMethods {
+  password: boolean;
+  magicLink: boolean;
+  passwordReset: boolean;
+  google: boolean;
+  emailVerification: boolean;
 }
 
 export interface LoginResponse {
