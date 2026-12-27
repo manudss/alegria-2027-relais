@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { User } from '../entities';
 import { CreateUserDto, UpdateUserDto } from './auth.types';
 import { hashPassword } from './password.util';
 import { NeonAuth } from './neon-auth';
+import { AccessRightsService } from '../access-rights/access-rights.service';
 import { AuthService } from './auth.service';
 import { attestManagedDatabase, managedProfile, readManagedDatabaseObservation, type ManagedProfile } from './prod-managed-auth';
 
@@ -63,6 +64,9 @@ export class UsersService {
     private readonly usersRepository: Repository<User>,
     private readonly neon: NeonAuth,
     private readonly authService: AuthService,
+    // Optionnel : les droits effectifs dependent des rattachements d'equipe ecrits ici.
+    @Optional()
+    private readonly accessRights?: AccessRightsService,
   ) {}
 
   /**
@@ -403,6 +407,8 @@ export class UsersService {
     await manager.query(`UPDATE volunteers SET user_id = $1 WHERE id = $2`, [userId, volunteerId]);
     const roleCodes = await this.applyRoles(manager, userId, options?.roleCodes);
     await this.applyTeams(manager, volunteerId, options?.teamIds);
+    // Les rattachements viennent d'etre ecrits : les droits effectifs doivent etre recalcules.
+    this.accessRights?.invalidate();
     return { userId, provisionalPassword, roleCodes };
   }
 
@@ -449,6 +455,7 @@ export class UsersService {
         return { volunteerId, ...acc };
       }
       await this.applyTeams(manager, volunteerId, input.teamIds);
+      this.accessRights?.invalidate();
       return { volunteerId, userId: null, provisionalPassword: null };
     });
   }

@@ -3,10 +3,12 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Volunteer, VolunteerTeam, VolunteerTeamMembership, VolunteerTeamType } from '../entities';
+import { AccessRightsService } from '../access-rights/access-rights.service';
 import {
   CreateVolunteerTeamDto,
   CreateVolunteerTeamMembershipDto,
@@ -29,6 +31,10 @@ export class VolunteerTeamsService {
     private readonly volunteersRepository: Repository<Volunteer>,
     @InjectRepository(VolunteerTeamType)
     private readonly teamTypesRepository: Repository<VolunteerTeamType>,
+    // Optionnel : les droits effectifs dependent des rattachements, il faut les recalculer
+    // des qu'un rattachement change. Absent (tests unitaires), on ne fait rien.
+    @Optional()
+    private readonly accessRights?: AccessRightsService,
   ) {}
 
   async createTeam(dto: CreateVolunteerTeamDto): Promise<VolunteerTeam> {
@@ -105,6 +111,8 @@ export class VolunteerTeamsService {
     }
 
     await this.volunteerTeamsRepository.save(team);
+    // Un changement d'activite ou de type change les droits effectifs des membres.
+    this.accessRights?.invalidate();
     return this.findTeam(id);
   }
 
@@ -196,6 +204,7 @@ export class VolunteerTeamsService {
       throw new ConflictException("Cette équipe appartient à l'organigramme officiel");
     }
     await this.volunteerTeamsRepository.remove(team);
+    this.accessRights?.invalidate();
   }
 
   async listTeammates(
@@ -305,6 +314,7 @@ export class VolunteerTeamsService {
   async removeVolunteerMembership(volunteerId: number, membershipId: number): Promise<void> {
     const membership = await this.findVolunteerMembership(volunteerId, membershipId);
     await this.membershipsRepository.remove(membership);
+    this.accessRights?.invalidate();
   }
 
   private async findVolunteer(id: number): Promise<Volunteer> {
@@ -444,6 +454,7 @@ export class VolunteerTeamsService {
     membership: VolunteerTeamMembership,
   ): Promise<VolunteerTeamMembership> {
     const savedMembership = await this.membershipsRepository.save(membership);
+    this.accessRights?.invalidate();
     return this.membershipsRepository.findOneOrFail({
       where: { id: savedMembership.id },
       relations: { volunteer: true, volunteerTeam: true },
