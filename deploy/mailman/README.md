@@ -80,15 +80,20 @@ Entrees du dispatch :
 
 Secrets de l'environnement, jamais dans le depot : `ALEGRIA_MAILMAN_SSH_HOST`,
 `ALEGRIA_MAILMAN_SSH_USER`, `ALEGRIA_MAILMAN_SSH_KEY`, `ALEGRIA_MAILMAN_SSH_KNOWN_HOSTS`,
-puis les deux fichiers d'environnement en clair, une ligne `CLE=valeur` par variable :
-`ALEGRIA_MAILMAN_CORE_ENV` et `ALEGRIA_MAILMAN_DATABASE_ENV`.
+et deux mots de passe seulement : `ALEGRIA_MAILMAN_POSTGRES_PASSWORD` (base dediee) et
+`ALEGRIA_MAILMAN_REST_PASSWORD` (compte REST du noyau).
 
-Variables attendues cote noyau : `DATABASE_URL` (vers le service `database`), `DATABASE_TYPE=postgres`,
-`DATABASE_CLASS=mailman.database.postgresql.PostgreSQLDatabase`, `MAILMAN_REST_USER`,
-`MAILMAN_REST_PASSWORD`, `MAILMAN_REST_PORT=8001`, `MM_HOSTNAME=0.0.0.0`.
-Cote base : `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`. Le planificateur refuse tout
-ecart : utilisateur, base ou mot de passe differents entre `DATABASE_URL` et la base, hote autre
-que `database`, valeur sur plusieurs lignes, variable inconnue, image non epinglee.
+Le workflow compose lui-meme les deux fichiers d'environnement a partir de ces deux valeurs.
+Tout le reste est fixe dans le depot (`mailman_plan.environment`) : `DATABASE_TYPE=postgres`,
+`DATABASE_CLASS=mailman.database.postgresql.PostgreSQLDatabase`, `MAILMAN_REST_USER=mailman-rest`,
+`MAILMAN_REST_PORT=8001`, `MM_HOSTNAME=0.0.0.0`, `POSTGRES_DB=mailmandb`, `POSTGRES_USER=mailman`,
+et une `DATABASE_URL` construite vers le service `database`, port 5432.
+
+Le planificateur garde sa validation stricte sur le resultat compose : utilisateur, base ou mot
+de passe differents entre `DATABASE_URL` et la base, hote autre que `database`, compte REST
+inattendu, valeur sur plusieurs lignes ou avec une espace, variable inconnue, image non
+epinglee — tout cela est refuse avant le moindre contact avec l'hote. Une valeur vide est
+refusee de la meme facon.
 
 Ce que l'installation fait : cree `/opt/alegria-managed/mailman` en `0700`, ecrit les deux
 fichiers d'environnement en `0600`, rend le Compose, verifie que les deux images sont deja
@@ -101,8 +106,8 @@ sortante sur le reseau `mailman`, et l'API REST reste en `127.0.0.1`. Un message
 une liste ne peut donc pas quitter l'hote tant que la passerelle SMTP n'existe pas.
 
 Cote application, la boucle de synchronisation joint le noyau par le reseau interne :
-`MAILMAN_CORE_URL=http://core:8001`, avec `MAILMAN_CORE_USER` et `MAILMAN_CORE_PASSWORD`
-identiques a `MAILMAN_REST_USER` et `MAILMAN_REST_PASSWORD`, `MAILMAN_LIST_DOMAIN`,
+`MAILMAN_CORE_URL=http://core:8001/3.1/`, avec `MAILMAN_CORE_USER=mailman-rest` et
+`MAILMAN_CORE_PASSWORD` identique a `ALEGRIA_MAILMAN_REST_PASSWORD`, `MAILMAN_LIST_DOMAIN`,
 `MAILMAN_MODE`, `MAILMAN_SYNC_ENABLED` et `MAILMAN_SYNC_INTERVAL_SECONDS=60`. Sans le
 rattachement du conteneur applicatif, la boucle tourne et signale `stale` : c'est le symptome
 attendu d'un reseau non partage.

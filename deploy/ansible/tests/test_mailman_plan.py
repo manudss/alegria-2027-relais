@@ -17,13 +17,46 @@ def spec():
             'env': {'core': {'DATABASE_URL': f'postgresql://mailman:{PASSWORD}@database:5432/mailmandb',
                              'DATABASE_TYPE': 'postgres',
                              'DATABASE_CLASS': mailman_plan.POSTGRES_CLASS,
-                             'MAILMAN_REST_USER': 'restadmin',
+                             'MAILMAN_REST_USER': mailman_plan.REST_USER,
                              'MAILMAN_REST_PASSWORD': 'motdepasse-rest-0123456789',
                              'MAILMAN_REST_PORT': '8001',
                              'MM_HOSTNAME': '0.0.0.0'},
                     'database': {'POSTGRES_DB': 'mailmandb',
                                  'POSTGRES_USER': 'mailman',
                                  'POSTGRES_PASSWORD': PASSWORD}}}
+
+
+class TestEnvironment(unittest.TestCase):
+    def test_composes_both_files_from_the_two_passwords_only(self):
+        env = mailman_plan.environment('motdepasse0123456789', 'rest0123456789')
+        self.assertEqual(set(env['core']),
+                         {'DATABASE_URL', 'DATABASE_TYPE', 'DATABASE_CLASS',
+                          'MAILMAN_REST_USER', 'MAILMAN_REST_PASSWORD',
+                          'MAILMAN_REST_PORT', 'MM_HOSTNAME'})
+        self.assertEqual(set(env['database']), {'POSTGRES_DB', 'POSTGRES_USER', 'POSTGRES_PASSWORD'})
+        self.assertEqual(env['core']['DATABASE_URL'],
+                         'postgresql://mailman:motdepasse0123456789@database:5432/mailmandb')
+        self.assertEqual(env['core']['MAILMAN_REST_USER'], 'mailman-rest')
+        self.assertEqual(env['core']['MAILMAN_REST_PASSWORD'], 'rest0123456789')
+        self.assertEqual(env['database']['POSTGRES_PASSWORD'], 'motdepasse0123456789')
+        self.assertEqual(env['core']['DATABASE_CLASS'], mailman_plan.POSTGRES_CLASS)
+        self.assertEqual(env['core']['MM_HOSTNAME'], '0.0.0.0')
+        self.assertEqual(env['core']['MAILMAN_REST_PORT'], '8001')
+
+    def test_composed_environment_is_accepted_and_secrets_never_leave(self):
+        composed = mailman_plan.environment(PASSWORD, 'rest0123456789')
+        candidate = spec()
+        candidate['env'] = composed
+        rendered = json.dumps(plan(candidate), sort_keys=True)
+        self.assertNotIn(PASSWORD, rendered)
+        self.assertNotIn('rest0123456789', rendered)
+
+    def test_empty_or_broken_passwords_are_refused(self):
+        for postgres, rest in [('', 'rest0123456789'), ('motdepasse', ''), ('deux mots', 'rest')]:
+            candidate = spec()
+            candidate['env'] = mailman_plan.environment(postgres, rest)
+            with self.assertRaises(ValueError):
+                plan(candidate)
 
 
 class TestMailmanPlan(unittest.TestCase):
