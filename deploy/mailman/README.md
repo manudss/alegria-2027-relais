@@ -61,6 +61,57 @@ Il n'y a pas d'entree de catalogue a ecrire : `apply.py` ne gere que trois inter
 etat, et Mailman a un etat, des volumes et des fichiers d'environnement. Le profil de rendu est
 donc le bon endroit, et la passerelle SMTP reste un profil distinct, a construire plus tard.
 
+### Installation sur l'hote declare
+
+Le workflow `Alegria Mailman install (declared host)` installe la pile, et seulement elle :
+il ne touche ni l'application, ni les routes, ni le broker de production. Il vit dans
+l'environnement protege `alegria-mailman`, avec ses propres identifiants SSH.
+
+Entrees du dispatch :
+
+| Entree | Role |
+| --- | --- |
+| `mode` | `check` (defaut) valide l'entree et n'ecrit rien ; `install` applique sur l'hote |
+| `core_image` | image du noyau, epinglee par empreinte |
+| `database_image` | image de la base, epinglee par empreinte |
+| `port` | port REST en boucle locale, entre 19100 et 19199 |
+| `pull_images` | `no` (defaut) exige que les images soient deja sur l'hote ; `yes` les tire par empreinte, jamais par tag |
+| `api_container` | conteneur applicatif a rattacher au reseau interne (vide = aucun) |
+
+Secrets de l'environnement, jamais dans le depot : `ALEGRIA_MAILMAN_SSH_HOST`,
+`ALEGRIA_MAILMAN_SSH_USER`, `ALEGRIA_MAILMAN_SSH_KEY`, `ALEGRIA_MAILMAN_SSH_KNOWN_HOSTS`,
+puis les deux fichiers d'environnement en clair, une ligne `CLE=valeur` par variable :
+`ALEGRIA_MAILMAN_CORE_ENV` et `ALEGRIA_MAILMAN_DATABASE_ENV`.
+
+Variables attendues cote noyau : `DATABASE_URL` (vers le service `database`), `DATABASE_TYPE=postgres`,
+`DATABASE_CLASS=mailman.database.postgresql.PostgreSQLDatabase`, `MAILMAN_REST_USER`,
+`MAILMAN_REST_PASSWORD`, `MAILMAN_REST_PORT=8001`, `MM_HOSTNAME=0.0.0.0`.
+Cote base : `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`. Le planificateur refuse tout
+ecart : utilisateur, base ou mot de passe differents entre `DATABASE_URL` et la base, hote autre
+que `database`, valeur sur plusieurs lignes, variable inconnue, image non epinglee.
+
+Ce que l'installation fait : cree `/opt/alegria-managed/mailman` en `0700`, ecrit les deux
+fichiers d'environnement en `0600`, rend le Compose, verifie que les deux images sont deja
+presentes (le profil ne tire jamais d'image), demarre le projet `alegria-target-mailman`,
+attend la base puis la reponse REST en boucle locale, et rattache si demande le conteneur
+applicatif au reseau `alegria-target-mailman_mailman`.
+
+Ce qu'elle ne fait pas : aucun MTA, aucun port 25/465/587 publie, aucun MX, aucune route
+sortante sur le reseau `mailman`, et l'API REST reste en `127.0.0.1`. Un message poste dans
+une liste ne peut donc pas quitter l'hote tant que la passerelle SMTP n'existe pas.
+
+Cote application, la boucle de synchronisation joint le noyau par le reseau interne :
+`MAILMAN_CORE_URL=http://core:8001`, avec `MAILMAN_CORE_USER` et `MAILMAN_CORE_PASSWORD`
+identiques a `MAILMAN_REST_USER` et `MAILMAN_REST_PASSWORD`, `MAILMAN_LIST_DOMAIN`,
+`MAILMAN_MODE`, `MAILMAN_SYNC_ENABLED` et `MAILMAN_SYNC_INTERVAL_SECONDS=60`. Sans le
+rattachement du conteneur applicatif, la boucle tourne et signale `stale` : c'est le symptome
+attendu d'un reseau non partage.
+
+Rejeu : le role est idempotent avec les memes entrees. Pour repartir de zero, retirer le
+projet Compose et son repertoire, puis rejouer ; les listes et leurs membres se reconstruisent
+depuis l'intranet par la synchronisation. Les messages en attente, les digests non envoyes et
+l'etat des rebonds ne se reconstruisent pas.
+
 ## Documentation de référence
 
 - [REST Core](https://docs.mailman3.org/projects/mailman/en/latest/src/mailman/rest/docs/rest.html), [listes](https://docs.mailman3.org/projects/mailman/en/latest/src/mailman/rest/docs/lists.html), [configuration](https://docs.mailman3.org/projects/mailman/en/latest/src/mailman/rest/docs/listconf.html).

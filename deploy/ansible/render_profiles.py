@@ -117,6 +117,21 @@ def mailman(images, port, root):
             'networks': {'mailman': {'internal': True}}}
 
 
+def render_profile(name, references, port, root):
+    """Rend un seul profil revu, avec ses propres bornes de port et de racine."""
+    require(name in PROFILES, 'unknown profile')
+    require(type(port) is int and 19100 <= port <= 19199, 'invalid local port')
+    require(root == f'/opt/alegria-managed/{name}', 'profile root must be ' + f'/opt/alegria-managed/{name}')
+    repositories = PROFILES[name]
+    require(isinstance(references, dict) and set(references) == set(repositories), 'unreviewed image role set')
+    for role, repository in repositories.items():
+        require(isinstance(references[role], str) and re.fullmatch(re.escape(repository) + r'@sha256:[0-9a-f]{64}', references[role]),
+                'expected reviewed digest for ' + name + '/' + role)
+    func = {'nextcloud': nextcloud, 'visio': visio, 'mail-capture': mail_capture,
+            'mailman': mailman}[name]
+    return {'name': f'alegria-target-{name}', **func(references, port, root)}
+
+
 def render(inventory):
     require(isinstance(inventory, dict) and set(inventory) == {'classification', 'profiles'}, 'unexpected inventory')
     require(inventory['classification'] == 'review-only', 'live profile rendering disabled')
