@@ -5,10 +5,11 @@ import { Repository } from 'typeorm';
 import { Role, User, UserRole } from '../entities';
 import { LoginDto } from './auth.types';
 import { verifyPassword } from './password.util';
-import { attestManagedDatabase, managedProfile, managedSessionCookie, managedSessionIdentity, readManagedDatabaseObservation, type ManagedProfile } from './prod-managed-auth';
+import { attestManagedDatabase, managedProfile, managedSessionCookie, managedSessionIdentity, readManagedDatabaseObservation, type ManagedIdentity, type ManagedProfile } from './prod-managed-auth';
 import { NeonAuth } from './neon-auth';
 import { authMailEnabled, authMailOrigin, callbackOrigin, loginPage, validMailValue, type MailSurface } from './auth-mail';
 import { MagicMailAttempt, newMagicAttempt } from './magic-mail-attempt';
+import { googleEnabled, googleLinkVerifiedEmail } from './auth-social';
 
 type SessionUser = {
   id: number;
@@ -135,6 +136,83 @@ export class AuthService {
       return null;
     }
     return session.cookies;
+  }
+
+  /**
+   * Démarre une connexion par fournisseur social depuis un écran donné.
+   *
+   * La preuve navigateur est posée avant la redirection : au retour, la même
+   * instance de navigateur doit la présenter, sinon la session n'est pas délivrée.
+   */
+  async startSocialLogin(surface: MailSurface, requestOrigin: string | undefined): Promise<{ url: string; cookie: string }> {
+    const origin = callbackOrigin(requestOrigin);
+    if (!googleEnabled() || !origin || !this.magicAttempts) {
+      throw new ServiceUnavailableException('Connexion par fournisseur non configurée.');
+    }
+    const attempt = newMagicAttempt();
+    await this.magicAttempts.remember(attempt, null, surface, 'google');
+    const callback = new URL(`/api/auth/social/callback/${surface}`, origin);
+    callback.searchParams.set('attempt', attempt.id);
+    const url = await this.neon.startSocial(
+      'google',
+      callback.href,
+      `${origin}${loginPage(surface)}?auth=google-error`,
+    );
+    return { url, cookie: attempt.cookie };
+  }
+
+  /**
+   * Retour du fournisseur : preuve navigateur, échange, puis compte Alegria.
+   * Une identité sans compte rattaché est refusée, sauf règle explicite de
+   * rattachement par adresse vérifiée.
+   */
+  async finishSocialLogin(
+    verifier: unknown,
+    attempt: unknown,
+    header: string | undefined,
+    surface: MailSurface,
+  ): Promise<string[] | null> {
+    if (!googleEnabled() || !this.magicAttempts) return null;
+    const proof = await this.magicAttempts.take(attempt, header, surface, 'google');
+    if (proof === null) return null;
+    const session = await this.neon.exchangeEmailVerifier(verifier);
+    if (!session) return null;
+    let user = await this.resolveManagedSession(session.cookie);
+    if (!user && googleLinkVerifiedEmail()) {
+      user = await this.bindVerifiedEmail(session.user);
+    }
+    if (!user) {
+      await this.neon.signOut(session.cookie).catch(() => undefined);
+      return null;
+    }
+    return session.cookies;
+  }
+
+  /**
+   * Rattache une identité sociale à un compte Alegria existant portant la même
+   * adresse, quand le fournisseur la déclare vérifiée. Jamais de création de
+   * compte, jamais d'adoption d'un compte déjà rattaché, jamais de droits en plus.
+   */
+  private async bindVerifiedEmail(identity: ManagedIdentity): Promise<SessionUser | null> {
+    const profile = managedProfile();
+    if (!profile || identity.emailVerified !== true) return null;
+    const rows: { id: number }[] = await this.usersRepository.query(
+      `UPDATE public.users u
+          SET neon_auth_id = $2, neon_auth_issuer = $1
+        WHERE u.id = (
+          SELECT id FROM public.users
+           WHERE lower(email) = lower($3) AND "isActive" AND neon_auth_id IS NULL
+           ORDER BY id
+           LIMIT 1)
+          AND u.neon_auth_id IS NULL
+        RETURNING u.id`,
+      [profile.issuer, identity.id, identity.email],
+    );
+    const [linked] = rows;
+    if (!Number.isSafeInteger(linked?.id) || linked.id <= 0) return null;
+    this.logger.warn(`Compte Alegria ${linked.id} rattaché à une identité Google vérifiée.`);
+    const roles = await this.findUserRoleCodes(linked.id);
+    return { id: linked.id, email: identity.email, roles };
   }
 
   /**

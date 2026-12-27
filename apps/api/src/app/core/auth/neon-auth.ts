@@ -99,6 +99,21 @@ export class NeonAuth {
   }
 
   /**
+   * Démarre une connexion par fournisseur social et renvoie l'URL de redirection.
+   * Le fournisseur gère le consentement ; l'application ne voit aucun secret.
+   */
+  async startSocial(provider: 'google', callbackURL: string, errorCallbackURL: string): Promise<string> {
+    const response = await this.request('sign-in/social', {
+      body: { provider, callbackURL, errorCallbackURL },
+      proxy: true,
+    });
+    const data = await response.json().catch(() => null);
+    const url = typeof data?.url === 'string' && /^https:\/\/[^\s]+$/.test(data.url) ? data.url : null;
+    if (!response.ok || !url) throw new ServiceUnavailableException('Connexion par fournisseur indisponible.');
+    return url;
+  }
+
+  /**
    * Échange le vérificateur renvoyé par le fournisseur contre une session.
    *
    * L'appelant doit d'abord consommer la preuve navigateur Alegria : sans elle,

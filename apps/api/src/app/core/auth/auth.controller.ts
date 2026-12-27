@@ -8,6 +8,7 @@ import { LoginDto } from './auth.types';
 import { Public } from './public.decorator';
 import { CLEAR_RESET_COOKIE, RESET_COOKIE, RESET_COOKIE_ATTRS, authMailEnabled, loginPage, mailSurface, resetContext, validMailValue, type MailSurface } from './auth-mail';
 import { CLEAR_MAGIC_ATTEMPT } from './magic-mail-attempt';
+import { googleEnabled } from './auth-social';
 
 /** Contrôle linéaire, sans expression régulière : aucune longueur ne peut faire dérailler le serveur. */
 function validEmail(value: string): boolean {
@@ -91,7 +92,7 @@ export class AuthController {
       password: !!managedProfile(),
       magicLink: mail,
       passwordReset: mail,
-      google: false,
+      google: googleEnabled(),
       emailVerification: false,
     };
   }
@@ -162,6 +163,40 @@ export class AuthController {
     // conservée hachée côté serveur, jamais réutilisable, et transmise uniquement par
     // un cookie HttpOnly/Secure sur HTTPS.
     if (cookies.length) res.setHeader('Set-Cookie', cookies);
+  }
+
+  /** Démarre la connexion Google : renvoie l'URL de consentement du fournisseur. */
+  @Public()
+  @Post('social/start')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ 'auth-mail': { limit: 10, ttl: 600000 } })
+  async startSocial(@Body() body: { surface?: unknown }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    if (!googleEnabled()) throw new NotFoundException();
+    assertManagedOrigin(req.headers.origin);
+    const surface = mailSurface(body?.surface);
+    if (!surface) throw new BadRequestException('Écran inconnu.');
+    const { url, cookie } = await this.authService.startSocialLogin(surface, req.headers.origin);
+    res.setHeader('Set-Cookie', cookie);
+    return { url };
+  }
+
+  /** Retour du fournisseur : même contrôle de preuve navigateur que le lien par courriel. */
+  @Public()
+  @Get('social/callback/:surface')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  async socialCallback(@Param('surface') surface: string, @Req() req: Request, @Res() res: Response) {
+    if (!googleEnabled()) throw new NotFoundException();
+    const known: MailSurface | null = mailSurface(surface);
+    if (!known) throw new NotFoundException();
+    const cookies = !req.query['error']
+      ? await this.authService.finishSocialLogin(req.query['neon_auth_session_verifier'], req.query['attempt'], req.headers.cookie, known)
+        .catch(() => null)
+      : null;
+    if (cookies?.length) res.setHeader('Set-Cookie', [CLEAR_MAGIC_ATTEMPT, ...cookies]);
+    res.redirect(303, cookies?.length ? (known === 'mobile' ? '/m/' : '/accueil') : `${loginPage(known)}?auth=google-error`);
   }
 
   /** Retour du lien de connexion : la preuve navigateur est consommée avant l'échange. */
