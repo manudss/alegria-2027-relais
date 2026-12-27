@@ -4,7 +4,8 @@ umask 077
 [[ "$GITHUB_REPOSITORY" == manudss/intranet-allegria-2027 && "$GITHUB_REF" == refs/heads/prod && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
 [[ $(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/prod" --jq .object.sha) == "$GITHUB_SHA" ]]
 [[ "${SSH_HOST:?}" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]+$ && -n "${SSH_KEY:?}" && -n "${SSH_KNOWN_HOSTS:?}" ]]
-request="$RUNNER_TEMP/request/alegria-release-request.json"
+request=${1:-$RUNNER_TEMP/request/alegria-release-request.json}
+[[ "$request" == "$RUNNER_TEMP"/alegria-chain.*/* || "$request" == "$RUNNER_TEMP/request/alegria-release-request.json" ]]
 [[ -f "$request" && $(wc -c < "$request") -lt 8192 ]]
 jq -e --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" '.operation_run == $run and .attempt == $attempt' "$request" >/dev/null
 tmp=$(mktemp -d "$RUNNER_TEMP/alegria-ssh.XXXXXXXX")

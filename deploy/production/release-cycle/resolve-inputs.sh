@@ -10,7 +10,7 @@
 set -euo pipefail
 [[ "$GITHUB_REPOSITORY" == manudss/intranet-allegria-2027 && "$GITHUB_REF" == refs/heads/prod && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
 [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "${RUNNER_TEMP:?}" == /* && -n "${GITHUB_OUTPUT:?}" ]]
-[[ "$OP" =~ ^(status|prepare|validate|activate|rollback)$ ]]
+[[ "$OP" =~ ^(status|prepare|deploy|validate|activate|rollback)$ ]]
 [[ "$MIGRATION_POLICY" =~ ^(auto|no-pending|expand-only)$ ]]
 [[ -z "$MIGRATION_EVIDENCE" || "$MIGRATION_EVIDENCE" =~ ^https://github\.com/manudss/intranet-allegria-2027/actions/runs/[1-9][0-9]+$ ]]
 [[ -z "$PUBLICATION" || "$PUBLICATION" =~ ^[1-9][0-9]+$ ]]
@@ -141,7 +141,7 @@ else
 fi
 evidence=https://github.com/$GITHUB_REPOSITORY/actions/runs/$run
 
-if [[ "$OP" == prepare ]]; then
+if [[ "$OP" == prepare || "$OP" == deploy ]]; then
   case "$MIGRATION_POLICY" in
     auto)
       if [[ "$active" != none ]] && evidence_covers_head "$run"; then policy=expand-only; else policy=no-pending; fi
@@ -172,5 +172,5 @@ emit ACTIVE "$active"
 emit ROLLBACK_TO ''
 emit MIGRATION_POLICY "$policy"
 emit MIGRATION_EVIDENCE "$proof"
-if [[ "$OP" == activate ]]; then public_check true; else public_check false; fi
+if [[ "$OP" == activate || "$OP" == deploy ]]; then public_check true; else public_check false; fi
 summary "$OP : publication $run, actif $active, migrations $policy${proof:+ (preuve $proof)}."

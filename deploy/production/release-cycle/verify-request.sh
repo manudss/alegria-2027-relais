@@ -4,7 +4,7 @@ set -euo pipefail
 [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_RUN_ID" =~ ^[1-9][0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
 [[ $(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/prod" --jq .object.sha) == "$GITHUB_SHA" ]]
 [[ "$MIGRATION_POLICY" == no-pending || "$MIGRATION_POLICY" == expand-only ]]
-[[ "$OP" == prepare || ( "$MIGRATION_POLICY" == no-pending && -z "$MIGRATION_EVIDENCE" ) ]]
+[[ "$OP" == prepare || "$OP" == deploy || ( "$MIGRATION_POLICY" == no-pending && -z "$MIGRATION_EVIDENCE" ) ]]
 sha_or_none() { [[ "$1" == none || "$1" =~ ^[0-9a-f]{40}$ ]]; }
 verified_run() {
   local run=$1 path=$2
@@ -20,14 +20,14 @@ case "$OP" in
   status)
     [[ -z "$PUBLICATION$ACTIVE$ROLLBACK_TO" ]]
     ;;
-  prepare|validate|activate)
+  prepare|deploy|validate|activate)
     sha_or_none "$ACTIVE"
     # Two slots: whenever a rollback target is recorded it is the inactive slot, so
     # every prepare replaces it. The former confirm string only restated that fact.
     # The guardrails that matter stay here and on the host: the exact publication of
     # the head of prod, the active revision read from the broker, and a separate
     # validate run before activate.
-    if [[ "$OP" == prepare ]]; then
+    if [[ "$OP" == prepare || "$OP" == deploy ]]; then
       replace_rollback=true
     fi
     [[ -z "$ROLLBACK_TO" && "$PUBLICATION" =~ ^[1-9][0-9]+$ ]]
@@ -65,7 +65,10 @@ case "$OP" in
     ;;
   *) exit 2 ;;
 esac
-jq -cn --arg op "$OP" --arg active "$ACTIVE" --arg rollback "$ROLLBACK_TO" --arg policy "$MIGRATION_POLICY" \
+# deploy is the one-click chain: its first request is a prepare, and the operate job
+# then sends validate and activate itself.
+[[ "$OP" == deploy ]] && op=prepare || op=$OP
+jq -cn --arg op "$op" --arg active "$ACTIVE" --arg rollback "$ROLLBACK_TO" --arg policy "$MIGRATION_POLICY" \
   --arg evidence "$MIGRATION_EVIDENCE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --argjson release "$release" --argjson replace "$replace_rollback" \
   '{version:1,operation:$op,expected_active:$active,rollback_to:$rollback,migration_policy:$policy,migration_evidence:$evidence,operation_run:$run,attempt:$attempt,release:$release,replace_rollback:$replace}' \
   > "$RUNNER_TEMP/alegria-release-request.json"

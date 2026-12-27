@@ -62,6 +62,7 @@ jobs:
           for script in deploy/production/release-cycle/*.sh; do bash -n "$script"; done
           bash deploy/production/release-cycle/test_verify_request.sh
           bash deploy/production/release-cycle/test_resolve_inputs.sh
+          bash deploy/production/release-cycle/test_send_chain.sh
           bash deploy/production/release-cycle/test_find_prior.sh
           bash deploy/production/release-cycle/test_rehearsal_restart.sh
 

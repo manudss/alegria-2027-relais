@@ -57,6 +57,9 @@ jq -e '.operation == "prepare" and .release.publication_run == "1234" and .repla
 # prepare alone carries the rollback-slot replacement; validate never does.
 OP=validate bash "$script"
 jq -e '.operation == "validate" and .replace_rollback == false and .migration_policy == "no-pending" and .release.publication_run == "1234"' "$receipt" >/dev/null
+# deploy is the one-click chain: its verified request is a prepare.
+OP=deploy bash "$script"
+jq -e '.operation == "prepare" and .replace_rollback == true and .release.publication_run == "1234"' "$receipt" >/dev/null
 OP=prepare
 for FIXTURE in wrong-sha wrong-repo fake-digest; do assert_refused; done
 export MIGRATION_POLICY=expand-only MIGRATION_EVIDENCE=https://github.com/manudss/intranet-allegria-2027/actions/runs/1234
