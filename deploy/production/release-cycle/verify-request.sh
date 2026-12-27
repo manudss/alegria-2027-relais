@@ -17,7 +17,7 @@ verified_run() {
 release=null
 replace_rollback=false
 case "$OP" in
-  status)
+  status|probe)
     [[ -z "$PUBLICATION$ACTIVE$ROLLBACK_TO" ]]
     ;;
   prepare|deploy|validate|activate)

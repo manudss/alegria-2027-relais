@@ -36,7 +36,11 @@ gh workflow run "$workflow" -R "$repo" --ref prod -f operation=validate
 gh workflow run "$workflow" -R "$repo" --ref prod -f operation=activate
 # Un seul lancement : prepare, validate puis activate, arrêt au premier refus.
 gh workflow run "$workflow" -R "$repo" --ref prod -f operation=deploy
+# Lecture seule : la sortie réseau du serveur, sans toucher à la production.
+gh workflow run "$workflow" -R "$repo" --ref prod -f operation=probe
 ```
+
+`probe` ne change rien et ne prend aucun autre champ. Il tente une connexion TCP sortante vers deux MX connus sur le port 25, vers un port de soumission 587 et vers un service public en 443 qui sert de témoin, puis rend l'adresse source observée et un verdict : `egress-25-open` si au moins une tentative en 25 aboutit ou est refusée (un refus prouve que le paquet est sorti), `egress-25-blocked` si toutes expirent, `inconclusive` sinon. C'est ce verdict qui décide si une passerelle de listes peut remettre directement aux serveurs destinataires ou si elle doit passer par un relais sortant. Le reçu garde la forme d'un état complet, donc il reste lisible par le lancement suivant.
 
 `deploy` enchaîne les trois opérations dans un seul run. Chaque étape reste une requête distincte au broker, avec les mêmes contrôles : publication du SHA en tête de prod, révision active lue sur l'hôte, politique de migration et sa preuve, et le broker refuse toujours d'activer sans qu'une passe de validation distincte ait réussi. La chaîne s'arrête au premier refus : une validation en échec n'active rien. Ce qui disparaît, c'est le clic entre `validate` et `activate`, pas la vérification.
 
