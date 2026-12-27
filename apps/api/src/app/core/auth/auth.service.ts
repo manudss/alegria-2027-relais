@@ -305,7 +305,14 @@ export class AuthService {
     );
     if (!Number.isSafeInteger(bound?.id) || bound.id <= 0) return null;
     const roles = await this.findUserRoleCodes(bound.id);
-    return { issuer: profile.issuer, subject: identity.id, user: { id: bound.id, email: identity.email, roles } };
+    // Le champ est indispensable au bandeau de validation côté web : sans lui, une
+    // adresse non validée n'affiche aucune demande. Il vient du fournisseur, qui
+    // l'atteste dans la session ; l'accès, lui, n'en dépend pas.
+    return {
+      issuer: profile.issuer,
+      subject: identity.id,
+      user: { id: bound.id, email: identity.email, roles, emailVerified: identity.emailVerified === true },
+    };
   }
 
   private async attestManagedTarget(profile: ManagedProfile): Promise<void> {
