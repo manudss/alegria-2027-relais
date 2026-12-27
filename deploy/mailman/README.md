@@ -48,8 +48,8 @@ Le MTA ne fait pas partie de ce lot. Le noyau expose deja LMTP sur le reseau int
 passerelle SMTP sera un profil separe : c'est elle qui remettra les messages entrants.
 
 Contraintes posees dans le rendu : un fichier d'environnement par conteneur dans
-`/etc/alegria-managed/mailman/`, trois volumes nommes (`core-var`, `mailman-db`, `mta-queue`),
-et un reseau `mailman` **interne**, sans route sortante. Aucun port SMTP (25, 465, 587) n'est
+`/etc/alegria-managed/mailman/`, deux volumes nommes (`core-var`, `mailman-db`), et un reseau
+`mailman` **interne**, sans route sortante. Aucun port SMTP (25, 465, 587) n'est
 publie, aucun MX n'est cree, et l'API REST n'est jamais joignable depuis Internet. La
 passerelle SMTP separee, les MX du sous-domaine de listes et le relais sortant restent des
 etapes distinctes, a prouver avant toute mise en service.
