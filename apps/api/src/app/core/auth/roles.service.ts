@@ -40,6 +40,11 @@ export class RolesService {
       throw new NotFoundException(`Role ${roleId} introuvable`);
     }
 
+    // Déjà attribué : on renvoie l'affectation existante au lieu d'échouer sur la clé
+    // primaire. Deux clics rapides ne doivent pas produire une erreur.
+    const existing = await this.userRolesRepository.findOneBy({ userId: user.id, roleId: role.id });
+    if (existing) return existing;
+
     const link = this.userRolesRepository.create({
       user,
       role,

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { User } from '../entities';
@@ -34,6 +34,26 @@ export interface UserSearchResult {
   items: UserSearchItem[];
   total: number;
   hasMore: boolean;
+}
+
+/**
+ * Contrôle linéaire, sans expression régulière : aucune longueur d'adresse ne peut
+ * faire dérailler le serveur. Même règle que la connexion par lien.
+ */
+function validEmailShape(value: string): boolean {
+  if (value.length === 0 || value.length > 254) return false;
+  const at = value.indexOf('@');
+  if (at <= 0 || at !== value.lastIndexOf('@') || at === value.length - 1) return false;
+  const local = value.slice(0, at);
+  const domain = value.slice(at + 1);
+  if (local.length > 64 || domain.length > 253) return false;
+  if (domain.startsWith('.') || domain.endsWith('.') || !domain.includes('.')) return false;
+  for (const part of domain.split('.')) if (part.length === 0) return false;
+  for (const character of value) {
+    const code = character.charCodeAt(0);
+    if (code <= 32 || code === 127) return false;
+  }
+  return true;
 }
 
 @Injectable()
@@ -305,6 +325,54 @@ export class UsersService {
     return randomBytes(9).toString('base64url');
   }
 
+  /**
+   * Attribue les rôles demandés (Animateur par défaut) et vérifie qu'ils existent
+   * réellement : sans cette vérification, un code absent du référentiel ne créait
+   * aucune ligne et l'écran annonçait quand même le rôle.
+   */
+  private async applyRoles(
+    manager: EntityManager,
+    userId: number,
+    roleCodes?: string[] | null,
+  ): Promise<string[]> {
+    const wanted = (roleCodes && roleCodes.length ? roleCodes : ['ANIMATOR'])
+      .map((c) => String(c).trim().toUpperCase())
+      .filter((c) => c.length > 0);
+    for (const code of wanted) {
+      const inserted: { role_id: number }[] = await manager.query(
+        `INSERT INTO user_roles (user_id, role_id)
+         SELECT $1, id FROM roles WHERE code = $2 ON CONFLICT DO NOTHING RETURNING role_id`,
+        [userId, code],
+      );
+      if (inserted.length === 0) {
+        const [exists] = await manager.query(`SELECT 1 FROM roles WHERE code = $1`, [code]);
+        if (!exists) throw new BadRequestException(`Rôle inconnu : ${code}.`);
+      }
+    }
+    return wanted;
+  }
+
+  /** Inscrit le bénévole dans les équipes demandées, sans doublon. */
+  private async applyTeams(
+    manager: EntityManager,
+    volunteerId: number,
+    teamIds?: number[] | null,
+  ): Promise<number[]> {
+    const wanted = (teamIds ?? []).map((t) => Number(t)).filter((t) => Number.isInteger(t) && t > 0);
+    for (const teamId of wanted) {
+      const [team] = await manager.query(`SELECT id FROM volunteer_teams WHERE id = $1`, [teamId]);
+      if (!team) throw new BadRequestException(`Équipe ${teamId} introuvable.`);
+      await manager.query(
+        `INSERT INTO volunteer_team_memberships (volunteer_id, volunteer_team_id)
+         SELECT $1, $2
+          WHERE NOT EXISTS (SELECT 1 FROM volunteer_team_memberships
+                             WHERE volunteer_id = $1 AND volunteer_team_id = $2)`,
+        [volunteerId, teamId],
+      );
+    }
+    return wanted;
+  }
+
   private async createLocalUser(manager: EntityManager, mail: string): Promise<{ userId: number; provisionalPassword: string | null }> {
     const [existing] = await manager.query(`SELECT id FROM users WHERE email = $1`, [mail]);
     if (existing) return { userId: Number(existing.id), provisionalPassword: null };
@@ -322,9 +390,10 @@ export class UsersService {
     volunteerId: number,
     email: string,
     created: string[],
-  ): Promise<{ userId: number; provisionalPassword: string | null }> {
+    options?: { roleCodes?: string[] | null; teamIds?: number[] | null },
+  ): Promise<{ userId: number; provisionalPassword: string | null; roleCodes: string[] }> {
     const mail = email.toLowerCase().trim();
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) throw new BadRequestException("L'adresse email est invalide");
+    if (!validEmailShape(mail)) throw new BadRequestException("L'adresse email est invalide");
     const profile = managedProfile();
     const { userId, provisionalPassword } = profile
       ? await this.createManagedUser(profile, manager, mail, created)
@@ -332,27 +401,37 @@ export class UsersService {
     const [taken] = await manager.query(`SELECT id FROM volunteers WHERE user_id = $1 AND id <> $2`, [userId, volunteerId]);
     if (taken) throw new ConflictException('Cet email a déjà un compte lié à une autre fiche.');
     await manager.query(`UPDATE volunteers SET user_id = $1 WHERE id = $2`, [userId, volunteerId]);
-    await manager.query(
-      `INSERT INTO user_roles (user_id, role_id) SELECT $1, id FROM roles WHERE code = 'ANIMATOR' ON CONFLICT DO NOTHING`,
-      [userId],
-    );
-    return { userId, provisionalPassword };
+    const roleCodes = await this.applyRoles(manager, userId, options?.roleCodes);
+    await this.applyTeams(manager, volunteerId, options?.teamIds);
+    return { userId, provisionalPassword, roleCodes };
   }
 
   /** Crée le compte d'une fiche existante (rôle ANIMATOR par défaut, comme les bénévoles validés). */
-  async createAccountFor(volunteerId: number, email?: string) {
+  async createAccountFor(
+    volunteerId: number,
+    email?: string,
+    options?: { roleCodes?: string[] | null; teamIds?: number[] | null },
+  ) {
     return this.accountTransaction(async (manager, created) => {
       const [vol] = await manager.query(`SELECT id, email, user_id FROM volunteers WHERE id = $1`, [volunteerId]);
       if (!vol) throw new NotFoundException(`Fiche bénévole ${volunteerId} introuvable`);
       if (vol.user_id !== null) throw new ConflictException('Cette fiche a déjà un compte.');
       const mail = email ?? vol.email;
       if (!mail) throw new BadRequestException("Un email est nécessaire pour créer le compte.");
-      return this.createAccountForVolunteer(manager, volunteerId, mail, created);
+      return this.createAccountForVolunteer(manager, volunteerId, mail, created, options);
     });
   }
 
   /** Ajoute un nouveau bénévole (fiche), avec compte si un email est donné. */
-  async addVolunteer(input: { firstName?: string; lastName?: string; email?: string; phone?: string; createAccount?: boolean }) {
+  async addVolunteer(input: {
+    firstName?: string;
+    lastName?: string;
+    email?: string;
+    phone?: string;
+    createAccount?: boolean;
+    roleCodes?: string[] | null;
+    teamIds?: number[] | null;
+  }) {
     const firstName = String(input.firstName ?? '').trim().slice(0, 120);
     const lastName = String(input.lastName ?? '').trim().slice(0, 120);
     if (!firstName || !lastName) throw new BadRequestException('Prénom et nom obligatoires.');
@@ -364,10 +443,12 @@ export class UsersService {
         [firstName, lastName, email, phone],
       );
       const volunteerId = Number(row.id);
+      const options = { roleCodes: input.roleCodes, teamIds: input.teamIds };
       if (input.createAccount && email) {
-        const acc = await this.createAccountForVolunteer(manager, volunteerId, email, created);
+        const acc = await this.createAccountForVolunteer(manager, volunteerId, email, created, options);
         return { volunteerId, ...acc };
       }
+      await this.applyTeams(manager, volunteerId, input.teamIds);
       return { volunteerId, userId: null, provisionalPassword: null };
     });
   }
@@ -381,7 +462,10 @@ export class UsersService {
   }
 
   /** Valide une candidature : fiche bénévole + compte + rôle ANIMATOR. Aucun email envoyé. */
-  async approveApplication(id: number) {
+  async approveApplication(
+    id: number,
+    options?: { roleCodes?: string[] | null; teamIds?: number[] | null },
+  ) {
     return this.accountTransaction(async (manager, created) => {
       const [app] = await manager.query(`SELECT * FROM volunteer_applications WHERE id = $1 FOR UPDATE`, [id]);
       if (!app) throw new NotFoundException('Candidature introuvable.');
@@ -390,7 +474,7 @@ export class UsersService {
         `INSERT INTO volunteers ("firstName", "lastName", email, phone) VALUES ($1, $2, $3, $4) RETURNING id`,
         [app.firstName, app.lastName, app.email, app.phone],
       );
-      const acc = await this.createAccountForVolunteer(manager, Number(row.id), app.email, created);
+      const acc = await this.createAccountForVolunteer(manager, Number(row.id), app.email, created, options);
       await manager.query(`UPDATE volunteer_applications SET status = 'APPROVED' WHERE id = $1`, [id]);
       return { volunteerId: Number(row.id), ...acc };
     });

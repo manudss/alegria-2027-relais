@@ -291,7 +291,49 @@ type AccessRequest = {
             <label for="nv-tel" tuiLabel>Téléphone</label>
             <input tuiInput id="nv-tel" name="ph" [(ngModel)]="newPhone" />
           </tui-textfield>
-          <label class="check"><input type="checkbox" tuiCheckbox size="s" name="acc" [(ngModel)]="newAccount" /> Créer aussi son compte (rôle Animateur, e-mail nécessaire)</label>
+          <div class="group">
+            <h3>Équipes / commissions</h3>
+            <div class="roles-grid">
+              @for (t of teams(); track t.id) {
+                <button
+                  type="button"
+                  tuiButton
+                  class="role-toggle"
+                  [appearance]="newTeams().includes(t.id) ? 'primary' : 'secondary'"
+                  [disabled]="addPending()"
+                  [attr.aria-pressed]="newTeams().includes(t.id)"
+                  (click)="toggleNewTeam(t.id)"
+                >
+                  <span class="role-check" aria-hidden="true">{{ newTeams().includes(t.id) ? '✓' : '+' }}</span>
+                  {{ t.name }}
+                </button>
+              }
+              @if (!teams().length) { <p class="muted">Aucune équipe enregistrée.</p> }
+            </div>
+          </div>
+          <label class="check"><input type="checkbox" tuiCheckbox size="s" name="acc" [(ngModel)]="newAccount" /> Créer aussi son compte (e-mail nécessaire)</label>
+          @if (newAccount) {
+            <div class="group">
+              <h3>Rôles du compte</h3>
+              <div class="roles-grid">
+                @for (r of roles(); track r.id) {
+                  <button
+                    type="button"
+                    tuiButton
+                    class="role-toggle"
+                    [appearance]="newRoles().includes(r.code) ? 'primary' : 'secondary'"
+                    [disabled]="addPending()"
+                    [attr.aria-pressed]="newRoles().includes(r.code)"
+                    (click)="toggleNewRole(r.code)"
+                  >
+                    <span class="role-check" aria-hidden="true">{{ newRoles().includes(r.code) ? '✓' : '+' }}</span>
+                    {{ r.label }}
+                  </button>
+                }
+              </div>
+              <p class="muted">Sans choix : rôle Animateur.</p>
+            </div>
+          }
           <p class="muted">Aucun e-mail n’est envoyé : le mot de passe provisoire s’affiche une fois.</p>
         </form>
         <footer class="add-actions">
@@ -314,10 +356,50 @@ type AccessRequest = {
         @if (a.missionsOfInterest?.length) { <p><strong>Missions :</strong> {{ a.missionsOfInterest!.join(', ') }}</p> }
         @if (a.availability) { <p><strong>Disponibilités :</strong> {{ a.availability }}</p> }
         @if (a.motivation) { <p><strong>Motivation :</strong> {{ a.motivation }}</p> }
+        <div class="group">
+          <h3>Rôles du compte</h3>
+          <div class="roles-grid">
+            @for (r of roles(); track r.id) {
+              <button
+                type="button"
+                tuiButton
+                class="role-toggle"
+                [appearance]="appRoles().includes(r.code) ? 'primary' : 'secondary'"
+                [disabled]="busy()"
+                [attr.aria-pressed]="appRoles().includes(r.code)"
+                (click)="toggleAppRole(r.code)"
+              >
+                <span class="role-check" aria-hidden="true">{{ appRoles().includes(r.code) ? '✓' : '+' }}</span>
+                {{ r.label }}
+              </button>
+            }
+          </div>
+          <p class="muted">Sans choix : rôle Animateur.</p>
+        </div>
+        <div class="group">
+          <h3>Équipes / commissions</h3>
+          <div class="roles-grid">
+            @for (t of teams(); track t.id) {
+              <button
+                type="button"
+                tuiButton
+                class="role-toggle"
+                [appearance]="appTeams().includes(t.id) ? 'primary' : 'secondary'"
+                [disabled]="busy()"
+                [attr.aria-pressed]="appTeams().includes(t.id)"
+                (click)="toggleAppTeam(t.id)"
+              >
+                <span class="role-check" aria-hidden="true">{{ appTeams().includes(t.id) ? '✓' : '+' }}</span>
+                {{ t.name }}
+              </button>
+            }
+            @if (!teams().length) { <p class="muted">Aucune équipe enregistrée.</p> }
+          </div>
+        </div>
         <footer>
           <button tuiButton appearance="flat" type="button" (click)="closeDrawer()">Fermer</button>
           <button tuiButton appearance="secondary-destructive" type="button" [disabled]="busy()" (click)="rejectApplication(a)">Refuser</button>
-          <button tuiButton type="button" [disabled]="busy()" (click)="approveApplication(a)">Valider (fiche, compte, rôle Animateur)</button>
+          <button tuiButton type="button" [disabled]="busy()" (click)="approveApplication(a)">Valider (fiche, compte, rôles et équipes)</button>
         </footer>
       </tui-drawer>
     }
@@ -390,6 +472,11 @@ export class UtilisateursPage implements OnInit, OnDestroy {
   protected newEmail = '';
   protected newPhone = '';
   protected newAccount = true;
+  protected readonly newRoles = signal<string[]>([]);
+  protected readonly newTeams = signal<number[]>([]);
+  protected readonly appRoles = signal<string[]>([]);
+  protected readonly appTeams = signal<number[]>([]);
+  protected readonly teams = signal<{ id: number; name: string }[]>([]);
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   protected readonly userColumns: readonly DataTableColumn<Person>[] = [
@@ -463,6 +550,10 @@ export class UtilisateursPage implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.reload();
     this.http.get<RoleOpt[]>('/api/roles').subscribe((r) => this.roles.set(r));
+    this.http.get<{ id: number; name: string }[]>('/api/volunteer-teams').subscribe({
+      next: (t) => this.teams.set((t ?? []).map((x) => ({ id: x.id, name: x.name }))),
+      error: () => this.teams.set([]),
+    });
     // L'envoi d'un lien n'apparaît que si le serveur confirme que l'e-mail est configuré.
     this.http.get<{ magicLink: boolean; passwordReset: boolean }>('/api/auth/methods').subscribe({
       next: (m) => this.authMethods.set(m),
@@ -552,6 +643,8 @@ export class UtilisateursPage implements OnInit, OnDestroy {
   }
   protected openApplication(a: Application): void {
     this.selectedKey.set(a.id);
+    this.appRoles.set([]);
+    this.appTeams.set([]);
     this.drawer.set('application');
   }
   protected openRequest(r: AccessRequest): void {
@@ -649,6 +742,22 @@ export class UtilisateursPage implements OnInit, OnDestroy {
     );
   }
 
+  protected toggleNewRole(code: string): void {
+    this.newRoles.update((list) => (list.includes(code) ? list.filter((c) => c !== code) : [...list, code]));
+  }
+
+  protected toggleNewTeam(id: number): void {
+    this.newTeams.update((list) => (list.includes(id) ? list.filter((t) => t !== id) : [...list, id]));
+  }
+
+  protected toggleAppRole(code: string): void {
+    this.appRoles.update((list) => (list.includes(code) ? list.filter((c) => c !== code) : [...list, code]));
+  }
+
+  protected toggleAppTeam(id: number): void {
+    this.appTeams.update((list) => (list.includes(id) ? list.filter((t) => t !== id) : [...list, id]));
+  }
+
   protected addVolunteer(): void {
     if (this.busy()) return;
     this.addError.set('');
@@ -660,12 +769,15 @@ export class UtilisateursPage implements OnInit, OnDestroy {
     this.created.set(null);
     this.http.post<Created>('/api/users/admin/volunteers', {
       firstName: this.newFirst, lastName: this.newLast, email, phone: this.newPhone, createAccount: this.newAccount,
+      roleCodes: this.newRoles(), teamIds: this.newTeams(),
     }).pipe(timeout({ first: VOLUNTEER_SAVE_TIMEOUT_MS })).subscribe({
       next: (r) => {
         this.addPending.set(false);
         this.busy.set(false);
         if (r.userId) this.showCreated(email, r);
         this.newFirst = this.newLast = this.newEmail = this.newPhone = '';
+        this.newRoles.set([]);
+        this.newTeams.set([]);
         this.ok('Bénévole ajouté.', true);
       },
       error: (e) => {
@@ -681,7 +793,7 @@ export class UtilisateursPage implements OnInit, OnDestroy {
   protected createAccount(p: Person): void {
     const email = (this.accountEmail() || p.email || '').trim();
     if (!p.volunteerId || !email) return this.fail('Un e-mail est nécessaire.');
-    this.run(this.http.post<Created>(`/api/users/admin/volunteers/${p.volunteerId}/account`, { email }), 'Compte créé.', 'Création impossible.', (r) => this.showCreated(email, r), true);
+    this.run(this.http.post<Created>(`/api/users/admin/volunteers/${p.volunteerId}/account`, { email, roleCodes: p.roles }), 'Compte créé.', 'Création impossible.', (r) => this.showCreated(email, r), true);
   }
 
   protected setActive(p: Person, isActive: boolean): void {
@@ -736,7 +848,16 @@ export class UtilisateursPage implements OnInit, OnDestroy {
   }
 
   protected approveApplication(a: Application): void {
-    this.run(this.http.post<Created>(`/api/users/admin/applications/${a.id}/approve`, {}), 'Candidature validée.', 'Validation impossible.', (r) => this.showCreated(a.email, r), true);
+    this.run(
+      this.http.post<Created>(`/api/users/admin/applications/${a.id}/approve`, {
+        roleCodes: this.appRoles(),
+        teamIds: this.appTeams(),
+      }),
+      'Candidature validée.',
+      'Validation impossible.',
+      (r) => this.showCreated(a.email, r),
+      true,
+    );
   }
   protected rejectApplication(a: Application): void {
     this.run(this.http.post(`/api/users/admin/applications/${a.id}/reject`, {}), 'Candidature refusée.', 'Action impossible.', undefined, true);
