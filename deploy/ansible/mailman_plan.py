@@ -27,6 +27,34 @@ CORE_KEYS = frozenset({'DATABASE_URL', 'DATABASE_TYPE', 'DATABASE_CLASS', 'MAILM
                        'MAILMAN_REST_PASSWORD', 'MAILMAN_REST_PORT', 'MM_HOSTNAME'})
 DATABASE_KEYS = frozenset({'POSTGRES_DB', 'POSTGRES_USER', 'POSTGRES_PASSWORD'})
 POSTGRES_CLASS = 'mailman.database.postgresql.PostgreSQLDatabase'
+# Valeurs fixes de l'installation : elles vivent ici, pas dans un secret. Seuls les deux
+# mots de passe sont fournis par l'operateur.
+REST_USER = 'mailman-rest'
+DATABASE_NAME = 'mailmandb'
+DATABASE_USER = 'mailman'
+DATABASE_HOST = 'database'
+DATABASE_PORT = '5432'
+
+
+def environment(postgres_password, rest_password):
+    """Compose les deux fichiers d'environnement a partir des deux seuls secrets."""
+    return {
+        'core': {
+            'DATABASE_URL': f'postgresql://{DATABASE_USER}:{postgres_password}'
+                            f'@{DATABASE_HOST}:{DATABASE_PORT}/{DATABASE_NAME}',
+            'DATABASE_TYPE': 'postgres',
+            'DATABASE_CLASS': POSTGRES_CLASS,
+            'MAILMAN_REST_USER': REST_USER,
+            'MAILMAN_REST_PASSWORD': rest_password,
+            'MAILMAN_REST_PORT': '8001',
+            'MM_HOSTNAME': '0.0.0.0',
+        },
+        'database': {
+            'POSTGRES_DB': DATABASE_NAME,
+            'POSTGRES_USER': DATABASE_USER,
+            'POSTGRES_PASSWORD': postgres_password,
+        },
+    }
 
 
 def require(valid, reason):
@@ -67,13 +95,14 @@ def plan(spec):
 
     require(core['DATABASE_TYPE'] == 'postgres', 'DATABASE_TYPE must be postgres')
     require(core['DATABASE_CLASS'] == POSTGRES_CLASS, 'DATABASE_CLASS must be the PostgreSQL class')
+    require(core['MAILMAN_REST_USER'] == REST_USER, 'MAILMAN_REST_USER must stay ' + REST_USER)
     require(core['MAILMAN_REST_PORT'] == '8001', 'MAILMAN_REST_PORT must stay 8001')
     require(core['MM_HOSTNAME'] == '0.0.0.0', 'MM_HOSTNAME must bind the container interfaces')
 
     url = DATABASE_URL.fullmatch(core['DATABASE_URL'])
     require(url is not None, 'DATABASE_URL must be postgresql://user:password@database:5432/name')
     user, password, host, database_port, name = url.groups()
-    require(host == 'database' and database_port == '5432',
+    require(host == DATABASE_HOST and database_port == DATABASE_PORT,
             'DATABASE_URL must reach the compose database service')
     require(user == database['POSTGRES_USER'], 'DATABASE_URL user must match POSTGRES_USER')
     require(name == database['POSTGRES_DB'], 'DATABASE_URL name must match POSTGRES_DB')
