@@ -36,6 +36,26 @@ export interface UserSearchResult {
 }
 
 @Injectable()
+/**
+ * Contrôle linéaire, sans expression régulière : aucune longueur d'adresse ne peut
+ * faire dérailler le serveur. Même règle que la connexion par lien.
+ */
+function validEmailShape(value: string): boolean {
+  if (value.length === 0 || value.length > 254) return false;
+  const at = value.indexOf('@');
+  if (at <= 0 || at !== value.lastIndexOf('@') || at === value.length - 1) return false;
+  const local = value.slice(0, at);
+  const domain = value.slice(at + 1);
+  if (local.length > 64 || domain.length > 253) return false;
+  if (domain.startsWith('.') || domain.endsWith('.') || !domain.includes('.')) return false;
+  for (const part of domain.split('.')) if (part.length === 0) return false;
+  for (const character of value) {
+    const code = character.charCodeAt(0);
+    if (code <= 32 || code === 127) return false;
+  }
+  return true;
+}
+
 export class UsersService {
   constructor(
     @InjectRepository(User)
@@ -366,7 +386,7 @@ export class UsersService {
     options?: { roleCodes?: string[] | null; teamIds?: number[] | null },
   ): Promise<{ userId: number; provisionalPassword: string | null; roleCodes: string[] }> {
     const mail = email.toLowerCase().trim();
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) throw new BadRequestException("L'adresse email est invalide");
+    if (!validEmailShape(mail)) throw new BadRequestException("L'adresse email est invalide");
     const profile = managedProfile();
     const { userId, provisionalPassword } = profile
       ? await this.createManagedUser(profile, manager, mail, created)

@@ -27,10 +27,14 @@ export class BaseRoles1792400000000 implements MigrationInterface {
 
   async up(queryRunner: QueryRunner): Promise<void> {
     for (const role of BASE_ROLES) {
+      // Casts explicites : sans eux, Postgres déduit deux types différents pour le
+      // même paramètre (text dans la liste, varchar dans la comparaison) et refuse
+      // la requête au démarrage (42P08).
       await queryRunner.query(
         `INSERT INTO public.roles (code, label)
-         SELECT $1, $2
-          WHERE NOT EXISTS (SELECT 1 FROM public.roles WHERE code = $1)`,
+         SELECT v.code, v.label
+           FROM (VALUES ($1::varchar, $2::varchar)) AS v(code, label)
+          WHERE NOT EXISTS (SELECT 1 FROM public.roles r WHERE r.code = v.code)`,
         [role.code, role.label],
       );
     }
