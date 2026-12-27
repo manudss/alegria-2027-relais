@@ -238,6 +238,42 @@ export class AuthService {
   }
 
   /**
+   * Invitation d'un compte existant : envoie un lien de connexion à l'adresse du
+   * compte, jamais à une adresse fournie par l'appelant. Un seul courriel, une
+   * seule action pour le bénévole : il clique, il entre, et son adresse est prouvée.
+   */
+  async sendInvitation(userId: number, surface: MailSurface, requestOrigin: string | undefined): Promise<void> {
+    const origin = callbackOrigin(requestOrigin);
+    if (!authMailEnabled() || !origin) throw new ServiceUnavailableException('Envoi des invitations non configuré.');
+    const user = await this.usersRepository.findOneBy({ id: userId });
+    if (!user || !user.isActive) throw new NotFoundException('Compte introuvable ou inactif.');
+    if (!user.neonAuthId || !user.neonAuthIssuer) {
+      throw new ServiceUnavailableException('Ce compte n’est pas rattaché à la connexion actuelle.');
+    }
+    const callback = new URL(`/api/auth/invite/callback/${surface}`, origin);
+    await this.neon.requestMagicLink(user.email, callback.href, `${origin}${loginPage(surface)}?auth=invite-error`);
+  }
+
+  /**
+   * Retour du lien d'invitation : le fournisseur valide son lien, le compte doit
+   * exister et être actif, puis l'adresse est marquée validée — c'est la preuve
+   * demandée par Emmanuel : cliquer le lien reçu prouve l'adresse.
+   */
+  async finishInvitation(verifier: unknown): Promise<string[] | null> {
+    const session = await this.neon.exchangeEmailVerifier(verifier);
+    if (!session) return null;
+    const user = await this.resolveManagedSession(session.cookie);
+    if (!user) {
+      await this.neon.signOut(session.cookie).catch(() => undefined);
+      return null;
+    }
+    if (session.user.emailVerified !== true) {
+      await this.neon.markEmailVerified(session.user.id).catch(() => undefined);
+    }
+    return session.cookies;
+  }
+
+  /**
    * Session Better Auth gérée par Neon. Fermée par défaut : sans profil attesté
    * (et sans cible de base vérifiée), aucune session managée n'est acceptée et
    * la connexion historique reste le seul chemin. Aucun repli sur un e-mail.

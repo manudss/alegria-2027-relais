@@ -191,6 +191,25 @@ export class AuthController {
     res.setHeader('Cache-Control', 'private, no-store');
   }
 
+  /**
+   * Retour du lien d'invitation : le bénévole qui clique prouve son adresse et
+   * entre directement. L'adresse est marquée validée à ce moment-là.
+   */
+  @Public()
+  @Get('invite/callback/:surface')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  async inviteCallback(@Param('surface') surface: string, @Req() req: Request, @Res() res: Response) {
+    if (!authMailEnabled()) throw new NotFoundException();
+    const known: MailSurface | null = mailSurface(surface);
+    if (!known) throw new NotFoundException();
+    const cookies = !req.query['error']
+      ? await this.authService.finishInvitation(req.query['neon_auth_session_verifier']).catch(() => null)
+      : null;
+    if (cookies?.length) res.setHeader('Set-Cookie', cookies);
+    res.redirect(303, cookies?.length ? (known === 'mobile' ? '/m/' : '/accueil') : `${loginPage(known)}?auth=invite-error`);
+  }
+
   /** Retour du lien de validation : le fournisseur a validé, aucune session n'est délivrée ici. */
   @Public()
   @Get('verify-email/callback/:surface')

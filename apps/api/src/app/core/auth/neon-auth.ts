@@ -125,6 +125,16 @@ export class NeonAuth {
    * L'appelant doit d'abord consommer la preuve navigateur Alegria : sans elle,
    * un lien intercepté ne suffirait pas. Le fournisseur valide ensuite son lien.
    */
+  /** Marque l'adresse d'un compte comme validée, avec le compte de service. */
+  async markEmailVerified(subject: string): Promise<void> {
+    const admin = await this.administrator();
+    try {
+      await admin.setEmailVerified(subject);
+    } finally {
+      await admin.close();
+    }
+  }
+
   async exchangeEmailVerifier(verifier: unknown) {
     if (!validMailValue(verifier)) return null;
     const query = new URLSearchParams({ neon_auth_session_verifier: verifier, disableCookieCache: 'true' });
@@ -181,6 +191,14 @@ export class NeonAuth {
         return user;
       },
       remove,
+      /** Marque l'adresse validée : utilisé quand le lien reçu par courriel vient d'être consommé. */
+      setEmailVerified: async (userId: string): Promise<void> => {
+        const response = await this.request('admin/update-user', {
+          cookie,
+          body: { userId, data: { emailVerified: true } },
+        });
+        if (!response.ok) throw new ServiceUnavailableException('Validation d’adresse indisponible.');
+      },
       close: async (): Promise<void> => { await this.signOut(cookie).catch(() => undefined); },
     };
   }
