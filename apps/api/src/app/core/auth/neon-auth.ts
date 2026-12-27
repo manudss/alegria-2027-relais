@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { managedProfile, managedSessionCookie, managedSessionIdentity, type ManagedIdentity } from './prod-managed-auth';
+import { validMailValue } from './auth-mail';
 
 /**
  * Client Better Auth de production, repris du client déjà éprouvé en préproduction.
@@ -39,9 +40,11 @@ function identity(data: { user?: ManagedIdentity } | null): ManagedIdentity | nu
     typeof user.email === 'string' ? user : null;
 }
 
+type RequestOptions = { body?: Record<string, unknown>; cookie?: string; proxy?: boolean };
+
 @Injectable()
 export class NeonAuth {
-  private async request(path: string, options: { body?: Record<string, unknown>; cookie?: string } = {}) {
+  private async request(path: string, options: RequestOptions = {}) {
     const { base, origin } = neonConfig();
     try {
       return await fetch(`${base}/${path}`, {
@@ -54,6 +57,8 @@ export class NeonAuth {
           accept: 'application/json',
           ...(options.body ? { 'content-type': 'application/json' } : {}),
           ...(options.cookie ? { cookie: options.cookie } : {}),
+          // Les parcours de courriel passent par la couche proxy du fournisseur.
+          ...(options.proxy ? { 'x-neon-auth-middleware': 'true' } : {}),
         },
         body: options.body ? JSON.stringify(options.body) : undefined,
       });
@@ -70,6 +75,80 @@ export class NeonAuth {
     const cookies = browserCookies(response.headers);
     const cookie = neonCookie(cookies.find((part) => part.startsWith(`${SESSION}=`))?.split(';')[0]);
     if (!response.ok || !user || !cookie) throw new ServiceUnavailableException('Connexion managée indisponible.');
+    return { user, cookies, cookie };
+  }
+
+  /** Demande d'envoi du lien de réinitialisation. Le fournisseur reste seul à envoyer. */
+  async requestPasswordReset(email: string, redirectTo: string): Promise<void> {
+    const response = await this.request('request-password-reset', { body: { email, redirectTo }, proxy: true });
+    if (!response.ok) throw new ServiceUnavailableException('Envoi du lien indisponible.');
+  }
+
+  /** Consomme le jeton de réinitialisation : faux si le fournisseur le refuse. */
+  async resetPassword(token: string, newPassword: string): Promise<boolean> {
+    const response = await this.request('reset-password', { body: { token, newPassword }, proxy: true });
+    if ([400, 401, 403].includes(response.status)) return false;
+    if (!response.ok) throw new ServiceUnavailableException('Réinitialisation indisponible.');
+    return true;
+  }
+
+  /** Demande d'envoi du lien de connexion, à usage unique et de courte durée. */
+  async requestMagicLink(email: string, callbackURL: string, errorCallbackURL: string): Promise<void> {
+    const response = await this.request('sign-in/magic-link', { body: { email, callbackURL, errorCallbackURL }, proxy: true });
+    if (!response.ok) throw new ServiceUnavailableException('Envoi du lien indisponible.');
+  }
+
+  /**
+   * Démarre une connexion par fournisseur social et renvoie l'URL de redirection.
+   * Le fournisseur gère le consentement ; l'application ne voit aucun secret.
+   */
+  async startSocial(provider: 'google', callbackURL: string, errorCallbackURL: string): Promise<string> {
+    const response = await this.request('sign-in/social', {
+      body: { provider, callbackURL, errorCallbackURL },
+      proxy: true,
+    });
+    const data = await response.json().catch(() => null);
+    const url = typeof data?.url === 'string' && /^https:\/\/[^\s]+$/.test(data.url) ? data.url : null;
+    if (!response.ok || !url) throw new ServiceUnavailableException('Connexion par fournisseur indisponible.');
+    return url;
+  }
+
+  /** Demande l'envoi du lien de validation de l'adresse e-mail. */
+  async sendVerificationEmail(email: string, callbackURL: string): Promise<void> {
+    const response = await this.request('send-verification-email', { body: { email, callbackURL }, proxy: true });
+    if (!response.ok) throw new ServiceUnavailableException('Envoi du lien de validation indisponible.');
+  }
+
+  /**
+   * Échange le vérificateur renvoyé par le fournisseur contre une session.
+   *
+   * L'appelant doit d'abord consommer la preuve navigateur Alegria : sans elle,
+   * un lien intercepté ne suffirait pas. Le fournisseur valide ensuite son lien.
+   */
+  /** Marque l'adresse d'un compte comme validée, avec le compte de service. */
+  async markEmailVerified(subject: string): Promise<void> {
+    const admin = await this.administrator();
+    try {
+      await admin.setEmailVerified(subject);
+    } finally {
+      await admin.close();
+    }
+  }
+
+  async exchangeEmailVerifier(verifier: unknown) {
+    if (!validMailValue(verifier)) return null;
+    const query = new URLSearchParams({ neon_auth_session_verifier: verifier, disableCookieCache: 'true' });
+    const response = await this.request(`get-session?${query}`, { proxy: true });
+    if ([400, 401, 403].includes(response.status)) return null;
+    if (!response.ok) throw new ServiceUnavailableException('Connexion par lien indisponible.');
+    const cookies = browserCookies(response.headers);
+    const cookie = neonCookie(cookies.find((part) => part.startsWith(`${SESSION}=`))?.split(';')[0]);
+    if (!cookie) return null;
+    const user = await this.getSession(cookie).catch(() => null);
+    if (!user) {
+      await this.signOut(cookie).catch(() => undefined);
+      return null;
+    }
     return { user, cookies, cookie };
   }
 
@@ -112,6 +191,14 @@ export class NeonAuth {
         return user;
       },
       remove,
+      /** Marque l'adresse validée : utilisé quand le lien reçu par courriel vient d'être consommé. */
+      setEmailVerified: async (userId: string): Promise<void> => {
+        const response = await this.request('admin/update-user', {
+          cookie,
+          body: { userId, data: { emailVerified: true } },
+        });
+        if (!response.ok) throw new ServiceUnavailableException('Validation d’adresse indisponible.');
+      },
       close: async (): Promise<void> => { await this.signOut(cookie).catch(() => undefined); },
     };
   }

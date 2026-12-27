@@ -2,6 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import {
+  AuthMethods,
   LoginCredentials,
   LoginResponse,
   ProgramChangeLogEntry,
@@ -30,6 +31,30 @@ export class AuthApiService {
 
   logout() {
     return this.http.post<void>('/api/auth/logout', {});
+  }
+
+  methods() {
+    return this.http.get<AuthMethods>('/api/auth/methods', { headers: { 'ngsw-bypass': 'true' } });
+  }
+
+  requestMagicLink(email: string) {
+    return this.http.post<void>('/api/auth/magic-link/request', { email, surface: 'mobile' });
+  }
+
+  requestPasswordReset(email: string) {
+    return this.http.post<void>('/api/auth/password-reset/request', { email, surface: 'mobile' });
+  }
+
+  completePasswordReset(newPassword: string) {
+    return this.http.post<void>('/api/auth/password-reset/complete', { newPassword });
+  }
+
+  startGoogle() {
+    return this.http.post<{ url: string }>('/api/auth/social/start', { surface: 'mobile' });
+  }
+
+  resendVerification() {
+    return this.http.post<void>('/api/auth/verify-email/resend', { surface: 'mobile' });
   }
 }
 
