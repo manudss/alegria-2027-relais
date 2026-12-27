@@ -310,6 +310,16 @@ type AccessRequest = {
               }
               @if (!teams().length) { <p class="muted">Aucune équipe enregistrée.</p> }
             </div>
+            @if (grantsFor(newTeams()); as grants) {
+              @if (grants.length) {
+                <p class="muted">
+                  Droits hérités de ces commissions :
+                  @for (g of grants; track g.module + g.level + g.scope) {
+                    {{ moduleLabel(g.module) }} ({{ levelLabel(g.level) }}, {{ scopeLabel(g.scope) }}){{ $last ? '' : ' · ' }}
+                  }
+                </p>
+              }
+            }
           </div>
           <label class="check"><input type="checkbox" tuiCheckbox size="s" name="acc" [(ngModel)]="newAccount" /> Créer aussi son compte (e-mail nécessaire)</label>
           @if (newAccount) {
@@ -395,6 +405,16 @@ type AccessRequest = {
             }
             @if (!teams().length) { <p class="muted">Aucune équipe enregistrée.</p> }
           </div>
+          @if (grantsFor(appTeams()); as grants) {
+            @if (grants.length) {
+              <p class="muted">
+                Droits hérités de ces commissions :
+                @for (g of grants; track g.module + g.level + g.scope) {
+                  {{ moduleLabel(g.module) }} ({{ levelLabel(g.level) }}, {{ scopeLabel(g.scope) }}){{ $last ? '' : ' · ' }}
+                }
+              </p>
+            }
+          }
         </div>
         <footer>
           <button tuiButton appearance="flat" type="button" (click)="closeDrawer()">Fermer</button>
@@ -476,7 +496,17 @@ export class UtilisateursPage implements OnInit, OnDestroy {
   protected readonly newTeams = signal<number[]>([]);
   protected readonly appRoles = signal<string[]>([]);
   protected readonly appTeams = signal<number[]>([]);
-  protected readonly teams = signal<{ id: number; name: string }[]>([]);
+  protected readonly teams = signal<
+    { id: number; name: string; code: string; organizationKind: string | null }[]
+  >([]);
+  protected readonly accessRules = signal<
+    { subjectKind: string; subjectKey: string; module: string; level: string; scope: string }[]
+  >([]);
+  protected readonly accessCatalog = signal<{
+    modules: { code: string; label: string }[];
+    levels: { code: string; label: string }[];
+    scopes: { code: string; label: string }[];
+  } | null>(null);
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   protected readonly userColumns: readonly DataTableColumn<Person>[] = [
@@ -550,10 +580,34 @@ export class UtilisateursPage implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.reload();
     this.http.get<RoleOpt[]>('/api/roles').subscribe((r) => this.roles.set(r));
-    this.http.get<{ id: number; name: string }[]>('/api/volunteer-teams').subscribe({
-      next: (t) => this.teams.set((t ?? []).map((x) => ({ id: x.id, name: x.name }))),
-      error: () => this.teams.set([]),
-    });
+    this.http
+      .get<{ id: number; name: string; code: string; organizationKind: string | null }[]>(
+        '/api/volunteer-teams',
+      )
+      .subscribe({
+        next: (t) =>
+          this.teams.set(
+            (t ?? []).map((x) => ({
+              id: x.id,
+              name: x.name,
+              code: x.code,
+              organizationKind: x.organizationKind ?? null,
+            })),
+          ),
+        error: () => this.teams.set([]),
+      });
+    this.http
+      .get<{ subjectKind: string; subjectKey: string; module: string; level: string; scope: string }[]>(
+        '/api/access/rules',
+      )
+      .subscribe({ next: (r) => this.accessRules.set(r ?? []), error: () => this.accessRules.set([]) });
+    this.http
+      .get<{
+        modules: { code: string; label: string }[];
+        levels: { code: string; label: string }[];
+        scopes: { code: string; label: string }[];
+      }>('/api/access/catalog')
+      .subscribe({ next: (c) => this.accessCatalog.set(c), error: () => this.accessCatalog.set(null) });
     // L'envoi d'un lien n'apparaît que si le serveur confirme que l'e-mail est configuré.
     this.http.get<{ magicLink: boolean; passwordReset: boolean }>('/api/auth/methods').subscribe({
       next: (m) => this.authMethods.set(m),
@@ -740,6 +794,33 @@ export class UtilisateursPage implements OnInit, OnDestroy {
       () => this.copied.set(true),
       () => this.fail('Copie impossible : sélectionnez le mot de passe à la main.'),
     );
+  }
+
+  /** Droits qu'apportent les commissions cochées : ce que la personne obtiendra sans rôle supplémentaire. */
+  protected grantsFor(teamIds: number[]): { module: string; level: string; scope: string }[] {
+    const codes = new Set(
+      this.teams()
+        .filter((t) => teamIds.includes(t.id) && t.organizationKind)
+        .map((t) => t.code),
+    );
+    if (!codes.size) return [];
+    const seen = new Map<string, { module: string; level: string; scope: string }>();
+    for (const r of this.accessRules()) {
+      if (r.subjectKind !== 'ORG_NODE' || !codes.has(r.subjectKey)) continue;
+      const key = `${r.module}|${r.level}|${r.scope}`;
+      if (!seen.has(key)) seen.set(key, { module: r.module, level: r.level, scope: r.scope });
+    }
+    return [...seen.values()].sort((a, b) => this.moduleLabel(a.module).localeCompare(this.moduleLabel(b.module)));
+  }
+
+  protected moduleLabel(code: string): string {
+    return this.accessCatalog()?.modules.find((m) => m.code === code)?.label ?? code;
+  }
+  protected levelLabel(code: string): string {
+    return this.accessCatalog()?.levels.find((l) => l.code === code)?.label ?? code;
+  }
+  protected scopeLabel(code: string): string {
+    return this.accessCatalog()?.scopes.find((s) => s.code === code)?.label ?? code;
   }
 
   protected toggleNewRole(code: string): void {
