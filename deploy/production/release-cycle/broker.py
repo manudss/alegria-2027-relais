@@ -358,15 +358,28 @@ class Host:
             raise
 
 
+def route_groups(route):
+    if 'group' in route:
+        yield route
+    for handler in route.get('handle', []):
+        if handler.get('handler') == 'subroute':
+            for child in handler.get('routes', []):
+                yield from route_groups(child)
+
+
 def normalized_routes(config, slot):
     found = set()
-    for server in config.get('apps', {}).get('http', {}).get('servers', {}).values():
+    retained_groups, production_groups = [], set()
+    servers = config.get('apps', {}).get('http', {}).get('servers', {})
+    for _, server in sorted(servers.items()):
         remainder = []
         for route in server.get('routes', []):
             hosts = [h for match in route.get('match', []) for h in match.get('host', [])]
             if not set(hosts).intersection(HOSTS):
                 remainder.append(route)
+                retained_groups.extend(route_groups(route))
                 continue
+            production_groups.update(val['group'] for val in route_groups(route))
             require(len(hosts) == 1 and hosts[0] not in found and slot in PORTS,
                     'ambiguous production vhost matcher')
             found.add(hosts[0])
@@ -387,6 +400,15 @@ def normalized_routes(config, slot):
         if 'routes' in server:
             server['routes'] = remainder
     require(found == (set(HOSTS) if slot else set()), 'production hosts do not match the expected scope')
+    require(production_groups.isdisjoint(route['group'] for route in retained_groups),
+            'production and unrelated routes share a Caddy group')
+    # The Caddyfile adapter allocates groupN IDs as it discovers handles. Their
+    # spelling can shift as a site is added, but membership and order cannot.
+    groups = {}
+    for route in retained_groups:
+        group = route['group']
+        if matches(group, r'group[0-9]+'):
+            route['group'] = ['caddy-generated-group', groups.setdefault(group, len(groups))]
     return config
 
 
