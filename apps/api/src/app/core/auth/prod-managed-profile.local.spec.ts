@@ -51,7 +51,7 @@ describe('Managed identity boundary and real Bénévoles HTTP stack: local contr
           const [user] = (await db.query(`SELECT u.id, u.email, ARRAY(SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id) AS roles FROM users u WHERE u."isActive" AND u.neon_auth_issuer=$1 AND u.neon_auth_id=$2`, [session.issuer, session.subject])).rows;
           return user ?? null; // test adapter only: no JWT or real issuer has been exercised.
         } } },
-        { provide: UsersService, useValue: new UsersService({ manager: { transaction: (f: any) => db.transaction(tx => f({ query: async (s: string, p: unknown[]) => (await tx.query(s, p)).rows })) } } as any) },
+        { provide: UsersService, useValue: new UsersService({ manager: { transaction: (f: any) => db.transaction(tx => f({ query: async (s: string, p: unknown[]) => (await tx.query(s, p)).rows })) } } as any, {} as any) },
       ] }).compile();
       const app = testApp.createNestApplication();
       app.setGlobalPrefix('api');

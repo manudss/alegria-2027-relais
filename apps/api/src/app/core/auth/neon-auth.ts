@@ -1,13 +1,13 @@
-import { Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { managedProfile, managedSessionCookie, managedSessionIdentity, type ManagedIdentity } from './prod-managed-auth';
 
 /**
  * Client Better Auth de production, repris du client déjà éprouvé en préproduction.
  *
  * Ce module ne contient que ce qui sert à une session navigateur : configuration
- * attestée, connexion par mot de passe, lecture de session, déconnexion. Les
- * parcours de recette (inscription de test, liens de courriel, gestion de comptes)
- * restent hors de ce fichier : ni politique d'invitation, ni canal d'envoi.
+ * attestée, connexion par mot de passe, lecture de session, déconnexion, et création
+ * de comptes par un compte de service administrateur Neon Auth. Aucun e-mail n'est
+ * envoyé : les parcours d'inscription et de liens de courriel restent hors de ce fichier.
  */
 
 const SESSION = '__Secure-neon-auth.session_token';
@@ -75,6 +75,45 @@ export class NeonAuth {
 
   getSession(cookie: string): Promise<ManagedIdentity | null> {
     return managedSessionIdentity(neonConfig().profile, cookie);
+  }
+
+  /**
+   * Ouvre une session du compte de service pour une seule opération. Sans ses deux
+   * secrets, la création de compte reste fermée.
+   */
+  async administrator() {
+    const email = process.env.NEON_AUTH_SERVICE_EMAIL;
+    const password = process.env.NEON_AUTH_SERVICE_PASSWORD;
+    if (!email || !password) throw new ServiceUnavailableException('Création de compte managé non configurée.');
+    const { cookie } = await this.signIn(email, password).catch(() => {
+      throw new ServiceUnavailableException('Gestion des comptes indisponible.');
+    });
+    const remove = async (userId: string): Promise<void> => {
+      const response = await this.request('admin/remove-user', { body: { userId }, cookie });
+      if (!response.ok) throw new ServiceUnavailableException('Retrait du compte indisponible.');
+    };
+    return {
+      /** Compte créé avec l'e-mail déjà vérifié : la connexion l'exige. */
+      create: async (mail: string, secret: string): Promise<ManagedIdentity> => {
+        const response = await this.request('admin/create-user', {
+          cookie,
+          body: { email: mail, name: mail, password: secret, role: 'user', data: { emailVerified: true } },
+        });
+        const data = await response.json().catch(() => null);
+        if (response.status === 409 || String(data?.code ?? '').startsWith('USER_ALREADY_EXISTS')) {
+          throw new ConflictException('Un compte de connexion existe déjà pour cet email.');
+        }
+        const user = identity(data);
+        if (!response.ok || !user) throw new ServiceUnavailableException('Création du compte indisponible.');
+        if (user.email.toLowerCase() !== mail || user.emailVerified !== true) {
+          await remove(user.id);
+          throw new ServiceUnavailableException('Création du compte non conforme : rien n’a été conservé.');
+        }
+        return user;
+      },
+      remove,
+      close: async (): Promise<void> => { await this.signOut(cookie).catch(() => undefined); },
+    };
   }
 
   async signOut(cookie: string): Promise<string[]> {

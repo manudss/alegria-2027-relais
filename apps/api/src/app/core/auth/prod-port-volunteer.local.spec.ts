@@ -14,7 +14,7 @@ describe('Production volunteer API contract on an in-memory PostgreSQL fixture',
         CREATE TABLE user_roles(user_id int, role_id int, PRIMARY KEY(user_id, role_id));
         INSERT INTO roles VALUES (1,'ANIMATOR');
       `);
-      const svc = new UsersService({ manager: { transaction: (f: any) => db.transaction(tx => f({ query: async (s: string, p: unknown[]) => (await tx.query(s, p)).rows })) } } as any);
+      const svc = new UsersService({ manager: { transaction: (f: any) => db.transaction(tx => f({ query: async (s: string, p: unknown[]) => (await tx.query(s, p)).rows })) } } as any, {} as any);
       const controller = new UsersController(svc);
       const add = (v: Parameters<UsersController['addVolunteer']>[0]) => controller.addVolunteer(v);
       await expect(add({ firstName: ' ' })).rejects.toMatchObject({ status: 400 });
