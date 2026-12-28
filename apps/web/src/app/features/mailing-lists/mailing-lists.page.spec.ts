@@ -20,6 +20,7 @@ function entry(
     teamKind,
     parentTeamId: null,
     localPart: 'alegria-exemple',
+    role: 'team',
     address: 'alegria-exemple@lists.alegria.example',
     policy: 'moderated-broadcast',
     audience: 'team-and-descendants',

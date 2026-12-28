@@ -115,11 +115,16 @@ describe('Migration des listes de diffusion', () => {
         'alegria-logistique',
         'alegria-logistique-securite',
         'alegria-logistique-transport',
+        'alegria-tous-benevoles',
+        'alegria-tous-communication',
+        'alegria-tous-logistique',
+        'alegria-tous-logistique-securite',
+        'alegria-tous-logistique-transport',
       ]);
       const state = (
         await db.query<{ n: number }>('SELECT count(*)::int AS n FROM mailing_list_sync_state')
       ).rows;
-      expect(state[0].n).toBe(5);
+      expect(state[0].n).toBe(10);
     } finally {
       await db.close();
     }
