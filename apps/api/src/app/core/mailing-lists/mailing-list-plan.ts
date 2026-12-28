@@ -53,7 +53,10 @@ export function mailingAddress(value: string): string {
 export function managedListAddress(value: string): string {
   const address = mailingAddress(value);
   const [local] = address.split('@');
-  if (!/^alegria-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(local) || local.length > 48) {
+  // 64 octets : la limite reelle d'une partie locale en SMTP. Le plafond precedent de 48
+  // caracteres ne laissait pas passer les diffusions `tous-` une fois prefixees par l'instance
+  // de preprod (`alegria-preprod-recette-`, 23 caracteres), et l'ecran des listes tombait entier.
+  if (!/^alegria-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(local) || local.length > 64) {
     throw new Error('Address outside the Alegria list namespace');
   }
   return address;
