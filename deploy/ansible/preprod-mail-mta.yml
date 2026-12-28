@@ -2,8 +2,8 @@
 # Serveur de mail de la preprod : Postfix recoit le domaine des listes et remet a Mailman en
 # LMTP, puis distribue les messages des listes. Rien d autre n est accepte : pas de relais ouvert.
 #
-# Phase de test : seules les adresses listees partent vers un vrai MX ; tout le reste est remis
-# a Mailpit, ou les copies se lisent sans rien envoyer dehors.
+# Remise reelle pour toutes les adresses, sauf les domaines de recette (fictifs) : ceux-la vont
+# dans Mailpit, pour qu aucun MX reel ne soit interroge pour une adresse inventee.
 - name: Poser le serveur de mail des listes
   hosts: alegria
   gather_facts: true
@@ -15,9 +15,16 @@
     alegria_list_domain: test.liste.alegria2027.fr
     alegria_mailman_container: alegria-target-mailman-core-1
     alegria_lmtp_port: 8024
-    alegria_mailpit_smtp: '127.0.0.1:1465'
-    alegria_allowed_recipients:
-      - emmanuel@desaintsteban.fr
+    alegria_mailpit_host: 127.0.0.1
+    # Mailpit expose deux instances : l entree « edge » (1026) relaie vers la capture (1465) en
+    # s authentifiant. Postfix parle a l entree, qui applique le filtre des destinataires.
+    alegria_mailpit_port: '1026'
+    # Transport dedie : Mailpit refuse plus de 4 destinataires par transaction (452 4.5.3).
+    alegria_mailpit_transport: alegriapit
+    # Domaines de recette : leurs destinataires vont dans Mailpit, jamais vers un vrai MX.
+    alegria_test_domains:
+      - test.alegria2027.fr
+      - allegria.local
     alegria_dkim_selector: mail
   tasks:
     - name: Installer Postfix, OpenDKIM et le passe-plat LMTP
@@ -33,8 +40,8 @@
       ansible.builtin.assert:
         that:
           - alegria_list_domain is search('^[a-z0-9.-]+\.[a-z]{2,}$')
-          - alegria_allowed_recipients | length > 0
-        fail_msg: 'Refus : domaine de listes ou destinataires autorises invalides.'
+          - alegria_test_domains | length > 0
+        fail_msg: 'Refus : domaine de listes ou domaines de recette invalides.'
         quiet: true
 
     - name: Poser les reglages Postfix
@@ -61,18 +68,26 @@
         - 'smtputf8_enable = no'
       changed_when: true
 
-    - name: Ecrire la table de transport (garde-fou de la phase de test)
+    - name: Poser le transport dedie vers Mailpit (un destinataire par transaction)
+      ansible.builtin.lineinfile:
+        path: /etc/postfix/master.cf
+        regexp: '^{{ alegria_mailpit_transport }} '
+        line: '{{ alegria_mailpit_transport }} unix  -       -       n       -       -       smtp -o smtp_destination_recipient_limit=1'
+        insertafter: EOF
+
+    - name: Ecrire la table de transport (domaines de recette vers Mailpit)
       ansible.builtin.copy:
         dest: /etc/postfix/alegria-transport
         mode: '0644'
         content: |
           # Le domaine des listes repart vers Mailman en LMTP.
           {{ alegria_list_domain }} lmtp:127.0.0.1:{{ alegria_lmtp_port }}
-          # Seules ces adresses recoivent pour de vrai ; tout le reste va dans Mailpit.
-          {% for address in alegria_allowed_recipients %}
-          {{ address }} smtp:
+          # Les domaines de recette vont dans Mailpit : aucun MX reel n est interroge pour eux.
+          {% for domain in alegria_test_domains %}
+          {{ domain }} {{ alegria_mailpit_transport }}:[{{ alegria_mailpit_host }}]:{{ alegria_mailpit_port }}
           {% endfor %}
-          * smtp:[{{ alegria_mailpit_smtp }}]
+          # Tout le reste part vers son MX reel. Postfix ne relaie que pour le noyau Mailman.
+          * smtp:
       register: alegria_transport
 
     - name: Compiler la table de transport
