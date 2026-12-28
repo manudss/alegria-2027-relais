@@ -63,6 +63,15 @@ describe('Désiré Mailman', () => {
     });
   });
 
+  it('reecrit le From de toutes les listes pour rester signe et aligne', () => {
+    for (const policy of ['team-discussion', 'moderated-broadcast', 'copil-broadcast'] as const) {
+      expect(mailmanSettings({ ...spec, policy })).toMatchObject({
+        dmarc_mitigate_action: 'munge_from',
+        dmarc_mitigate_unconditionally: true,
+      });
+    }
+  });
+
   it('protège la diffusion générale et laisse son mode récap configurable', () => {
     const general: MailingListSpec = {
       ...spec,

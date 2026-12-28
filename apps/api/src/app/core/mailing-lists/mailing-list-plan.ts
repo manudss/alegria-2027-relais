@@ -103,6 +103,11 @@ export function mailmanSettings(spec: MailingListSpec) {
     reject_these_nonmembers: [],
     discard_these_nonmembers: [],
     reply_goes_to_list: spec.policy === 'team-discussion' ? 'point_to_list' : 'no_munging',
+    // L'expediteur d'origine garde son adresse en From, mais notre serveur ne peut signer qu'au
+    // nom du domaine des listes : sans reecriture, le DMARC de l'expediteur n'est pas aligne et
+    // le message part en spam. La liste reapparait donc comme expediteur, sans condition.
+    dmarc_mitigate_action: 'munge_from',
+    dmarc_mitigate_unconditionally: true,
   } as const;
 }
 
