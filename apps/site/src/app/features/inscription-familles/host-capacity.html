@@ -1,11 +1,11 @@
 <div class="hc" appReveal>
   <div class="hc__controls">
     <p class="j-script hc__kicker">essayez avant de remplir</p>
-    <h2 id="places-heading" class="j-display hc__title">Combien de places chez vous ?</h2>
+    <h2 id="places-heading" class="j-display hc__title">Combien de places chez vous&nbsp;?</h2>
     <p class="hc__lead">
-      Le formulaire vous demande trois nombres. Jouez avec : la maison se remplit. La capacité
-      totale compte toutes les personnes que vous pouvez héberger ; les deux autres nombres disent
-      combien de mineurs et combien d’animateurs vous acceptez au maximum.
+      Comptez vos chambres, les lits de chaque chambre, et la place au sol où des jeunes peuvent
+      dormir en duvet : 2 m² suffisent pour un jeune. La maison se remplit et calcule votre capacité
+      totale.
     </p>
     <ul class="hc__counters">
       @for (c of counters; track c.key) {
@@ -18,20 +18,20 @@
         <button
           type="button"
           class="hc__btn"
-          [attr.aria-label]="'Retirer une place : ' + c.label"
-          [disabled]="values()[c.key] <= min(c.key)"
+          [attr.aria-label]="'Retirer ' + c.step + c.unit + ' : ' + c.label"
+          [disabled]="space()[c.key] <= c.min"
           (click)="step(c.key, -1)"
         >
           −
         </button>
         <output class="hc__value" [attr.aria-labelledby]="'hc-' + c.key" aria-live="polite"
-          >{{ values()[c.key] }}</output
+          >{{ space()[c.key] }}<small>{{ c.unit }}</small></output
         >
         <button
           type="button"
           class="hc__btn hc__btn--plus"
-          [attr.aria-label]="'Ajouter une place : ' + c.label"
-          [disabled]="values()[c.key] >= 20"
+          [attr.aria-label]="'Ajouter ' + c.step + c.unit + ' : ' + c.label"
+          [disabled]="space()[c.key] >= c.max"
           (click)="step(c.key, 1)"
         >
           +
@@ -39,20 +39,28 @@
       </li>
       }
     </ul>
-    @if (error()) {
-    <p class="hc__error" role="alert">{{ error() }}</p>
+    <p class="hc__total">
+      Capacité totale&nbsp;: <strong>{{ capacity() }}</strong>
+      {{ capacity() > 1 ? 'places' : 'place' }}
+    </p>
+    @if (capacity() < 1) {
+    <p class="hc__error" role="alert">Ajoutez au moins une chambre ou un peu de place au sol.</p>
     }
     <div class="hc__apply">
       <button
         type="button"
         class="j-pill-btn j-pill-btn--amber"
-        [disabled]="!!error()"
+        [disabled]="capacity() < 1"
         (click)="apply()"
       >
         Reporter dans le formulaire
       </button>
       <p class="hc__applied" role="status">{{ applyMessage() }}</p>
     </div>
+    <p class="hc__note">
+      Vous indiquerez ensuite dans le formulaire combien de mineurs et d’animateurs vous acceptez au
+      maximum, dans la limite de cette capacité.
+    </p>
   </div>
 
   <figure class="hc__house">
@@ -61,18 +69,45 @@
       <rect x="290" y="30" width="34" height="70" />
       <path class="hc__window" d="M175 104 a25 25 0 0 1 50 0Z" />
     </svg>
-    <div class="hc__rooms" aria-hidden="true">
-      @for (bed of beds(); track $index) {
-      <span class="hc__bed" [class]="'hc__bed hc__bed--' + bed">
-        <svg viewBox="0 0 64 40">
-          <rect x="4" y="14" width="56" height="18" rx="4" />
-          <rect x="6" y="8" width="16" height="10" rx="3" class="hc__pillow" />
-          <path d="M4 32 V38 M60 32 V38" />
-        </svg>
-        <span>{{ bed === 'mineur' ? 'Mineur' : bed === 'animateur' ? 'Animateur' : 'Libre' }}</span>
-      </span>
-      } @if (hiddenBeds()) {
-      <span class="hc__more">+ {{ hiddenBeds() }}</span>
+    <div class="hc__inside" aria-hidden="true">
+      @if (drawnRooms().length) {
+      <div class="hc__rooms">
+        @for (room of drawnRooms(); track $index; let r = $index) {
+        <div class="hc__room" [style.animation-delay]="r * 0.06 + 's'">
+          <span class="hc__room-name">Chambre {{ r + 1 }}</span>
+          <span class="hc__beds">
+            @for (bed of room; track bed) {
+            <svg class="hc__bed" viewBox="0 0 64 40">
+              <rect x="4" y="14" width="56" height="18" rx="4" />
+              <rect x="6" y="8" width="16" height="10" rx="3" class="hc__pillow" />
+              <path d="M4 32 V38 M60 32 V38" />
+            </svg>
+            }
+          </span>
+        </div>
+        } @if (hiddenRooms()) {
+        <span class="hc__more"
+          >+ {{ hiddenRooms() }} {{ hiddenRooms() > 1 ? 'chambres' : 'chambre' }}</span
+        >
+        }
+      </div>
+      } @if (drawnFloor().length) {
+      <div class="hc__floor">
+        <span class="hc__room-name">Au sol</span>
+        <span class="hc__bags">
+          @for (bag of drawnFloor(); track bag) {
+          <svg class="hc__bag" viewBox="0 0 40 60" [style.animation-delay]="bag * 0.05 + 's'">
+            <rect x="6" y="4" width="28" height="52" rx="12" />
+            <path d="M10 20 H30" />
+            <circle cx="20" cy="12" r="5" class="hc__head" />
+          </svg>
+          } @if (hiddenFloor()) {
+          <span class="hc__more">+ {{ hiddenFloor() }}</span>
+          }
+        </span>
+      </div>
+      } @if (!drawnRooms().length && !drawnFloor().length) {
+      <p class="hc__empty">Maison vide pour l’instant.</p>
       }
     </div>
     <figcaption class="hc__summary">{{ summary() }}</figcaption>

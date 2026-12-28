@@ -31,7 +31,7 @@ import { RegistrationApiService } from '../../core/api/registration-api.service'
 import { faqCategories } from '../../core/content/faq.content';
 import { InsertHero } from '../../shared/components/insert-hero/insert-hero';
 import { RevealOnScroll } from '../../shared/directives/reveal-on-scroll';
-import { HostCapacity, HostCapacityValues } from './host-capacity';
+import { HostCapacity } from './host-capacity';
 
 /** Qui agit à chaque étape du chemin d'un accueil, et la couleur de sa pastille. */
 const PATH_ACTORS = [
@@ -310,8 +310,16 @@ export class InscriptionFamilles implements OnInit {
     );
   }
 
-  /** Reporte les nombres choisis dans la maison interactive vers le formulaire. */
-  protected applyCapacity(values: HostCapacityValues): void {
-    this.model.update((m) => ({ ...m, ...values }));
+  /**
+   * Reporte la capacité calculée par le simulateur. Les maxima de mineurs et d'animateurs déjà
+   * saisis sont ramenés à cette capacité s'ils la dépassent.
+   */
+  protected applyCapacity(capacity: number): void {
+    this.model.update((m) => ({
+      ...m,
+      maxCapacity: capacity,
+      maxUnder18: m.maxUnder18 > capacity ? capacity : m.maxUnder18,
+      maxAnimators: m.maxAnimators > capacity ? capacity : m.maxAnimators,
+    }));
   }
 }

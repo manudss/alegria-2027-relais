@@ -1,15 +1,16 @@
 import { TestBed } from '@angular/core/testing';
-import { HostCapacity, HostCapacityValues, capacityError } from './host-capacity';
+import { HostCapacity, floorPlaces, totalCapacity } from './host-capacity';
 
-describe('capacityError', () => {
-  it('signale un nombre de mineurs ou d’animateurs supérieur à la capacité', () => {
-    expect(capacityError({ maxCapacity: 2, maxUnder18: 3, maxAnimators: 0 })).toContain(
-      'capacité totale',
-    );
-    expect(capacityError({ maxCapacity: 2, maxUnder18: 0, maxAnimators: 3 })).toContain(
-      'capacité totale',
-    );
-    expect(capacityError({ maxCapacity: 4, maxUnder18: 3, maxAnimators: 1 })).toBe('');
+describe('calcul de la capacité', () => {
+  it('compte un jeune par tranche entière de 2 m² au sol', () => {
+    expect(floorPlaces(0)).toBe(0);
+    expect(floorPlaces(3)).toBe(1);
+    expect(floorPlaces(4)).toBe(2);
+  });
+
+  it('additionne les lits des chambres et les places au sol', () => {
+    expect(totalCapacity({ rooms: 2, bedsPerRoom: 2, floorArea: 4 })).toBe(6);
+    expect(totalCapacity({ rooms: 0, bedsPerRoom: 3, floorArea: 6 })).toBe(3);
   });
 });
 
@@ -17,45 +18,50 @@ describe('HostCapacity', () => {
   async function render() {
     await TestBed.configureTestingModule({ imports: [HostCapacity] }).compileComponents();
     const fixture = TestBed.createComponent(HostCapacity);
-    const emitted: HostCapacityValues[] = [];
+    const emitted: number[] = [];
     fixture.componentInstance.applied.subscribe((v) => emitted.push(v));
     await fixture.whenStable();
     return { fixture, root: fixture.nativeElement as HTMLElement, emitted };
   }
 
-  function click(root: HTMLElement, label: string) {
+  const click = (root: HTMLElement, label: string) =>
     (root.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement).click();
-  }
+  const total = (root: HTMLElement) => root.querySelector('.hc__total strong')?.textContent;
 
-  it('dessine un lit par place et suit les boutons', async () => {
-    const { fixture, root } = await render();
+  it('dessine les chambres, leurs lits et les places au sol', async () => {
+    const { root } = await render();
+    expect(root.querySelectorAll('.hc__room').length).toBe(2);
     expect(root.querySelectorAll('.hc__bed').length).toBe(4);
-    const values = () =>
-      Array.from(root.querySelectorAll('output')).map((o) => o.textContent?.trim());
-    expect(values()).toEqual(['4', '3', '1']);
-    click(root, 'Ajouter une place : Capacité totale');
-    await fixture.whenStable();
-    expect(values()[0]).toBe('5');
-    expect(root.querySelectorAll('.hc__bed').length).toBe(5);
+    expect(root.querySelectorAll('.hc__bag').length).toBe(2);
+    expect(total(root)).toBe('6');
   });
 
-  it('affiche une alerte quand les mineurs dépassent la capacité et n’émet rien', async () => {
-    const { fixture, root, emitted } = await render();
-    click(root, 'Retirer une place : Capacité totale');
-    click(root, 'Retirer une place : Capacité totale');
+  it('suit les boutons : une chambre de plus, un lit de plus, 2 m² de plus', async () => {
+    const { fixture, root } = await render();
+    click(root, 'Ajouter 1 : Chambres disponibles');
+    click(root, 'Ajouter 1 : Lits par chambre');
+    click(root, 'Ajouter 2 m² : Place au sol');
     await fixture.whenStable();
-    expect(root.querySelector('[role="alert"]')?.textContent).toContain('capacité totale');
+    // 3 chambres × 3 lits + 6 m² / 2
+    expect(total(root)).toBe('12');
+    expect(root.querySelector('.hc__summary')?.textContent).toContain('6 m²');
+  });
+
+  it('empêche de reporter une capacité nulle', async () => {
+    const { fixture, root, emitted } = await render();
+    for (let i = 0; i < 2; i++) click(root, 'Retirer 1 : Chambres disponibles');
+    for (let i = 0; i < 2; i++) click(root, 'Retirer 2 m² : Place au sol');
+    await fixture.whenStable();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('au moins une chambre');
     (root.querySelector('.hc__apply button') as HTMLButtonElement).click();
     expect(emitted).toEqual([]);
   });
 
-  it('reporte les nombres choisis', async () => {
+  it('reporte la capacité totale', async () => {
     const { fixture, root, emitted } = await render();
-    click(root, 'Ajouter une place : Animateurs au maximum');
-    await fixture.whenStable();
     (root.querySelector('.hc__apply button') as HTMLButtonElement).click();
     await fixture.whenStable();
-    expect(emitted).toEqual([{ maxCapacity: 4, maxUnder18: 3, maxAnimators: 2 }]);
-    expect(root.querySelector('[role="status"]')?.textContent).toContain('reportés');
+    expect(emitted).toEqual([6]);
+    expect(root.querySelector('[role="status"]')?.textContent).toContain('Capacité totale de 6');
   });
 });
