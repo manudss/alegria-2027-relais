@@ -14,6 +14,7 @@ type Member = {
 /** Petit noyau Mailman en memoire : listes, roster, membres. Aucun reseau. */
 function fakeMailman() {
   const lists = new Map<string, Member[]>();
+  const configs = new Map<string, Record<string, string>>();
   const domains = new Set<string>();
   const domainCalls = { get: 0, post: 0 };
   let counter = 0;
@@ -41,15 +42,26 @@ function fakeMailman() {
     const listPath = path.match(/^lists\/([^/]+)$/);
     if (method === 'GET' && listPath) {
       const id = decodeURIComponent(listPath[1]);
-      return lists.has(id) ? new Response('{}', { status: 200 }) : new Response(null, { status: 404 });
+      return lists.has(id)
+        ? new Response('{}', { status: 200 })
+        : new Response(null, { status: 404 });
     }
     if (method === 'POST' && path === 'lists') {
       // Le noyau cree sur l'adresse, puis identifie la liste par son identifiant pointe.
       lists.set(String(body.fqdn_listname).replace('@', '.'), []);
+      configs.set(String(body.fqdn_listname).replace('@', '.'), {});
       return new Response(null, { status: 201 });
     }
-    if (method === 'PATCH' && /^lists\/[^/]+\/config$/.test(path)) {
+    const configPath = path.match(/^lists\/([^/]+)\/config$/);
+    if (method === 'PATCH' && configPath) {
+      const id = decodeURIComponent(configPath[1]);
+      configs.set(id, { ...(configs.get(id) ?? {}), ...body });
       return new Response(null, { status: 204 });
+    }
+    if (method === 'GET' && configPath) {
+      const id = decodeURIComponent(configPath[1]);
+      if (!lists.has(id)) return new Response(null, { status: 404 });
+      return new Response(JSON.stringify(configs.get(id) ?? {}), { status: 200 });
     }
     if (method === 'POST' && path === 'members') {
       const members = lists.get(body.list_id);
@@ -73,7 +85,10 @@ function fakeMailman() {
     }
     if (method === 'DELETE' && memberPath) {
       for (const [id, members] of lists) {
-        lists.set(id, members.filter((member) => member.id !== memberPath[1]));
+        lists.set(
+          id,
+          members.filter((member) => member.id !== memberPath[1]),
+        );
       }
       return new Response(null, { status: 204 });
     }
@@ -97,7 +112,7 @@ function fakeMailman() {
     }
     return new Response(null, { status: 500 });
   };
-  return { handler, lists, domains, domainCalls };
+  return { handler, lists, configs, domains, domainCalls };
 }
 
 const spec: MailingListSpec = {
@@ -153,6 +168,36 @@ describe('Ecriture reelle du noyau Mailman', () => {
     // Le domaine est connu : plus aucune lecture ni ecriture de domaine sur les listes suivantes.
     await core.reconcile(complete);
     expect(fake.domainCalls).toEqual({ get: 1, post: 1 });
+  });
+
+  it('signale une configuration divergente meme quand le roster ne bouge pas', async () => {
+    const fake = fakeMailman();
+    const core = new MailmanCore(configuration, fake.handler);
+    const manager = { email: 'responsable@example.org', delivery: 'regular' as const };
+    const complete: MailingListSpec = { ...spec, recipients: [...spec.recipients, manager] };
+    const id = spec.address.replace('@', '.');
+
+    await core.reconcile(complete);
+    // Roster et configuration a jour : plus rien a ecrire.
+    expect(await core.preview(complete)).toEqual({
+      create: false,
+      added: 0,
+      removed: 0,
+      updated: 0,
+    });
+
+    // Un reglage du code change (reecriture du From, mitigation DMARC) : le roster est
+    // identique, donc sans comparaison de configuration la liste serait declaree a jour et le
+    // reglage n'arriverait jamais.
+    fake.configs.set(id, {
+      ...(fake.configs.get(id) ?? {}),
+      dmarc_mitigate_action: 'no_mitigation',
+    });
+    expect(await core.preview(complete)).toMatchObject({ create: false, updated: 1 });
+
+    await core.reconcile(complete);
+    expect(fake.configs.get(id)?.dmarc_mitigate_action).toBe('munge_from');
+    expect(await core.preview(complete)).toMatchObject({ updated: 0 });
   });
 
   it('refuse un roster qui ne converge pas apres ecriture', async () => {
