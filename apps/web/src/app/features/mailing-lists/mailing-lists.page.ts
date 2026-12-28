@@ -78,7 +78,6 @@ const REASONS: Record<string, string> = {
   'gestionnaire-hors-branche': 'Gestionnaire hors de la branche',
   'espace-adresses-indisponible': "Espace d'adresses non configuré",
   'instantane-incoherent': 'Organigramme incohérent, instantané refusé',
-  'espace-adresses-indisponible': "Espace d'adresses non configuré",
   'noyau-non-configure': 'Noyau Mailman non configuré sur cet environnement',
   'liste-absente-du-noyau': "Cette liste n'existe pas encore dans Mailman",
   'noyau-injoignable': 'Noyau Mailman injoignable pour le moment',
@@ -88,8 +87,8 @@ const REASONS: Record<string, string> = {
 /**
  * Liste les commissions et sous-commissions avec leur adresse de diffusion, leur état et leurs
  * blocages, et pilote la synchronisation Mailman : état réel de la boucle, synchronisation à la
- * demande, reconstruction complète après confirmation. Aucun mail ne sort de l'installation :
- * ni relais SMTP ni MX, et l'écran le dit plutôt que de le laisser croire.
+ * demande, reconstruction complète après confirmation. Les messages des listes partent par le
+ * serveur de mail de l'installation, et l'écran dit où ils vont plutôt que de le laisser croire.
  */
 @Component({
   selector: 'app-mailing-lists',
@@ -135,11 +134,12 @@ const REASONS: Record<string, string> = {
         }
 
         <p class="notice">
-          Aucun mail ne sort de cette installation : il n'y a ni relais SMTP ni MX. Cet écran
-          installe les listes dans Mailman et tient leurs membres à jour, rien de plus. Les
-          effectifs affichés sont calculés depuis l'organigramme ; l'inscription réellement
-          enregistrée dans Mailman se lit liste par liste, et ses noms et adresses ne s'affichent
-          que pour un administrateur.
+          Les messages des listes partent par le serveur de mail de l'installation, qui les remet
+          aux adresses des membres ; sur la préprod, les adresses de recette sont capturées dans
+          Mailpit au lieu d'être remises. Cet écran installe les listes dans Mailman et tient leurs
+          membres à jour : les effectifs affichés sont calculés depuis l'organigramme,
+          l'inscription réellement enregistrée se lit liste par liste, et ses noms et adresses ne
+          s'affichent que pour un administrateur.
         </p>
 
         <section class="sync">
