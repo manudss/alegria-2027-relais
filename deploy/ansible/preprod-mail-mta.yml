@@ -1,0 +1,214 @@
+---
+# Serveur de mail de la preprod : Postfix recoit le domaine des listes et remet a Mailman en
+# LMTP, puis distribue les messages des listes. Rien d autre n est accepte : pas de relais ouvert.
+#
+# Remise reelle pour toutes les adresses, sauf les domaines de recette (fictifs) : ceux-la vont
+# dans Mailpit, pour qu aucun MX reel ne soit interroge pour une adresse inventee.
+- name: Poser le serveur de mail des listes
+  hosts: alegria
+  gather_facts: true
+  become: true
+  any_errors_fatal: true
+  serial: 1
+  vars:
+    # Le PTR de l'IP est mail.alegria2027.fr : le HELO de Postfix doit dire la meme chose,
+    # sinon les filtres antispam voient un serveur qui ne correspond pas a son reverse.
+    alegria_mail_host: mail.alegria2027.fr
+    alegria_list_domain: test.liste.alegria2027.fr
+    alegria_mailman_container: alegria-target-mailman-core-1
+    alegria_lmtp_port: 8024
+    alegria_mailpit_host: 127.0.0.1
+    # Mailpit expose deux instances : l entree « edge » (1026) relaie vers la capture (1465) en
+    # s authentifiant. Postfix parle a l entree, qui applique le filtre des destinataires.
+    alegria_mailpit_port: '1026'
+    # Transport dedie : Mailpit refuse plus de 4 destinataires par transaction (452 4.5.3).
+    alegria_mailpit_transport: alegriapit
+    # Domaines de recette : leurs destinataires vont dans Mailpit, jamais vers un vrai MX.
+    alegria_test_domains:
+      - test.alegria2027.fr
+      - allegria.local
+    alegria_dkim_selector: mail
+  tasks:
+    - name: Installer Postfix, OpenDKIM et le passe-plat LMTP
+      ansible.builtin.apt:
+        name: [postfix, opendkim, opendkim-tools, socat, mailutils]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+
+    - name: Refuser une configuration inattendue
+      ansible.builtin.assert:
+        that:
+          - alegria_list_domain is search('^[a-z0-9.-]+\.[a-z]{2,}$')
+          - alegria_test_domains | length > 0
+        fail_msg: 'Refus : domaine de listes ou domaines de recette invalides.'
+        quiet: true
+
+    - name: Poser les reglages Postfix
+      ansible.builtin.command:
+        argv: ['postconf', '-e', '{{ item }}']
+      loop:
+        - 'myhostname = {{ alegria_mail_host }}'
+        - 'mydestination = localhost'
+        - 'myorigin = $myhostname'
+        - 'inet_interfaces = all'
+        - 'inet_protocols = ipv4'
+        - 'mynetworks = 127.0.0.0/8 172.30.0.0/16'
+        - 'relayhost ='
+        - 'virtual_mailbox_domains = {{ alegria_list_domain }}'
+        - 'virtual_transport = lmtp:127.0.0.1:{{ alegria_lmtp_port }}'
+        - 'transport_maps = hash:/etc/postfix/alegria-transport'
+        - 'smtpd_relay_restrictions = permit_mynetworks, reject_unauth_destination'
+        - 'smtpd_recipient_restrictions = permit_mynetworks, reject_unauth_destination'
+        - 'smtpd_tls_security_level = may'
+        - 'smtp_tls_security_level = may'
+        - 'milter_default_action = accept'
+        - 'smtpd_milters = inet:127.0.0.1:8891'
+        - 'non_smtpd_milters = inet:127.0.0.1:8891'
+        - 'smtputf8_enable = no'
+      changed_when: true
+
+    - name: Poser le transport dedie vers Mailpit (un destinataire par transaction)
+      ansible.builtin.lineinfile:
+        path: /etc/postfix/master.cf
+        regexp: '^{{ alegria_mailpit_transport }} '
+        line: '{{ alegria_mailpit_transport }} unix  -       -       n       -       -       smtp -o smtp_destination_recipient_limit=1'
+        insertafter: EOF
+
+    - name: Ecrire la table de transport (domaines de recette vers Mailpit)
+      ansible.builtin.copy:
+        dest: /etc/postfix/alegria-transport
+        mode: '0644'
+        content: |
+          # Le domaine des listes repart vers Mailman en LMTP.
+          {{ alegria_list_domain }} lmtp:127.0.0.1:{{ alegria_lmtp_port }}
+          # Les domaines de recette vont dans Mailpit : aucun MX reel n est interroge pour eux.
+          {% for domain in alegria_test_domains %}
+          {{ domain }} {{ alegria_mailpit_transport }}:[{{ alegria_mailpit_host }}]:{{ alegria_mailpit_port }}
+          {% endfor %}
+          # Tout le reste part vers son MX reel. Postfix ne relaie que pour le noyau Mailman.
+          * smtp:
+      register: alegria_transport
+
+    - name: Compiler la table de transport
+      ansible.builtin.command:
+        argv: ['postmap', '/etc/postfix/alegria-transport']
+      when: alegria_transport.changed
+
+    - name: Poser le passe-plat LMTP vers le noyau Mailman
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/alegria-mailman-lmtp.service
+        mode: '0644'
+        content: |
+          [Unit]
+          Description=Passe-plat LMTP vers le noyau Mailman
+          After=docker.service
+          Requires=docker.service
+
+          [Service]
+          Restart=always
+          RestartSec=2
+          ExecStart=/bin/sh -c '/usr/bin/socat TCP-LISTEN:{{ alegria_lmtp_port }},bind=127.0.0.1,fork,reuseaddr TCP:$(/usr/bin/docker inspect {{ alegria_mailman_container }} --format "{{ '{{' }}range .NetworkSettings.Networks{{ '}}' }}{{ '{{' }}.IPAddress{{ '}}' }}{{ '{{' }}end{{ '}}' }}"):{{ alegria_lmtp_port }}'
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Demarrer le passe-plat
+      ansible.builtin.systemd:
+        name: alegria-mailman-lmtp.service
+        state: restarted
+        daemon_reload: true
+        enabled: true
+
+    - name: Preparer la cle DKIM du domaine des listes
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          mkdir -p /etc/opendkim/keys/{{ alegria_list_domain }}
+          cd /etc/opendkim/keys/{{ alegria_list_domain }}
+          if [ ! -f {{ alegria_dkim_selector }}.private ]; then
+            opendkim-genkey -b 2048 -d {{ alegria_list_domain }} -s {{ alegria_dkim_selector }}
+          fi
+          chown -R opendkim:opendkim /etc/opendkim/keys
+          chmod 600 {{ alegria_dkim_selector }}.private
+      args:
+        creates: '/etc/opendkim/keys/{{ alegria_list_domain }}/{{ alegria_dkim_selector }}.private'
+
+    - name: Declarer le domaine signe
+      ansible.builtin.copy:
+        dest: /etc/opendkim/key.table
+        mode: '0644'
+        content: |
+          {{ alegria_dkim_selector }}._domainkey.{{ alegria_list_domain }} {{ alegria_list_domain }}:{{ alegria_dkim_selector }}:/etc/opendkim/keys/{{ alegria_list_domain }}/{{ alegria_dkim_selector }}.private
+
+    - name: Declarer les domaines signes
+      ansible.builtin.copy:
+        dest: /etc/opendkim/signing.table
+        mode: '0644'
+        content: |
+          *@{{ alegria_list_domain }} {{ alegria_dkim_selector }}._domainkey.{{ alegria_list_domain }}
+
+    - name: Garder les cles DKIM lisibles par le seul demon
+      ansible.builtin.file:
+        path: /etc/opendkim/keys
+        state: directory
+        owner: opendkim
+        group: opendkim
+        mode: '0750'
+        recurse: true
+
+    - name: Ecrire la configuration OpenDKIM
+      ansible.builtin.copy:
+        dest: /etc/opendkim.conf
+        mode: '0644'
+        content: |
+          Syslog            yes
+          SyslogSuccess     yes
+          LogWhy            yes
+          Canonicalization  relaxed/simple
+          Mode              sv
+          SubDomains        no
+          KeyTable          /etc/opendkim/key.table
+          SigningTable      refile:/etc/opendkim/signing.table
+          ExternalIgnoreList /etc/opendkim/trusted.hosts
+          InternalHosts     /etc/opendkim/trusted.hosts
+          Socket            inet:8891@localhost
+          PidFile           /run/opendkim/opendkim.pid
+          # Sans UserID, le demon tourne en root et refuse ses propres cles : « key data is not
+          # secure », donc aucun message signe et DMARC casse chez les destinataires.
+          UserID            opendkim
+          UMask             002
+
+    - name: Declarer les hotes de confiance
+      ansible.builtin.copy:
+        dest: /etc/opendkim/trusted.hosts
+        mode: '0644'
+        content: |
+          127.0.0.1
+          ::1
+          localhost
+          172.30.0.0/16
+
+    - name: Activer et redemarrer OpenDKIM puis Postfix
+      ansible.builtin.systemd:
+        name: '{{ item }}'
+        state: restarted
+        enabled: true
+      loop: [opendkim, postfix]
+
+    - name: Rapporter la cle publique DKIM a publier
+      ansible.builtin.shell:
+        cmd: "grep -o 'p=[A-Za-z0-9+/=]*' /etc/opendkim/keys/{{ alegria_list_domain }}/{{ alegria_dkim_selector }}.txt | head -1"
+      register: alegria_dkim_public
+      changed_when: false
+
+    - name: Afficher ce qu il reste a publier
+      ansible.builtin.debug:
+        msg:
+          - 'MX {{ alegria_list_domain }} -> 10 {{ alegria_mail_host }}'
+          - 'A {{ alegria_mail_host }} -> adresse publique du VPS'
+          - 'TXT {{ alegria_dkim_selector }}._domainkey.{{ alegria_list_domain }} -> {{ alegria_dkim_public.stdout }}'
+          - 'TXT {{ alegria_list_domain }} -> v=spf1 mx -all'
+          - 'TXT _dmarc.{{ alegria_list_domain }} -> v=DMARC1; p=none'

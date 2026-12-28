@@ -1,0 +1,97 @@
+---
+# Relie le noyau Mailman au serveur de mail de l hote.
+#
+# Le noyau livre ses messages a un SMTP local qui n existe pas dans son conteneur : sans cette
+# configuration, une liste accepte le message et ne distribue rien. L image lit SMTP_HOST dans
+# l environnement du conteneur (son point d entree reecrit /etc/mailman.cfg), on pose donc la
+# passerelle du reseau Docker la ou Postfix ecoute. Rejouable : le compose est mis a jour puis
+# le noyau recree.
+- name: Relier Mailman au serveur de mail
+  hosts: alegria
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  serial: 1
+  vars:
+    alegria_mailman_dir: /opt/alegria-managed/mailman
+    alegria_mailman_container: alegria-target-mailman-core-1
+    alegria_smtp_host: 172.30.0.1
+    alegria_smtp_port: '25'
+  tasks:
+    - name: Refuser un emplacement inattendu
+      ansible.builtin.assert:
+        that:
+          - alegria_mailman_dir is search('^/opt/alegria-managed/mailman$')
+          - alegria_smtp_host is search('^172\.30\.0\.1$')
+        fail_msg: 'Refus : repertoire du noyau ou adresse SMTP inattendus.'
+        quiet: true
+
+    - name: Exiger le compose du noyau
+      ansible.builtin.stat:
+        path: '{{ alegria_mailman_dir }}/compose.yml'
+      register: alegria_core_compose
+
+    - name: Refuser un noyau sans compose
+      ansible.builtin.assert:
+        that: alegria_core_compose.stat.exists
+        fail_msg: 'Refus : le compose du noyau est absent.'
+        quiet: true
+
+    - name: Poser SMTP_HOST dans le compose du noyau
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          python3 - <<'PY'
+          import json
+          path = '{{ alegria_mailman_dir }}/compose.yml'
+          data = json.load(open(path))
+          service = data['services']['core']
+          env = service.get('environment') or []
+          if isinstance(env, dict):
+              env = [f'{k}={v}' for k, v in env.items()]
+          for item in ('SMTP_HOST={{ alegria_smtp_host }}', 'SMTP_PORT={{ alegria_smtp_port }}'):
+              key = item.split('=')[0]
+              env = [e for e in env if not e.startswith(key + '=')] + [item]
+          service['environment'] = env
+          json.dump(data, open(path, 'w'), indent=4)
+          PY
+      register: alegria_compose_env
+      changed_when: false
+
+    - name: Lire SMTP_HOST dans le conteneur
+      ansible.builtin.command:
+        argv: ['docker', 'exec', '{{ alegria_mailman_container }}', 'grep', '-c', 'smtp_host: {{ alegria_smtp_host }}', '/etc/mailman.cfg']
+      register: alegria_core_smtp
+      changed_when: false
+      failed_when: false
+
+    - name: Recreer le noyau pour qu il lise la variable
+      ansible.builtin.command:
+        argv:
+          - docker
+          - compose
+          - --project-directory
+          - '{{ alegria_mailman_dir }}'
+          - -f
+          - '{{ alegria_mailman_dir }}/compose.yml'
+          - up
+          - -d
+          - core
+      when: alegria_core_smtp.stdout | trim != '1'
+      register: alegria_core_up
+
+    - name: Attendre que le noyau reponde
+      ansible.builtin.uri:
+        url: 'http://127.0.0.1:19113/3.1/system'
+        status_code: [200, 401]
+      register: alegria_core_health
+      until: alegria_core_health.status in [200, 401]
+      retries: 20
+      delay: 3
+
+    - name: Confirmer que le noyau remet bien a la passerelle
+      ansible.builtin.command:
+        argv: ['docker', 'exec', '{{ alegria_mailman_container }}', 'grep', '-c', 'smtp_host: {{ alegria_smtp_host }}', '/etc/mailman.cfg']
+      register: alegria_smtp_final
+      changed_when: false
+      failed_when: alegria_smtp_final.stdout | trim != '1'
