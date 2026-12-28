@@ -27,6 +27,7 @@ import {
 } from './volunteer-list-source';
 import type {
   CreateMailingListDto,
+  MailingListDirectory,
   MailingListMembers,
   MailingListOverview,
   MailingListOverviewEntry,
@@ -218,6 +219,36 @@ export class MailingListsService {
       preview: (spec) => core.preview(spec),
       reconcile: (spec) => core.reconcile(spec),
     };
+  }
+
+  /**
+   * Annuaire des commissions : pour chaque noeud classe, ses listes (equipe et diffusion) avec
+   * leur adresse et leur etat. Aucun nom, aucun effectif, aucun etat de synchronisation : la page
+   * est lisible par tout benevole connecte, et les adresses personnelles restent en ADMIN.
+   */
+  async directory(): Promise<MailingListDirectory> {
+    const namespace = resolveListNamespace();
+    const configs = await this.readConfigs();
+    const teams = await this.readTeams();
+    const nodes = teams
+      .filter((team) => team.organizationKind && MANAGER_KINDS.includes(team.organizationKind))
+      .map((team) => ({
+        teamId: team.id,
+        name: team.name,
+        kind: team.organizationKind as 'COPIL' | 'COMMISSION' | 'SUB_COMMISSION',
+        parentTeamId: team.parentTeamId,
+        lists: configs
+          .filter((config) => config.teamId === team.id)
+          .map((config) => ({
+            role: isBroadcastAlias(config.localPart) ? ('broadcast' as const) : ('team' as const),
+            address: namespace.ready ? listAddress(config.localPart, namespace) : null,
+            enabled: config.enabled,
+          }))
+          .sort((left, right) => (left.role === right.role ? 0 : left.role === 'team' ? -1 : 1)),
+      }))
+      .filter((node) => node.lists.length > 0)
+      .sort((left, right) => left.name.localeCompare(right.name, 'fr'));
+    return { ready: namespace.ready, domain: namespace.domain, nodes };
   }
 
   /**

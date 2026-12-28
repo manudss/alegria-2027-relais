@@ -57,6 +57,8 @@ ne recevront rien. En revanche un gestionnaire sans adresse confirmée bloque la
 | Route | Droit | Effet |
 | --- | --- | --- |
 | `GET /api/mailing-lists` | `OPERATIONAL_TEAMS` (Voir) | Configuration, adresses, effectifs, blocages, état de synchronisation |
+| `GET /api/mailing-lists/directory` | Tout compte connecté | Annuaire des commissions : adresses des deux listes par nœud, état d'ouverture, aucun nom ni effectif |
+| `GET /api/mailing-lists/:id/members` | `ADMIN` | Inscription réelle d'une liste dans Mailman : noms et adresses, lus dans le noyau |
 | `POST /api/mailing-lists` | `ADMIN` (Gérer) | Créer une liste sur un nœud classé |
 | `POST /api/mailing-lists/reference` | `ADMIN` | Installer les listes de référence manquantes (idempotent) |
 | `PATCH /api/mailing-lists/:id` | `ADMIN` | Politique, audience, gestionnaires dans l'audience, récapitulatif |

@@ -281,6 +281,31 @@ describe('Création et réglage depuis l’intranet', () => {
     }
   });
 
+  it('publie les adresses par noeud sans nom ni effectif', async () => {
+    const { db, service } = await database();
+    try {
+      await db.exec(`${commissionList};${syncState};`);
+      const directory = await service.directory();
+      expect(directory.ready).toBe(true);
+      const logistique = directory.nodes.find((node) => node.teamId === 11);
+      expect(logistique).toEqual({
+        teamId: 11,
+        name: 'Logistique',
+        kind: 'COMMISSION',
+        parentTeamId: 10,
+        lists: [
+          { role: 'team', address: 'alegria-logistique@lists.alegria.example', enabled: false },
+        ],
+      });
+      // Aucune donnee d'effectif ni de personne ne sort par cette route.
+      const payload = JSON.stringify(directory);
+      expect(payload).not.toContain('responsable@example.test');
+      expect(payload).not.toContain('recipients');
+    } finally {
+      await db.close();
+    }
+  });
+
   it('installe les listes de reference manquantes une seule fois', async () => {
     const { db, service } = await database();
     try {

@@ -1116,6 +1116,13 @@ export class MailingListsApiService {
     );
   }
 
+  /** Annuaire des commissions : adresses des listes par noeud, sans donnee personnelle. */
+  directory() {
+    return this.http.get<import('../models/models').MailingListDirectory>(
+      '/api/mailing-lists/directory',
+    );
+  }
+
   /** Inscription reelle d'une liste dans Mailman (noms et adresses, ADMIN seulement). */
   members(id: number) {
     return this.http.get<import('../models/models').MailingListMembers>(

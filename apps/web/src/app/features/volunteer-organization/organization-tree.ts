@@ -67,6 +67,9 @@ export function searchKey(value: string) {
 export function visibleListAddress(list: VolunteerOrganizationList) {
   if (list.state !== 'active') return null;
   const addr = list.postingAddress;
-  // An explicitly activated group alias, never a person or an arbitrary URL.
-  return /^alegria-[a-z0-9]+(?:-[a-z0-9]+)*@[a-z\d-]+(?:\.[a-z\d-]+)+$/i.test(addr) ? addr : null;
+  // An explicitly activated group alias, never a person or an arbitrary URL. `test-` est le
+  // prefixe des listes de recette : la page doit y afficher les memes adresses qu'en production.
+  return /^(?:alegria|test)-[a-z0-9]+(?:-[a-z0-9]+)*@[a-z\d-]+(?:\.[a-z\d-]+)+$/i.test(addr)
+    ? addr
+    : null;
 }
