@@ -11,13 +11,17 @@
       ni à choisir.
     </p>
     <div class="jp-actions jp-actions--start">
-      <a class="j-pill-btn j-pill-btn--ink" href="#proposer">Je propose un accueil</a>
-      <a class="j-pill-btn j-pill-btn--cream" href="#chemin">Comment ça se passe ?</a>
+      <a class="j-pill-btn j-pill-btn--ink" [routerLink]="[]" fragment="proposer"
+        >Je propose un accueil</a
+      >
+      <a class="j-pill-btn j-pill-btn--cream" [routerLink]="[]" fragment="chemin"
+        >Comment ça se passe ?</a
+      >
     </div>
     <img
       ihArt
       class="fam-art"
-      src="/assets/illustrations/famille.svg"
+      src="assets/illustrations/famille.svg"
       alt=""
       width="1200"
       height="800"

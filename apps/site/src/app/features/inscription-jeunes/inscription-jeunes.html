@@ -10,8 +10,12 @@
       n’est perdu jusqu’à l’envoi final.
     </p>
     <div class="jp-actions">
-      <a class="j-pill-btn j-pill-btn--ink" href="#commencer">Commencer une inscription</a>
-      <a class="j-pill-btn j-pill-btn--cream" href="#comment">Voir comment ça marche</a>
+      <a class="j-pill-btn j-pill-btn--ink" [routerLink]="[]" fragment="commencer"
+        >Commencer une inscription</a
+      >
+      <a class="j-pill-btn j-pill-btn--cream" [routerLink]="[]" fragment="comment"
+        >Voir comment ça marche</a
+      >
     </div>
   </app-insert-hero>
 

@@ -269,8 +269,8 @@
       }
     </select>
     <p class="help">
-      Le trajet est organisé par la délégation : les horaires, le lieu de rendez-vous et le
-      contact des responsables seront affichés ici une fois votre enfant placé.
+      Le trajet est organisé par la délégation : les horaires, le lieu de rendez-vous et le contact
+      des responsables seront affichés ici une fois votre enfant placé.
     </p>
     <div class="field-grid">
       <div>
@@ -512,18 +512,14 @@
       <h2>Trajets organisés par votre délégation</h2>
       @for(j of transportInfo()!.journeys; track j.direction){
       <article>
-        <h3>
-          {{j.direction==='ALLER'?'Aller':'Retour'}} · {{j.delegation.name}}
-        </h3>
+        <h3>{{j.direction==='ALLER'?'Aller':'Retour'}} · {{j.delegation.name}}</h3>
         @if(j.status==='TO_ASSIGN' || !j.transport){
         <p>
           La délégation prépare ce trajet : les horaires et le lieu de rendez-vous seront affichés
           ici dès que votre enfant sera placé.
         </p>
         }@else{
-        <p>
-          {{transportModeLabels[j.transport.mode] || j.transport.mode}} · {{j.transport.name}}
-        </p>
+        <p>{{transportModeLabels[j.transport.mode] || j.transport.mode}} · {{j.transport.name}}</p>
         @if(j.transport.meetingPoint){
         <p>Rendez-vous : {{j.transport.meetingPoint}}</p>
         } @if(j.transport.departureDatetime){
@@ -532,21 +528,16 @@
         <p>Arrivée : {{j.transport.arrivalDatetime | date:"dd/MM/yyyy à HH'h'mm"}}</p>
         } @if(j.transport.practicalInfo){
         <p>{{j.transport.practicalInfo}}</p>
-        }
-        }
-        @if(j.contacts.length){
+        } } @if(j.contacts.length){
         <p>
-          Responsables de la délégation :
-          @for(c of j.contacts; track c.email; let last = $last){
-          <a [href]="'mailto:' + c.email">{{c.name}}</a>{{last ? '' : ', '}}
-          }
+          Responsables de la délégation : @for(c of j.contacts; track c.email; let last = $last){
+          <a [href]="'mailto:' + c.email">{{c.name}}</a>{{last ? '' : ', '}} }
         </p>
         }
       </article>
       }
     </section>
-    }
-    @if(!readOnly()){ @if(missing().length){
+    } @if(!readOnly()){ @if(missing().length){
     <aside>
       <h2>Ce qu'il reste à compléter</h2>
       <ul>
