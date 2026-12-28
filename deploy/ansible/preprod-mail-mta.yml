@@ -148,6 +148,15 @@
         content: |
           *@{{ alegria_list_domain }} {{ alegria_dkim_selector }}._domainkey.{{ alegria_list_domain }}
 
+    - name: Garder les cles DKIM lisibles par le seul demon
+      ansible.builtin.file:
+        path: /etc/opendkim/keys
+        state: directory
+        owner: opendkim
+        group: opendkim
+        mode: '0750'
+        recurse: true
+
     - name: Ecrire la configuration OpenDKIM
       ansible.builtin.copy:
         dest: /etc/opendkim.conf
@@ -165,6 +174,9 @@
           InternalHosts     /etc/opendkim/trusted.hosts
           Socket            inet:8891@localhost
           PidFile           /run/opendkim/opendkim.pid
+          # Sans UserID, le demon tourne en root et refuse ses propres cles : « key data is not
+          # secure », donc aucun message signe et DMARC casse chez les destinataires.
+          UserID            opendkim
           UMask             002
 
     - name: Declarer les hotes de confiance
