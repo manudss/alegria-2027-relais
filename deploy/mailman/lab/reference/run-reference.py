@@ -1,4 +1,4 @@
-"""Campagne fonctionnelle des 19 listes de reference sur un noyau Mailman local.
+"""Campagne fonctionnelle des 38 listes de reference sur un noyau Mailman local.
 
 Demarre un noyau Mailman 3.3.10 en boucle locale (aucun port publie, aucun MX, capture SMTP
 locale qui n'accepte que des adresses .example), puis execute le scenario TypeScript qui passe
@@ -41,17 +41,22 @@ def campaign(temp: Path) -> None:
         action('status')
         settings = json.loads((state / 'lab.json').read_text())
         endpoint = f'http://{core.HOST}:{web}/3.1/'
-        subprocess.run(
-            ['node', str(WORK / 'dist/reference.js'), endpoint, 'rehearsal', settings['password']],
-            check=True,
-            timeout=900,
-            env={**os.environ, 'NO_COLOR': '1'},
-        )
+        command_line = ['node', str(WORK / 'dist/reference.js'), endpoint, 'rehearsal', settings['password']]
+        # Deux processus : la campagne, puis le rejeu depuis une base neuve, memoire propre.
+        for phase in ([], ['replay']):
+            subprocess.run(
+                command_line + phase,
+                check=True,
+                timeout=900,
+                # Le banc tient un noyau Mailman en plus du processus node : borner le tas V8
+                # evite que le noyau se fasse tuer par le gestionnaire memoire de la machine.
+                env={**os.environ, 'NO_COLOR': '1', 'NODE_OPTIONS': '--max-old-space-size=384'},
+            )
         # Un noyau qui n'a rien envoye : pas de bienvenue, pas de notification d'abonnement.
         if sink.messages:
             subjects = sorted({str(msg['Subject']) for _, msg in sink.messages})
             raise AssertionError(f'unexpected mail from list provisioning: {subjects}')
-        print('SMTP : aucun mail emis par la creation des 19 listes.', flush=True)
+        print('SMTP : aucun mail emis par la creation des 38 listes.', flush=True)
     finally:
         try:
             action('stop')
@@ -62,4 +67,4 @@ def campaign(temp: Path) -> None:
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='alegria-reference-campaign-') as directory:
         campaign(Path(directory))
-    print('OK : les 19 listes de reference sont creees, idempotentes et reconstruisibles.')
+    print('OK : les 38 listes de reference sont creees, idempotentes et reconstruisibles.')

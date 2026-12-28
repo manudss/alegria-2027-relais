@@ -27,6 +27,7 @@ import {
 } from './volunteer-list-source';
 import type {
   CreateMailingListDto,
+  MailingListMembers,
   MailingListOverview,
   MailingListOverviewEntry,
   MailingListSyncSummary,
@@ -53,6 +54,13 @@ type SyncRow = {
 type PreferenceRow = { listId: number; volunteerId: number; delivery: string };
 
 const MANAGER_KINDS: readonly OrganizationKind[] = ['COPIL', 'COMMISSION', 'SUB_COMMISSION'];
+
+/** La convention d'adresse d'Emmanuel : `alegria-tous-…` est une diffusion, le reste une équipe. */
+const BROADCAST_PREFIX = 'alegria-tous-';
+
+/** Borne de lecture : une liste de diffusion ne depasse pas quelques centaines d'inscrits. */
+const MEMBERS_LIMIT = 500;
+const isBroadcastAlias = (localPart: string) => localPart.startsWith(BROADCAST_PREFIX);
 
 /** Jour local de l'organisation : les affectations de bénévoles se lisent en Europe/Paris. */
 function parisDate(now = new Date()): string {
@@ -210,6 +218,87 @@ export class MailingListsService {
       preview: (spec) => core.preview(spec),
       reconcile: (spec) => core.reconcile(spec),
     };
+  }
+
+  /**
+   * Inscription reelle d'une liste dans le noyau, en lecture seule. La route est reservee aux
+   * administrateurs : c'est la seule vue qui rend des noms et des adresses personnelles.
+   */
+  async members(id: number): Promise<MailingListMembers> {
+    const config = await this.readConfig(id);
+    const namespace = resolveListNamespace();
+    if (!namespace.ready) {
+      return {
+        address: config.localPart,
+        source: 'mailman',
+        available: false,
+        reason: 'espace-adresses-indisponible',
+        members: [],
+        truncated: false,
+      };
+    }
+    const address = listAddress(config.localPart, namespace);
+    const core = this.mailmanReader();
+    if (!core) {
+      return {
+        address,
+        source: 'mailman',
+        available: false,
+        reason: 'noyau-non-configure',
+        members: [],
+        truncated: false,
+      };
+    }
+    try {
+      const roster = await core.subscribers(address);
+      if (!roster) {
+        return {
+          address,
+          source: 'mailman',
+          available: false,
+          reason: 'liste-absente-du-noyau',
+          members: [],
+          truncated: false,
+        };
+      }
+      return {
+        address,
+        source: 'mailman',
+        available: true,
+        reason: null,
+        members: roster.slice(0, MEMBERS_LIMIT),
+        truncated: roster.length > MEMBERS_LIMIT,
+      };
+    } catch {
+      return {
+        address,
+        source: 'mailman',
+        available: false,
+        reason: 'noyau-injoignable',
+        members: [],
+        truncated: false,
+      };
+    }
+  }
+
+  /**
+   * Lecteur du noyau : meme configuration que l'executeur, sans l'ouverture en ecriture. Il ne
+   * sert qu'a relire une inscription et n'ecrit jamais.
+   */
+  private mailmanReader(): MailmanCore | null {
+    const namespace = resolveListNamespace();
+    const endpoint = process.env.ALEGRIA_MAILMAN_CORE_URL?.trim() ?? '';
+    const username = process.env.ALEGRIA_MAILMAN_CORE_USER?.trim() ?? '';
+    const password = process.env.ALEGRIA_MAILMAN_CORE_PASSWORD ?? '';
+    if (!namespace.ready || !endpoint || !username || !password) return null;
+    return new MailmanCore({
+      mode: namespace.mode!,
+      ...(namespace.instance ? { stageInstance: namespace.instance } : {}),
+      endpoint,
+      username,
+      password,
+      listDomain: namespace.domain!,
+    });
   }
 
   private syncDatabase(): SyncDatabase {
@@ -517,6 +606,7 @@ export class MailingListsService {
       teamKind: (team?.organizationKind ?? 'TEAM') as OrganizationKind,
       parentTeamId: team?.parentTeamId ?? null,
       localPart: config.localPart,
+      role: isBroadcastAlias(config.localPart) ? 'broadcast' : 'team',
       address: namespace.ready ? listAddress(config.localPart, namespace) : null,
       policy: config.policy,
       audience: config.audience,

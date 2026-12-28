@@ -1,5 +1,5 @@
 /**
- * Campagne fonctionnelle des 19 listes de référence, sur un vrai noyau Mailman.
+ * Campagne fonctionnelle des 38 listes de référence (deux par nœud), sur un vrai noyau Mailman.
  *
  * Le scénario passe par le code de production, pas par une réimplémentation : vraie
  * migration, vrai `MailingListsService`, vrai worker de synchronisation, vrai adaptateur
@@ -7,14 +7,14 @@
  * mémoire) et les personnes (fictives, en `.example`) sont un banc.
  *
  * Ce qui est prouvé, dans l'ordre :
- *  1. la migration crée les 19 listes du référentiel quand l'organigramme existe, sans doublon ;
- *  2. les 19 listes sont prêtes, avec l'audience hiérarchique attendue ;
- *  3. une synchronisation réelle crée les 19 listes dans le noyau, avec les bons membres,
+ *  1. les migrations créent les 38 listes du référentiel quand l'organigramme existe, sans doublon ;
+ *  2. les 38 listes sont prêtes, avec l'audience attendue de chaque rôle (équipe ou diffusion) ;
+ *  3. une synchronisation réelle crée les 38 listes dans le noyau, avec les bons membres,
  *     les gestionnaires en propriétaire et modérateur, et aucun mail de bienvenue ;
  *  4. un second passage ne change rien (idempotence) ;
  *  5. un gestionnaire sans adresse confirmée bloque sa seule liste, sans toucher au noyau ;
- *  6. « tout recréer » reconstruit les 19 listes après effacement du noyau ;
- *  7. une base neuve, migrée de zéro, converge vers les mêmes 19 listes.
+ *  6. « tout recréer » reconstruit les 38 listes après effacement du noyau ;
+ *  7. une base neuve, migrée de zéro, converge vers les mêmes 38 listes.
  */
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
@@ -26,7 +26,9 @@ import { MailingLists1792600000000 } from './database/migrations/1792600000000-M
 import { MailingListSyncHeartbeat1792900000000 } from './database/migrations/1792900000000-MailingListSyncHeartbeat';
 import { MailingListsService } from './mailing-lists/mailing-lists.service';
 
-const [endpoint, username, password] = process.argv.slice(2);
+const [endpoint, username, password, phase] = process.argv.slice(2);
+/** `replay` : deuxieme processus, base neuve sur un noyau deja peuple (memoire propre). */
+const replayOnly = phase === 'replay';
 assert.ok(endpoint && username && password, 'usage: reference <endpoint> <user> <password>');
 
 const DOMAIN = 'lists.alegria.example';
@@ -124,9 +126,19 @@ function subtree(id: number): Set<number> {
   return ids;
 }
 
-/** Oracle indépendant : qui doit recevoir une liste, calculé depuis l'arbre seul. */
-function expectedMembers(node: Node, people: readonly Person[] = PEOPLE): string[] {
-  const scope = node.kind === 'COPIL' ? new Set(TREE.map((n) => n.id)) : subtree(node.id);
+/**
+ * Oracle indépendant : qui doit recevoir une liste, calculé depuis l'arbre seul.
+ * - liste d'équipe : les membres directs du nœud ;
+ * - liste de diffusion : le nœud et tout ce qui est rattaché dessous, ou tous les bénévoles
+ *   pour le COPIL.
+ */
+function scopeOf(node: Node, role: ListRole): Set<number> {
+  if (role === 'team') return new Set([node.id]);
+  return node.kind === 'COPIL' ? new Set(TREE.map((n) => n.id)) : subtree(node.id);
+}
+
+function expectedMembers(node: Node, role: ListRole, people: readonly Person[] = PEOPLE): string[] {
+  const scope = scopeOf(node, role);
   return people
     .filter((person) => person.email !== null && scope.has(person.teamId))
     .map((person) => person.email as string)
@@ -134,8 +146,8 @@ function expectedMembers(node: Node, people: readonly Person[] = PEOPLE): string
 }
 
 /** Benevoles de l'audience sans compte confirme : ecartes, jamais bloquants. */
-function expectedExcluded(node: Node): number {
-  const scope = node.kind === 'COPIL' ? new Set(TREE.map((n) => n.id)) : subtree(node.id);
+function expectedExcluded(node: Node, role: ListRole): number {
+  const scope = scopeOf(node, role);
   return PEOPLE.filter((person) => person.email === null && scope.has(person.teamId)).length;
 }
 
@@ -151,8 +163,24 @@ function managerEmails(node: Node): string[] {
   return emails;
 }
 
-const address = (node: Node) => `${node.localPart}@${DOMAIN}`;
-const listId = (node: Node) => `${node.localPart}.${DOMAIN}`;
+type ListRole = 'team' | 'broadcast';
+
+/**
+ * Convention d'Emmanuel : l'alias court est la liste d'equipe, `tous-` la diffusion. Le COPIL
+ * fait exception : sa diffusion s'appelle `tous-benevoles`, elle arrose tous les benevoles.
+ */
+const BROADCAST_ALIAS: Readonly<Record<string, string>> = {
+  'alegria-copil': 'alegria-tous-benevoles',
+};
+const aliasFor = (node: Node, role: ListRole) =>
+  role === 'team'
+    ? node.localPart
+    : (BROADCAST_ALIAS[node.localPart] ?? node.localPart.replace('alegria-', 'alegria-tous-'));
+const address = (node: Node, role: ListRole) => `${aliasFor(node, role)}@${DOMAIN}`;
+const listId = (node: Node, role: ListRole) => `${aliasFor(node, role)}.${DOMAIN}`;
+const ROLES: readonly ListRole[] = ['team', 'broadcast'];
+/** Les 38 listes du referentiel : deux par noeud. */
+const ALL_ADDRESSES = NODES.flatMap((node) => ROLES.map((role) => address(node, role))).sort();
 
 const auth = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
 
@@ -284,77 +312,95 @@ async function run() {
   // installee, et c'est l'adaptateur qui doit le declarer avant d'ecrire.
   assert.equal((await api('GET', `domains/${DOMAIN}`)).status, 404, 'the core must start with no domain');
 
-  // 1. La migration crée les 19 listes, sans doublon.
+  // 1. Les migrations créent les 38 listes (deux par nœud), sans doublon.
   const first = await bench();
   const referenceRows = (
     await first.db.query<{ n: number }>('SELECT count(*)::int AS n FROM mailing_lists')
   ).rows[0].n;
-  assert.equal(referenceRows, 19, 'the migration must create the 19 reference lists');
+  assert.equal(referenceRows, 38, 'the migrations must create the 38 reference lists');
   const referenceState = (
     await first.db.query<{ n: number }>('SELECT count(*)::int AS n FROM mailing_list_sync_state')
   ).rows[0].n;
-  assert.equal(referenceState, 19, 'every reference list must get a sync state row');
+  assert.equal(referenceState, 38, 'every reference list must get a sync state row');
   assert.deepEqual(await first.service.ensureReferenceLists(), { created: 0 });
   report('1. Migration', { listes: referenceRows, etats: referenceState, doublons: 0 });
 
-  // 2. Les 19 listes sont prêtes, avec l'audience attendue.
+  // 2. Les 38 listes sont prêtes, avec l'audience attendue de chaque rôle.
   const overview = await first.service.overview();
   assert.equal(overview.namespace.ready, true);
-  assert.deepEqual(overview.totals, { configured: 19, enabled: 0, ready: 19, blocked: 0 });
+  assert.deepEqual(overview.totals, { configured: 38, enabled: 0, ready: 38, blocked: 0 });
   for (const node of NODES) {
-    const entry = overview.lists.find((candidate) => candidate.address === address(node));
-    assert.ok(entry, `missing list ${node.localPart}`);
-    assert.equal(entry.ready, true, `${node.code} must be ready`);
-    assert.equal(entry.recipients, expectedMembers(node).length, `${node.code} recipients`);
-    assert.equal(entry.managers, managerEmails(node).length, `${node.code} managers`);
-    assert.equal(entry.excluded.length, expectedExcluded(node) ? 1 : 0, `${node.code} exclusions`);
-    if (expectedExcluded(node)) {
-      assert.deepEqual(entry.excluded, [
-        { reason: 'unverified-address', count: expectedExcluded(node) },
-      ]);
-    } else {
-      assert.deepEqual(entry.excluded, []);
+    for (const role of ROLES) {
+      const entry = overview.lists.find((candidate) => candidate.address === address(node, role));
+      const label = `${node.code}/${role}`;
+      assert.ok(entry, `missing list ${label}`);
+      assert.equal(entry.role, role, `${label} role`);
+      assert.equal(entry.ready, true, `${label} must be ready`);
+      assert.equal(entry.recipients, expectedMembers(node, role).length, `${label} recipients`);
+      assert.equal(entry.managers, managerEmails(node).length, `${label} managers`);
+      const excluded = expectedExcluded(node, role);
+      assert.equal(entry.excluded.length, excluded ? 1 : 0, `${label} exclusions`);
+      if (excluded) {
+        assert.deepEqual(entry.excluded, [{ reason: 'unverified-address', count: excluded }]);
+      } else {
+        assert.deepEqual(entry.excluded, []);
+      }
     }
   }
-  const copil = overview.lists.find((entry) => entry.address === address(NODES[0]));
-  assert.deepEqual(copil?.excluded, [{ reason: 'unverified-address', count: 3 }]);
+  const copilBroadcast = overview.lists.find(
+    (entry) => entry.address === address(NODES[0], 'broadcast'),
+  );
+  assert.deepEqual(copilBroadcast?.excluded, [{ reason: 'unverified-address', count: 3 }]);
+  const copilTeam = overview.lists.find((entry) => entry.address === address(NODES[0], 'team'));
+  assert.deepEqual(copilTeam?.excluded, []);
   report('2. Référentiel', { ...overview.totals });
 
-  // 3. Synchronisation réelle : les 19 listes arrivent dans le noyau.
-  assert.equal(await enableAll(first.service), 19);
+  // 3. Synchronisation réelle : les 38 listes arrivent dans le noyau.
+  assert.equal(await enableAll(first.service), 38);
   const request = await first.service.requestSync('sync');
-  assert.equal(request.lists, 19);
+  assert.equal(request.lists, 38);
   const pass = (await first.service.runSyncPass()) as Record<string, unknown>;
   assert.equal(pass.status, 'done');
-  assert.equal(pass.reconciled, 19, JSON.stringify(pass));
+  assert.equal(pass.reconciled, 38, JSON.stringify(pass));
   assert.equal(pass.failed, 0, JSON.stringify(pass));
 
   assert.deepEqual(
     await coreLists(),
-    NODES.map(address).sort(),
-    'the core must hold exactly the 19 reference lists',
+    ALL_ADDRESSES,
+    'the core must hold exactly the 38 reference lists',
   );
   for (const node of NODES) {
-    const config = await listConfig(listId(node));
-    assert.equal(config.advertised, false, `${node.code} must stay unadvertised`);
-    assert.equal(config.archive_policy, 'never', `${node.code} must not archive`);
-    assert.equal(config.send_welcome_message, false, `${node.code} welcome message`);
-    assert.deepEqual(await roster(listId(node), 'member'), expectedMembers(node), `${node.code} members`);
-    assert.deepEqual(await roster(listId(node), 'owner'), managerEmails(node), `${node.code} owner`);
-    assert.deepEqual(
-      await roster(listId(node), 'moderator'),
-      managerEmails(node),
-      `${node.code} moderator`,
-    );
+    for (const role of ROLES) {
+      const id = listId(node, role);
+      const label = `${node.code}/${role}`;
+      const config = await listConfig(id);
+      assert.equal(config.advertised, false, `${label} must stay unadvertised`);
+      assert.equal(config.archive_policy, 'never', `${label} must not archive`);
+      assert.equal(config.send_welcome_message, false, `${label} welcome message`);
+      // Liste d'equipe : l'exterieur ecrit et le message part sans moderation.
+      assert.equal(
+        config.default_nonmember_action,
+        role === 'team' ? 'accept' : 'discard',
+        `${label} nonmember posting`,
+      );
+      assert.equal(
+        config.default_member_action,
+        role === 'team' ? 'defer' : node.kind === 'COPIL' ? 'reject' : 'hold',
+        `${label} member posting`,
+      );
+      assert.deepEqual(await roster(id, 'member'), expectedMembers(node, role), `${label} members`);
+      assert.deepEqual(await roster(id, 'owner'), managerEmails(node), `${label} owner`);
+      assert.deepEqual(await roster(id, 'moderator'), managerEmails(node), `${label} moderator`);
+    }
   }
-  report('3. Synchronisation', { listes: 19, reconciled: pass.reconciled, failed: pass.failed });
+  report('3. Synchronisation', { listes: 38, reconciled: pass.reconciled, failed: pass.failed });
 
   // 4. Second passage : rien ne change.
   await first.service.requestSync('sync');
   const second = (await first.service.runSyncPass()) as Record<string, unknown>;
   assert.equal(second.status, 'done');
   assert.equal(second.reconciled, 0, JSON.stringify(second));
-  assert.equal(second.unchanged, 19, JSON.stringify(second));
+  assert.equal(second.unchanged, 38, JSON.stringify(second));
   report('4. Idempotence', { unchanged: second.unchanged, reconciled: second.reconciled });
 
   // 5. Un gestionnaire sans adresse confirmée bloque sa seule liste, sans toucher au noyau.
@@ -365,18 +411,27 @@ async function run() {
     musiqueManager.volunteerId,
   ]);
   const blockedOverview = await first.service.overview();
-  const blockedEntry = blockedOverview.lists.find((entry) => entry.address === address(musique));
-  assert.equal(blockedEntry?.ready, false);
-  assert.deepEqual(blockedEntry?.blocked, [{ reason: 'unverified-manager', count: 1 }]);
+  for (const role of ROLES) {
+    const blockedEntry = blockedOverview.lists.find(
+      (entry) => entry.address === address(musique, role),
+    );
+    assert.equal(blockedEntry?.ready, false, `musique/${role} must be blocked`);
+    assert.deepEqual(blockedEntry?.blocked, [{ reason: 'unverified-manager', count: 1 }]);
+  }
   await first.service.requestSync('sync');
   const blockedPass = (await first.service.runSyncPass()) as Record<string, unknown>;
   assert.equal(blockedPass.status, 'done');
-  // Le responsable desactive sort aussi de l'audience du COPIL : cette liste converge,
-  // les 17 autres ne bougent pas, et la liste bloquee n'est jamais touchee.
-  assert.equal(blockedPass.blocked, 1, JSON.stringify(blockedPass));
+  // Le responsable desactive sort aussi de l'audience de la diffusion du COPIL : cette liste
+  // converge, les deux listes de musique sont bloquees, les 35 autres ne bougent pas.
+  assert.equal(blockedPass.blocked, 2, JSON.stringify(blockedPass));
   assert.equal(blockedPass.reconciled, 1, JSON.stringify(blockedPass));
-  assert.equal(blockedPass.unchanged, 17, JSON.stringify(blockedPass));
-  assert.ok((await coreLists()).includes(address(musique)), 'a blocked list is never deleted');
+  assert.equal(blockedPass.unchanged, 35, JSON.stringify(blockedPass));
+  for (const role of ROLES) {
+    assert.ok(
+      (await coreLists()).includes(address(musique, role)),
+      'a blocked list is never deleted',
+    );
+  }
   report('5. Liste bloquee', { reason: 'unverified-manager', noyau_intact: true });
 
   // 6. Retour à la normale puis « tout recréer » depuis un noyau vidé.
@@ -387,48 +442,57 @@ async function run() {
   const healed = (await first.service.runSyncPass()) as Record<string, unknown>;
   assert.equal(healed.blocked, 0, JSON.stringify(healed));
   assert.equal(healed.reconciled, 1, JSON.stringify(healed));
-  assert.equal(healed.unchanged, 18, JSON.stringify(healed));
+  assert.equal(healed.unchanged, 37, JSON.stringify(healed));
 
   await deleteAllLists();
   assert.deepEqual(await coreLists(), [], 'the core must be empty before the rebuild');
   await first.service.requestSync('recreate');
   const rebuilt = (await first.service.runSyncPass()) as Record<string, unknown>;
   assert.equal(rebuilt.status, 'done');
-  assert.equal(rebuilt.reconciled, 19, JSON.stringify(rebuilt));
-  assert.deepEqual(await coreLists(), NODES.map(address).sort());
+  assert.equal(rebuilt.reconciled, 38, JSON.stringify(rebuilt));
+  assert.deepEqual(await coreLists(), ALL_ADDRESSES);
   for (const node of NODES) {
-    assert.deepEqual(
-      await roster(listId(node), 'member'),
-      expectedMembers(node),
-      `${node.code} members after rebuild`,
-    );
+    for (const role of ROLES) {
+      assert.deepEqual(
+        await roster(listId(node, role), 'member'),
+        expectedMembers(node, role),
+        `${node.code}/${role} members after rebuild`,
+      );
+    }
   }
   report('6. Tout recreer', { reconciled: rebuilt.reconciled });
 
   // 7. Base neuve, migrée de zéro : la même cible converge sans rien réécrire.
-  // La première base est fermée : deux bases en mémoire et un noyau ne tiennent pas ensemble.
   await first.db.close();
-  const replay = await bench();
-  const replayOverview = await replay.service.overview();
-  assert.deepEqual(replayOverview.totals, { configured: 19, enabled: 0, ready: 19, blocked: 0 });
-  assert.equal(await enableAll(replay.service), 19);
-  await replay.service.requestSync('sync');
-  const converged = (await replay.service.runSyncPass()) as Record<string, unknown>;
-  assert.equal(converged.status, 'done');
-  assert.equal(converged.unchanged, 19, JSON.stringify(converged));
-  assert.equal(converged.reconciled, 0, JSON.stringify(converged));
-  report('7. Rejeu', { unchanged: converged.unchanged });
+  report('7. Rejeu', { suite: 'second processus, memoire propre' });
+  report('OK', { listes: 38, etapes: 6 });
+}
 
-  const status = await replay.service.syncStatus();
+/**
+ * Rejeu depuis zero, dans un processus neuf : une base migrée de zéro doit converger vers les
+ * mêmes 38 listes sans rien réécrire dans le noyau. Deux bases et un noyau ne tiennent pas
+ * ensemble dans la mémoire du banc, d'où le processus séparé.
+ */
+async function replay() {
+  const fresh = await bench();
+  const overview = await fresh.service.overview();
+  assert.deepEqual(overview.totals, { configured: 38, enabled: 0, ready: 38, blocked: 0 });
+  assert.equal(await enableAll(fresh.service), 38);
+  await fresh.service.requestSync('sync');
+  const converged = (await fresh.service.runSyncPass()) as Record<string, unknown>;
+  assert.equal(converged.status, 'done');
+  assert.equal(converged.unchanged, 38, JSON.stringify(converged));
+  assert.equal(converged.reconciled, 0, JSON.stringify(converged));
+  const status = await fresh.service.syncStatus();
   assert.equal(status.enabled, true);
   assert.equal(status.stale, false);
   assert.equal(status.lastStatus, 'ok');
-
-  await replay.db.close();
-  report('OK', { listes: 19, etapes: 7 });
+  await fresh.db.close();
+  report('7. Rejeu', { unchanged: converged.unchanged });
+  report('OK', { listes: 38, etapes: 7 });
 }
 
-run().catch((error) => {
+(replayOnly ? replay() : run()).catch((error) => {
   console.error('reference campaign failed:', error instanceof Error ? error.message : error);
   process.exit(1);
 });

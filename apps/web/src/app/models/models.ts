@@ -1166,6 +1166,8 @@ export interface MailingListOverviewEntry {
   teamKind: 'COPIL' | 'COMMISSION' | 'SUB_COMMISSION' | 'TEAM';
   parentTeamId: number | null;
   localPart: string;
+  /** `team` : discussion interne au nœud. `broadcast` : diffusion des responsables vers le dessous. */
+  role: 'team' | 'broadcast';
   address: string | null;
   policy: MailingListPolicy;
   audience: MailingListAudience;
@@ -1199,4 +1201,20 @@ export interface MailingListOverview {
     parentTeamId: number | null;
   }[];
   totals: { configured: number; enabled: number; ready: number; blocked: number };
+}
+
+/** Une inscription telle que Mailman la connait : lue dans le noyau, jamais calculée ici. */
+export interface MailingListMember {
+  email: string;
+  name: string | null;
+  role: 'member' | 'owner' | 'moderator';
+}
+
+export interface MailingListMembers {
+  address: string;
+  source: 'mailman';
+  available: boolean;
+  reason: string | null;
+  members: readonly MailingListMember[];
+  truncated: boolean;
 }

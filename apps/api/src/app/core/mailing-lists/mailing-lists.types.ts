@@ -63,6 +63,8 @@ export interface MailingListOverviewEntry {
   teamKind: 'COPIL' | 'COMMISSION' | 'SUB_COMMISSION' | 'TEAM';
   parentTeamId: number | null;
   localPart: string;
+  /** `team` : discussion interne au nœud. `broadcast` : diffusion sous le préfixe `tous-`. */
+  role: 'team' | 'broadcast';
   /** Null quand l'espace d'adresses de l'environnement n'est pas configuré. */
   address: string | null;
   policy: string;
@@ -93,4 +95,24 @@ export interface MailingListOverview {
   /** Noeuds classes de l'organigramme qui n'ont pas encore de liste. */
   candidates: { teamId: number; name: string; kind: string; parentTeamId: number | null }[];
   totals: { configured: number; enabled: number; ready: number; blocked: number };
+}
+
+/** Une inscription telle que Mailman la connait. Les noms et adresses ne sortent qu'en ADMIN. */
+export interface MailingListMember {
+  email: string;
+  name: string | null;
+  role: 'member' | 'owner' | 'moderator';
+}
+
+export interface MailingListMembers {
+  /** Adresse de la liste dans l'espace de l'environnement. */
+  address: string;
+  /** `mailman` : l'inscription vient du noyau, pas d'un calcul local. */
+  source: 'mailman';
+  available: boolean;
+  /** Pourquoi la lecture n'a pas abouti, quand `available` est faux. */
+  reason: string | null;
+  members: MailingListMember[];
+  /** Vrai quand la liste renvoyee est tronquee a la borne de lecture. */
+  truncated: boolean;
 }

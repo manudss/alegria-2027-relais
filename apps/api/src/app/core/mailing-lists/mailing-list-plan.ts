@@ -91,11 +91,13 @@ export function mailmanSettings(spec: MailingListSpec) {
     digest_send_periodic: spec.weeklyDigestEnabled,
     digest_size_threshold: 0,
     default_member_action: spec.policy === 'team-discussion' ? 'defer' : copil ? 'reject' : 'hold',
+    // Liste d'equipe : n'importe qui peut ecrire, y compris depuis l'exterieur, et le message
+    // part directement. Les listes de diffusion restent fermees aux non-membres.
+    default_nonmember_action: spec.policy === 'team-discussion' ? 'accept' : 'discard',
     accept_these_nonmembers: [],
     hold_these_nonmembers: [],
     reject_these_nonmembers: [],
     discard_these_nonmembers: [],
-    default_nonmember_action: 'discard',
     reply_goes_to_list: spec.policy === 'team-discussion' ? 'point_to_list' : 'no_munging',
   } as const;
 }

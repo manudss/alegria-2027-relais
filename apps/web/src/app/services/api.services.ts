@@ -1116,6 +1116,13 @@ export class MailingListsApiService {
     );
   }
 
+  /** Inscription reelle d'une liste dans Mailman (noms et adresses, ADMIN seulement). */
+  members(id: number) {
+    return this.http.get<import('../models/models').MailingListMembers>(
+      '/api/mailing-lists/' + id + '/members',
+    );
+  }
+
   /** Etat reel de la boucle : dernier passage, retard, dernieres executions. */
   syncStatus() {
     return this.http.get<MailingListSyncState>('/api/mailing-lists/runs');

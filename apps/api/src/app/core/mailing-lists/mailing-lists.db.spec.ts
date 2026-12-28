@@ -279,7 +279,8 @@ describe('Création et réglage depuis l’intranet', () => {
   it('installe les listes de reference manquantes une seule fois', async () => {
     const { db, service } = await database();
     try {
-      expect(await service.ensureReferenceLists()).toEqual({ created: 5 });
+      // Deux listes par nœud : 5 nœuds classés dans la base de test.
+      expect(await service.ensureReferenceLists()).toEqual({ created: 10 });
       expect(await service.ensureReferenceLists()).toEqual({ created: 0 });
     } finally {
       await db.close();

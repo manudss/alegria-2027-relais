@@ -239,10 +239,17 @@ export function projectVolunteerLists(input: VolunteerListSnapshot): ProjectionR
       throw new Error('Manager team is outside the list organization chain');
     }
     const isCopil = team.organizationKind === 'COPIL';
+    const allVolunteers = rule.audience === 'all-volunteers';
+    const copilBroadcast = rule.policy === 'copil-broadcast';
+    // Decision d'Emmanuel (28 dec. 2026) : le COPIL porte lui aussi deux listes. Sa liste
+    // d'equipe est une discussion interne a ses membres, sa diffusion reste la seule liste
+    // qui parle a tous les benevoles.
+    const copilTeam = isCopil && rule.audience === 'only-team' && rule.policy === 'team-discussion';
     if (
-      isCopil !== (rule.audience === 'all-volunteers') ||
-      isCopil !== (rule.policy === 'copil-broadcast') ||
-      (isCopil && rule.managerTeamId !== team.id) ||
+      allVolunteers !== copilBroadcast ||
+      (!isCopil && (allVolunteers || copilBroadcast)) ||
+      (allVolunteers && rule.managerTeamId !== team.id) ||
+      (isCopil && !allVolunteers && !copilTeam) ||
       (['team-and-descendants', 'preparation-branch', 'operational-branch'].includes(
         rule.audience,
       ) &&
