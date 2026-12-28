@@ -55,6 +55,14 @@ describe('Désiré Mailman', () => {
     ]);
   });
 
+  it('ouvre la liste d’équipe aux expéditeurs extérieurs, sans modération', () => {
+    expect(mailmanSettings({ ...spec, policy: 'team-discussion' })).toMatchObject({
+      default_member_action: 'defer',
+      default_nonmember_action: 'accept',
+      reply_goes_to_list: 'point_to_list',
+    });
+  });
+
   it('protège la diffusion générale et laisse son mode récap configurable', () => {
     const general: MailingListSpec = {
       ...spec,

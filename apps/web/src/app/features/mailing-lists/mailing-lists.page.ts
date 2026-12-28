@@ -3,7 +3,11 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { TuiButton } from '@taiga-ui/core';
 import { firstValueFrom } from 'rxjs';
 import { TuiBadge } from '@taiga-ui/kit';
-import type { MailingListOverview, MailingListOverviewEntry } from '../../models/models';
+import type {
+  MailingListMembers,
+  MailingListOverview,
+  MailingListOverviewEntry,
+} from '../../models/models';
 import {
   MailingListsApiService,
   type MailingListSyncState,
@@ -11,9 +15,36 @@ import {
 import { LoadingSkeletonComponent } from '../../shared/loading-skeleton.component';
 import { PageLayoutComponent } from '../../shared/ui-components';
 
+/** Les deux listes d'un même nœud : la discussion d'équipe et la diffusion vers le dessous. */
+type NodeGroup = {
+  teamId: number;
+  teamName: string;
+  entries: MailingListOverviewEntry[];
+};
+
 type Group = {
-  commission: MailingListOverviewEntry;
-  subCommissions: MailingListOverviewEntry[];
+  commission: NodeGroup;
+  subCommissions: NodeGroup[];
+};
+
+const groupByNode = (entries: readonly MailingListOverviewEntry[]): NodeGroup[] => {
+  const nodes = new Map<number, NodeGroup>();
+  for (const entry of entries) {
+    const node = nodes.get(entry.teamId) ?? {
+      teamId: entry.teamId,
+      teamName: entry.teamName,
+      entries: [],
+    };
+    node.entries.push(entry);
+    nodes.set(entry.teamId, node);
+  }
+  // L'équipe d'abord, la diffusion ensuite : même ordre pour tous les nœuds.
+  for (const node of nodes.values()) {
+    node.entries.sort((left, right) =>
+      left.role === right.role ? left.id - right.id : left.role === 'team' ? -1 : 1,
+    );
+  }
+  return [...nodes.values()];
 };
 
 type Draft = { policy: string; audience: string; digest: boolean };
@@ -47,13 +78,17 @@ const REASONS: Record<string, string> = {
   'gestionnaire-hors-branche': 'Gestionnaire hors de la branche',
   'espace-adresses-indisponible': "Espace d'adresses non configuré",
   'instantane-incoherent': 'Organigramme incohérent, instantané refusé',
+  'noyau-non-configure': 'Noyau Mailman non configuré sur cet environnement',
+  'liste-absente-du-noyau': "Cette liste n'existe pas encore dans Mailman",
+  'noyau-injoignable': 'Noyau Mailman injoignable pour le moment',
+  'lecture-refusee': "Lecture refusée : cette vue est réservée aux administrateurs.",
 };
 
 /**
  * Liste les commissions et sous-commissions avec leur adresse de diffusion, leur état et leurs
  * blocages, et pilote la synchronisation Mailman : état réel de la boucle, synchronisation à la
- * demande, reconstruction complète après confirmation. Aucun mail ne sort de l'installation :
- * ni relais SMTP ni MX, et l'écran le dit plutôt que de le laisser croire.
+ * demande, reconstruction complète après confirmation. Les messages des listes partent par le
+ * serveur de mail de l'installation, et l'écran dit où ils vont plutôt que de le laisser croire.
  */
 @Component({
   selector: 'app-mailing-lists',
@@ -63,7 +98,7 @@ const REASONS: Record<string, string> = {
   template: `
     <app-page-layout
       title="Listes de diffusion"
-      description="Les adresses de diffusion des commissions et sous-commissions, calculées à partir de l'organigramme des bénévoles."
+      description="Deux adresses par nœud : la discussion de l'équipe et la diffusion vers le dessous, calculées à partir de l'organigramme des bénévoles."
     >
       <div class="actions">
         <button tuiButton type="button" size="m" (click)="reload()">Actualiser</button>
@@ -99,8 +134,12 @@ const REASONS: Record<string, string> = {
         }
 
         <p class="notice">
-          Aucun mail ne sort de cette installation : il n'y a ni relais SMTP ni MX. Cet écran
-          installe les listes dans Mailman et tient leurs membres à jour, rien de plus.
+          Les messages des listes partent par le serveur de mail de l'installation, qui les remet
+          aux adresses des membres ; sur la préprod, les adresses de recette sont capturées dans
+          Mailpit au lieu d'être remises. Cet écran installe les listes dans Mailman et tient leurs
+          membres à jour : les effectifs affichés sont calculés depuis l'organigramme,
+          l'inscription réellement enregistrée se lit liste par liste, et ses noms et adresses ne
+          s'affichent que pour un administrateur.
         </p>
 
         <section class="sync">
@@ -210,24 +249,36 @@ const REASONS: Record<string, string> = {
 
         <section class="group">
           <h2>Pilotage</h2>
-          @for (entry of copil(); track entry.id) {
-            <ng-container [ngTemplateOutlet]="row" [ngTemplateOutletContext]="{ $implicit: entry }" />
+          @for (node of copil(); track node.teamId) {
+            @for (entry of node.entries; track entry.id) {
+              <ng-container
+                [ngTemplateOutlet]="row"
+                [ngTemplateOutletContext]="{ $implicit: entry }"
+              />
+            }
           }
           @if (!copil().length) {
             <p class="empty">Aucune liste de pilotage installée.</p>
           }
         </section>
 
-        @for (group of groups(); track group.commission.id) {
+        @for (group of groups(); track group.commission.teamId) {
           <section class="group">
             <h2>{{ group.commission.teamName }}</h2>
-            <ng-container
-              [ngTemplateOutlet]="row"
-              [ngTemplateOutletContext]="{ $implicit: group.commission }"
-            />
-            @for (child of group.subCommissions; track child.id) {
+            @for (entry of group.commission.entries; track entry.id) {
+              <ng-container
+                [ngTemplateOutlet]="row"
+                [ngTemplateOutletContext]="{ $implicit: entry }"
+              />
+            }
+            @for (child of group.subCommissions; track child.teamId) {
               <div class="child">
-                <ng-container [ngTemplateOutlet]="row" [ngTemplateOutletContext]="{ $implicit: child }" />
+                @for (entry of child.entries; track entry.id) {
+                  <ng-container
+                    [ngTemplateOutlet]="row"
+                    [ngTemplateOutletContext]="{ $implicit: entry }"
+                  />
+                }
               </div>
             }
           </section>
@@ -243,6 +294,7 @@ const REASONS: Record<string, string> = {
           <header>
             <div class="identity">
               <strong>{{ entry.teamName }}</strong>
+              <span class="role">{{ roleLabel(entry.role) }}</span>
               <code>{{ entry.address ?? entry.localPart }}</code>
             </div>
             <div class="badges">
@@ -255,6 +307,8 @@ const REASONS: Record<string, string> = {
               }
             </div>
           </header>
+
+          <p class="facts">{{ roleHelp(entry.role) }}</p>
 
           <p class="facts">
             {{ policyLabel(entry.policy) }} · {{ audienceLabel(entry.audience) }} ·
@@ -299,7 +353,50 @@ const REASONS: Record<string, string> = {
             >
               {{ entry.enabled ? "Fermer l'envoi" : "Ouvrir l'envoi" }}
             </button>
+            <button
+              tuiButton
+              type="button"
+              size="s"
+              appearance="flat"
+              (click)="showMembers(entry)"
+            >
+              Membres dans Mailman
+            </button>
           </div>
+
+          @if (membersFor() === entry.id) {
+            <div class="roster-block">
+              @if (membersBusy()) {
+                <p class="facts">Lecture de l'inscription dans le noyau…</p>
+              } @else {
+                @if (members(); as roster) {
+                  @if (!roster.available) {
+                    <p class="warning" role="alert">{{ reasonLabel(roster.reason ?? '') }}</p>
+                  } @else {
+                    <p class="facts">
+                      Inscription lue dans Mailman pour <code>{{ roster.address }}</code> :
+                      {{ roster.members.length }} entrée(s), lecture seule.
+                    </p>
+                    @if (!roster.members.length) {
+                      <p class="empty">Aucune inscription dans le noyau pour cette liste.</p>
+                    } @else {
+                      <ul class="roster">
+                        @for (member of roster.members; track member.email) {
+                          <li>
+                            {{ member.name ?? 'sans nom' }} ·
+                            <code>{{ member.email }}</code> · {{ memberRoleLabel(member.role) }}
+                          </li>
+                        }
+                      </ul>
+                      @if (roster.truncated) {
+                        <p class="facts">Affichage limité à 500 entrées.</p>
+                      }
+                    }
+                  }
+                }
+              }
+            </div>
+          }
 
           @if (editing() === entry.id) {
             <form class="editor" (submit)="save($event, entry)">
@@ -477,6 +574,22 @@ const REASONS: Record<string, string> = {
       .empty {
         color: var(--tui-text-secondary);
       }
+      .role {
+        padding: 0.05rem 0.45rem;
+        border-radius: 999px;
+        background: var(--tui-background-neutral-1);
+        font-size: 0.8rem;
+      }
+      .roster-block {
+        margin-block-start: 0.5rem;
+        padding-block-start: 0.5rem;
+        border-block-start: 1px dashed var(--tui-border-normal);
+      }
+      .roster {
+        margin-block: 0.35rem 0;
+        padding-inline-start: 1.1rem;
+        font-size: 0.9rem;
+      }
     `,
   ],
 })
@@ -497,6 +610,9 @@ export class MailingListsPage {
   protected readonly candidate = signal<number | null>(null);
   protected readonly syncState = signal<MailingListSyncState | null>(null);
   protected readonly confirmingRecreate = signal(false);
+  protected readonly membersFor = signal<number | null>(null);
+  protected readonly members = signal<MailingListMembers | null>(null);
+  protected readonly membersBusy = signal(false);
 
   protected readonly syncEnabled = computed(() => this.syncState()?.enabled === true);
   protected readonly lastRuns = computed(() => (this.syncState()?.runs ?? []).slice(0, 3));
@@ -519,20 +635,22 @@ export class MailingListsPage {
   protected readonly policies = POLICIES;
   protected readonly audiences = AUDIENCES;
 
-  protected readonly copil = computed(
-    () => this.overview()?.lists.filter((entry) => entry.teamKind === 'COPIL') ?? [],
+  protected readonly copil = computed(() =>
+    groupByNode((this.overview()?.lists ?? []).filter((entry) => entry.teamKind === 'COPIL')),
   );
   protected readonly groups = computed<Group[]>(() => {
     const lists = this.overview()?.lists ?? [];
-    return lists
-      .filter((entry) => entry.teamKind === 'COMMISSION')
-      .map((commission) => ({
-        commission,
-        subCommissions: lists.filter(
-          (entry) =>
-            entry.teamKind === 'SUB_COMMISSION' && entry.parentTeamId === commission.teamId,
-        ),
-      }));
+    const commissions = groupByNode(lists.filter((entry) => entry.teamKind === 'COMMISSION'));
+    const subCommissions = groupByNode(
+      lists.filter((entry) => entry.teamKind === 'SUB_COMMISSION'),
+    );
+    return commissions.map((commission) => ({
+      commission,
+      subCommissions: subCommissions.filter((node) => {
+        const parent = lists.find((entry) => entry.teamId === node.teamId)?.parentTeamId;
+        return parent === commission.teamId;
+      }),
+    }));
   });
 
   constructor() {
@@ -718,6 +836,46 @@ export class MailingListsPage {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  /** Lit l'inscription réelle dans le noyau ; referme la divulgation au second clic. */
+  protected async showMembers(entry: MailingListOverviewEntry) {
+    if (this.membersFor() === entry.id) {
+      this.membersFor.set(null);
+      this.members.set(null);
+      return;
+    }
+    this.membersFor.set(entry.id);
+    this.members.set(null);
+    this.membersBusy.set(true);
+    try {
+      this.members.set(await firstValueFrom(this.api.members(entry.id)));
+    } catch {
+      this.members.set({
+        address: entry.address ?? entry.localPart,
+        source: 'mailman',
+        available: false,
+        reason: 'lecture-refusee',
+        members: [],
+        truncated: false,
+      });
+    } finally {
+      this.membersBusy.set(false);
+    }
+  }
+
+  protected roleLabel(role: 'team' | 'broadcast'): string {
+    return role === 'team' ? 'Équipe' : 'Diffusion';
+  }
+
+  protected roleHelp(role: 'team' | 'broadcast'): string {
+    return role === 'team'
+      ? "Discussion du nœud : les membres reçoivent, et n'importe qui peut écrire, y compris depuis l'extérieur, sans modération."
+      : 'Diffusion : seuls les responsables écrivent, le nœud et tout ce qui est rattaché reçoivent.';
+  }
+
+  protected memberRoleLabel(role: 'member' | 'owner' | 'moderator'): string {
+    return { member: 'membre', owner: 'propriétaire', moderator: 'modérateur' }[role];
   }
 
   protected policyLabel(policy: string): string {

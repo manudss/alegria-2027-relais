@@ -115,11 +115,16 @@ describe('Migration des listes de diffusion', () => {
         'alegria-logistique',
         'alegria-logistique-securite',
         'alegria-logistique-transport',
+        'alegria-tous-benevoles',
+        'alegria-tous-communication',
+        'alegria-tous-logistique',
+        'alegria-tous-logistique-securite',
+        'alegria-tous-logistique-transport',
       ]);
       const state = (
         await db.query<{ n: number }>('SELECT count(*)::int AS n FROM mailing_list_sync_state')
       ).rows;
-      expect(state[0].n).toBe(5);
+      expect(state[0].n).toBe(10);
     } finally {
       await db.close();
     }
@@ -279,7 +284,8 @@ describe('Création et réglage depuis l’intranet', () => {
   it('installe les listes de reference manquantes une seule fois', async () => {
     const { db, service } = await database();
     try {
-      expect(await service.ensureReferenceLists()).toEqual({ created: 5 });
+      // Deux listes par nœud : 5 nœuds classés dans la base de test.
+      expect(await service.ensureReferenceLists()).toEqual({ created: 10 });
       expect(await service.ensureReferenceLists()).toEqual({ created: 0 });
     } finally {
       await db.close();

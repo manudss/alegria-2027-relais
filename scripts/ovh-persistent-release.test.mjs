@@ -33,7 +33,7 @@ const loadMigrations = (files) => files.map((name) => migrationClass(require(bas
 const firstReleaseFiles = migrationFiles.filter((name) => Number(name.split('-')[0]) <= firstReleaseLastTimestamp);
 const sha = 'a'.repeat(40);
 const baseline = [{name:'NeonMagicMailAttempt1792120000000',timestamp:'1792120000000'}];
-const added = {name:'AddFixtureNote1793000000000', timestamp:'1793000000000'};
+const added = {name:'AddFixtureNote1793200000000', timestamp:'1793200000000'};
 const approved = { source:sha, ledgerBefore:ledgerDigest(baseline), ledgerAfter:ledgerDigest([...baseline,added]), migrations:[added] };
 
 test('reviewed additive plan binds exact source, prior ledger, ordered migration names and final ledger',()=>{
@@ -123,11 +123,11 @@ test('real local PostgreSQL: migrations + one-time insert-only seed + additive r
     await assert.rejects(tx(initial,q=>applyInitialOvhTestContents(q,target,reviewed)),/already attempted/);
     const [[edited], affected]=await initial.query("UPDATE public.groups SET notes='edited during preprod test' WHERE id=(SELECT min(id) FROM public.groups) RETURNING id");
     assert.equal(affected,1);
-    class AddFixtureNote1793000000000 {
+    class AddFixtureNote1793200000000 {
       async up(q){await q.query('ALTER TABLE public.groups ADD COLUMN preprod_test_label text');}
       async down(){throw Error('No automatic downgrades in this test.');}
     }
-    next=await new DataSource({...opts,migrations:[...loadMigrations(migrationFiles),AddFixtureNote1793000000000]}).initialize();
+    next=await new DataSource({...opts,migrations:[...loadMigrations(migrationFiles),AddFixtureNote1793200000000]}).initialize();
     const before=await readMigrationLedger(next);
     // Le plan approuve couvre exactement les migrations en attente sur cette branche,
     // y compris celles ajoutees apres la premiere release.

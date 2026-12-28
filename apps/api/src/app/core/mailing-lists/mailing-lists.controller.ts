@@ -34,6 +34,15 @@ export class MailingListsController {
     return this.mailingListsService.overview();
   }
 
+  @ApiOperation({
+    summary: "Inscription réelle d'une liste dans Mailman (noms et adresses, ADMIN seulement)",
+  })
+  @AccessModule('ADMIN')
+  @Get('mailing-lists/:id/members')
+  members(@Param('id', ParseIntPipe) id: number) {
+    return this.mailingListsService.members(id);
+  }
+
   @ApiOperation({ summary: "Créer une liste de diffusion sur un nœud de l'organigramme" })
   @AccessModule('ADMIN')
   @Post('mailing-lists')

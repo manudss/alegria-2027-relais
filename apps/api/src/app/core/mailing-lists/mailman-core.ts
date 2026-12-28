@@ -34,6 +34,13 @@ export interface MailmanCoreOptions {
 const INTERNAL_HTTP_HOSTS = new Map([['core', '8001']]);
 
 const ROLES = ['member', 'owner', 'moderator'] as const;
+
+/** Une inscription lue dans le noyau : jamais fabriquee a partir de l'organigramme. */
+export interface MailmanSubscriber {
+  role: (typeof ROLES)[number];
+  email: string;
+  name: string | null;
+}
 const VALID_ID = /^[a-f0-9]{32}$/i;
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -162,6 +169,51 @@ export class MailmanCore {
       }
     }
     return members;
+  }
+
+  /**
+   * Inscription telle que le noyau la connait, en lecture seule : l'ecran montre ce que Mailman
+   * a vraiment, jamais le calcul local. `null` quand la liste n'existe pas encore dans le noyau.
+   */
+  async subscribers(address: string): Promise<MailmanSubscriber[] | null> {
+    const list = this.list(address);
+    const entries: MailmanSubscriber[] = [];
+    for (const role of ROLES) {
+      const reply = await this.call('GET', `${list.resource}/roster/${role}`, [200, 404]);
+      if (reply.status === 404) {
+        await reply.body?.cancel();
+        return null;
+      }
+      const body: unknown = await reply.json();
+      if (!object(body) || typeof body.total_size !== 'number') {
+        throw new Error('Invalid Mailman roster');
+      }
+      const rows: unknown = body.entries ?? [];
+      if (!Array.isArray(rows) || rows.length !== body.total_size || body.start !== 0) {
+        throw new Error('Incomplete Mailman roster');
+      }
+      for (const entry of rows) {
+        if (
+          !object(entry) ||
+          entry.list_id !== list.id ||
+          entry.role !== role ||
+          typeof entry.member_id !== 'string' ||
+          !VALID_ID.test(entry.member_id) ||
+          typeof entry.email !== 'string'
+        ) {
+          throw new Error('Unexpected Mailman roster entry');
+        }
+        entries.push({
+          role,
+          email: entry.email,
+          name:
+            typeof entry.display_name === 'string' && entry.display_name.trim()
+              ? entry.display_name.trim()
+              : null,
+        });
+      }
+    }
+    return entries;
   }
 
   async preview(spec: MailingListSpec) {
