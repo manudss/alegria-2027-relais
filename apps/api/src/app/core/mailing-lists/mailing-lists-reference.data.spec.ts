@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { REFERENCE_MAILING_LISTS } from '../../../database/mailing-lists-reference.data';
+import { buildManagedListAddress } from './mailing-list-domain';
 import { managedListAddress } from './mailing-list-plan';
 
 describe('Listes de diffusion de référence', () => {
@@ -23,10 +24,25 @@ describe('Listes de diffusion de référence', () => {
 
   it('garde chaque alias dans l’espace géré et sous la limite de longueur', () => {
     for (const list of REFERENCE_MAILING_LISTS) {
-      expect(list.localPart.length).toBeLessThanOrEqual(48);
+      expect(list.localPart.length).toBeLessThanOrEqual(64);
       expect(managedListAddress(`${list.localPart}@listes.example`)).toBe(
         `${list.localPart}@listes.example`,
       );
+    }
+  });
+
+  it('reste valide une fois prefixee par l instance de preprod', () => {
+    // La preprod ajoute `alegria-preprod-recette-` devant chaque alias : les diffusions les plus
+    // longues depassaient l ancien plafond de 48 caracteres et faisaient tomber tout l ecran.
+    for (const list of REFERENCE_MAILING_LISTS) {
+      const address = buildManagedListAddress(
+        list.localPart,
+        'preproduction',
+        'test.liste.alegria2027.fr',
+        'recette',
+      );
+      expect(address.endsWith('@test.liste.alegria2027.fr')).toBe(true);
+      expect(address.split('@')[0].length).toBeLessThanOrEqual(64);
     }
   });
 
