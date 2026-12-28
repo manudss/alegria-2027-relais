@@ -7,9 +7,11 @@ Le Caddyfile de l'hote sert trois hotes de test :
   tout le reste vers l'API d'intranet (127.0.0.1:18092) ;
 - test-site et test-m : la meme API (127.0.0.1:18089), avec une reecriture de prefixe.
 
-Une bascule remplace les deux amonts applicatifs (18092 et 18089) par le port du
-candidat, et ne touche jamais au capteur. Le fichier est sauvegarde avant, valide
-par `caddy validate` sur une copie temporaire, puis remplace et recharge.
+Une bascule remplace les deux amonts applicatifs par le port du candidat, et ne
+touche jamais au capteur. Elle part de la disposition d'origine (18092 et 18089)
+comme d'un fichier deja bascule : la preprod servie peut donc enchainer les
+candidats. Le fichier est sauvegarde avant, valide par `caddy validate` sur une
+copie temporaire, puis remplace et recharge.
 
 Usage :
   served_edge.py plan   --file Caddyfile --port 18093
@@ -22,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 CAPTURE = 18088
 INTRANET = 18092
@@ -39,15 +42,17 @@ def count_port(text, port):
 
 
 def check_source(text):
-    """Refuse un Caddyfile qui ne ressemble pas a la disposition connue."""
+    """Refuse un Caddyfile qui ne ressemble ni a la disposition d'origine ni a une bascule.
+
+    Deux formes sont acceptees : les amonts d'origine (18092 une fois, 18089 deux fois),
+    ou un candidat deja en place (son port trois fois : l'intranet et les deux interfaces).
+    """
     if count_port(text, CAPTURE) != 1:
         raise EdgeError(f'capteur {CAPTURE} attendu une fois, trouve {count_port(text, CAPTURE)}')
-    if count_port(text, INTRANET) != 1:
-        raise EdgeError(f'amont intranet {INTRANET} attendu une fois, trouve {count_port(text, INTRANET)}')
-    if count_port(text, INTERFACES) != 2:
-        raise EdgeError(f'amont site et m {INTERFACES} attendu deux fois, trouve {count_port(text, INTERFACES)}')
     if 'reverse_proxy @neon_preprod_capture 127.0.0.1:%d' % CAPTURE not in text:
         raise EdgeError('route de capture absente ou de forme inattendue')
+    if current_port(text) is None:
+        raise EdgeError('amonts applicatifs non reconnus : ni la disposition d origine, ni un candidat')
     return text
 
 
@@ -60,13 +65,19 @@ def rewrite(text, port):
     """Retourne le Caddyfile avec les deux amonts applicatifs pointes sur le candidat."""
     check_source(text)
     check_port(port)
-    result = text.replace(f'127.0.0.1:{INTRANET}', f'127.0.0.1:{port}')
-    result = result.replace(f'127.0.0.1:{INTERFACES}', f'127.0.0.1:{port}')
+    source = current_port(text)
+    if source == port:
+        raise EdgeError(f'le fichier pointe deja sur {port} : rien a basculer')
+    if source == INTRANET:
+        result = text.replace(f'127.0.0.1:{INTRANET}', f'127.0.0.1:{port}')
+        result = result.replace(f'127.0.0.1:{INTERFACES}', f'127.0.0.1:{port}')
+    else:
+        result = text.replace(f'127.0.0.1:{source}', f'127.0.0.1:{port}')
     if count_port(result, CAPTURE) != 1:
         raise EdgeError('la bascule aurait modifie le capteur')
     if count_port(result, port) != 3:
         raise EdgeError(f'amonts du candidat attendus trois fois, trouve {count_port(result, port)}')
-    if count_port(result, INTRANET) or count_port(result, INTERFACES):
+    if count_port(result, INTRANET) or count_port(result, INTERFACES) or count_port(result, source):
         raise EdgeError('un ancien amont subsiste apres la bascule')
     return result
 
@@ -107,9 +118,14 @@ def write_validated(path, text):
             os.unlink(temporary)
 
 
-def backup(path, directory, port):
+def backup(path, directory, port, source):
+    """Copie le Caddyfile en place avant de le remplacer, nomme par l'amont qu'il servait.
+
+    L'horodatage permet d'enchainer plusieurs candidats sans ecraser la copie de retour :
+    le retour arriere reprend toujours la plus recente.
+    """
     os.makedirs(directory, exist_ok=True)
-    target = os.path.join(directory, f'edge-before-{port}.caddy')
+    target = os.path.join(directory, f'edge-before-{source}-{int(time.time())}.caddy')
     if os.path.exists(target):
         raise EdgeError(f'une sauvegarde existe deja : {target}')
     shutil.copy2(path, target)
@@ -148,8 +164,9 @@ def main(argv=None):
             rewrite(text, arguments.port)
             print(f'bascule possible vers {arguments.port}')
         elif arguments.command == 'switch':
-            target = backup(arguments.file, arguments.backup, arguments.port)
-            print(f'sauvegarde : {target}')
+            source = current_port(text)
+            target = backup(arguments.file, arguments.backup, arguments.port, source)
+            print(f'sauvegarde : {target} (amont servi : {source})')
             write_validated(arguments.file, rewrite(text, arguments.port))
             print(f'bascule ecrite vers {arguments.port}')
         else:
