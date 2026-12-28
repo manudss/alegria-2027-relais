@@ -11,7 +11,9 @@
   any_errors_fatal: true
   serial: 1
   vars:
-    alegria_mail_host: mail.test.liste.alegria2027.fr
+    # Le PTR de l'IP est mail.alegria2027.fr : le HELO de Postfix doit dire la meme chose,
+    # sinon les filtres antispam voient un serveur qui ne correspond pas a son reverse.
+    alegria_mail_host: mail.alegria2027.fr
     alegria_list_domain: test.liste.alegria2027.fr
     alegria_mailman_container: alegria-target-mailman-core-1
     alegria_lmtp_port: 8024
