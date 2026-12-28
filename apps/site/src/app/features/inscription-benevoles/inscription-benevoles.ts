@@ -1,24 +1,73 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { form, required, email, validate, requiredError, submit, FormField } from '@angular/forms/signals';
+import {
+  form,
+  required,
+  email,
+  validate,
+  requiredError,
+  submit,
+  FormField,
+} from '@angular/forms/signals';
 import { SHARED_IMPORTS } from '../../shared/shared-imports';
 import { SeoService } from '../../core/seo/seo.service';
 import { eventConfig, resolveRegistrationLink } from '../../core/config/event.config';
 import { volunteerMissions } from '../../core/content/volunteer-missions.content';
 import { RegistrationApiService } from '../../core/api/registration-api.service';
+import {
+  volunteerChecklist,
+  volunteerJourneySteps,
+} from '../../core/content/participation.content';
+import { InsertHero } from '../../shared/components/insert-hero/insert-hero';
+import { RevealOnScroll } from '../../shared/directives/reveal-on-scroll';
 
 @Component({
   selector: 'app-inscription-benevoles',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SHARED_IMPORTS, FormField],
+  imports: [SHARED_IMPORTS, FormField, InsertHero, RevealOnScroll],
   templateUrl: './inscription-benevoles.html',
+  styles: `
+    .ib-path {
+      position: relative;
+    }
+    .ib-prep {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+      gap: clamp(2rem, 4vw, 3.5rem);
+      align-items: center;
+      padding-top: 0;
+    }
+    .ib-title {
+      font-size: clamp(2rem, 4.4vw, 3.2rem);
+      margin-top: 0.3rem;
+    }
+    .ib-prep .j-lead {
+      margin: 1rem 0 0;
+    }
+    .ib-h3 {
+      margin: 0 0 1.2rem;
+      font-family: var(--j-font-display);
+      font-weight: 900;
+      font-size: 1.6rem;
+    }
+    .ib-after {
+      max-width: 46rem;
+      margin: 2.5rem auto 0;
+      line-height: 1.6;
+    }
+  `,
 })
 export class InscriptionBenevoles implements OnInit {
   private readonly seo = inject(SeoService);
   private readonly registrationApi = inject(RegistrationApiService);
 
   protected readonly missions = volunteerMissions;
-  protected readonly registrationLink = resolveRegistrationLink(eventConfig.registrationLinks.volunteers);
+  protected readonly registrationLink = resolveRegistrationLink(
+    eventConfig.registrationLinks.volunteers,
+  );
   protected readonly contactEmail = eventConfig.contacts.volunteers;
+  protected readonly journey = volunteerJourneySteps;
+  protected readonly checklist = volunteerChecklist;
+  protected readonly dots = ['#ffffff', '#eda300', '#b8203a', '#1f1420', '#e3314d'];
 
   protected readonly submitting = signal(false);
   protected readonly submitError = signal('');
@@ -43,7 +92,9 @@ export class InscriptionBenevoles implements OnInit {
     email(p.email, { message: 'Merci de saisir une adresse e-mail valide.' });
     required(p.phone, { message: 'Le numéro de téléphone est obligatoire.' });
     validate(p.consent, ({ value }) =>
-      value() ? undefined : requiredError({ message: 'Merci d’accepter les conditions pour continuer.' }),
+      value()
+        ? undefined
+        : requiredError({ message: 'Merci d’accepter les conditions pour continuer.' }),
     );
   });
 

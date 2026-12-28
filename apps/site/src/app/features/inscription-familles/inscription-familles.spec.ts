@@ -174,4 +174,19 @@ describe('InscriptionFamilles', () => {
       await fixture.whenStable();
     },
   );
+
+  it('reporte les nombres de la maison interactive dans le formulaire', async () => {
+    const fixture = await createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    (
+      root.querySelector(
+        'button[aria-label="Ajouter une place : Capacité totale"]',
+      ) as HTMLButtonElement
+    ).click();
+    await fixture.whenStable();
+    (root.querySelector('app-host-capacity .hc__apply button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect((root.querySelector('#famille-maxCapacity') as HTMLInputElement).value).toBe('5');
+    expect((root.querySelector('#famille-maxUnder18') as HTMLInputElement).value).toBe('3');
+  });
 });

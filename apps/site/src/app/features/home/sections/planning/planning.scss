@@ -180,3 +180,63 @@
   text-transform: uppercase;
   color: #8f2710;
 }
+
+.planning__filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  margin: 0 0 2.5rem;
+  padding: 0;
+  border: 0;
+
+  legend {
+    float: left;
+    margin-right: 0.5rem;
+    font-weight: 700;
+  }
+}
+
+.planning__filter-option {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.45rem 1.1rem;
+  border: 2px solid var(--j-cream);
+  border-radius: 999px;
+  font-weight: 700;
+  cursor: pointer;
+
+  input {
+    accent-color: var(--j-amber);
+  }
+
+  &:has(input:checked) {
+    background: var(--j-cream);
+    color: var(--j-ink);
+  }
+
+  &:has(input:focus-visible) {
+    outline: 3px solid var(--j-amber);
+    outline-offset: 3px;
+  }
+}
+
+.page li {
+  transition: opacity 0.35s ease;
+}
+
+.page li {
+  border-radius: 0.4rem;
+}
+
+/* Les temps d'un autre public pâlissent sans devenir illisibles. */
+.page__item--dim {
+  opacity: 0.72;
+}
+
+.page__item--hit {
+  background: #ffe7a8;
+  box-shadow: 0 0 0 0.3rem #ffe7a8;
+}

@@ -1,29 +1,44 @@
-<app-hero [compact]="true" eyebrow="Programme" title="Le déroulé des quatre jours" />
+<div class="joie">
+  <app-insert-hero tone="ink" eyebrow="Programme · quatre jours" insert="de vivre jour après jour">
+    <p>
+      Du dimanche 31 octobre au mercredi 3 novembre 2027 : chaque journée fait vivre une béatitude.
+      Des temps tous ensemble, et des temps propres à chaque tranche d’âge.
+    </p>
+    <div class="jp-actions">
+      <a class="j-pill-btn j-pill-btn--amber" href="#programme">Voir le planning</a>
+      <a class="j-pill-btn j-pill-btn--cream" routerLink="/" fragment="rassemblement"
+        >Les quatre béatitudes</a
+      >
+    </div>
+  </app-insert-hero>
 
-<section class="container section">
-  <app-alert-banner variant="info" title="Programme prévisionnel">
-    <p>{{ placeholderNotice }} La structure ci-dessous donne une idée du déroulé habituel, sans horaires définitifs.</p>
-  </app-alert-banner>
+  <app-planning [filterable]="true" />
 
-  <ol class="timeline">
-    @for (day of days; track day.id) {
-      <li class="timeline__day">
-        <h2>{{ day.weekday }} {{ day.date }} — {{ day.title }}</h2>
-        @if (day.status === 'draft') {
-          <app-provisional-badge></app-provisional-badge>
-        }
-        <p><em>{{ day.intention }}</em></p>
-        <ul class="timeline__blocks">
-          @for (block of day.blocks; track block.label) {
-            <li class="timeline__block">
-              <strong>{{ blockTypeLabels[block.type] }} :</strong> {{ block.label }}
-              @if (block.description) {
-                — {{ block.description }}
-              }
-            </li>
-          }
-        </ul>
+  <section class="j-section pg-days" appReveal aria-labelledby="days-heading">
+    <div class="jp-head">
+      <h2 id="days-heading" class="j-display">Une béatitude par jour</h2>
+      <p class="j-lead">
+        Et chaque journée se termine par une promesse : c’est là que tu trouveras la joie.
+      </p>
+    </div>
+    <ol class="jp-grid" style="--jp-min: 15rem">
+      @for (day of beatitudes; track day.id; let i = $index) {
+      <li
+        class="jp-card rv"
+        [class.jp-card--amber]="day.tone === 'amber'"
+        [class.jp-card--raspberry]="day.tone === 'raspberry'"
+        [style.--rv-delay]="i * 0.15 + 's'"
+        style="--jp-shadow: var(--j-ink)"
+      >
+        <p class="pg-day">{{ day.dayLabel }}</p>
+        <h3>{{ day.title }}</h3>
+        <p class="pg-joy">{{ day.joy }}</p>
       </li>
-    }
-  </ol>
-</section>
+      }
+    </ol>
+    <p class="jp-note">
+      <span class="jp-tbc">À venir</span> Les horaires précis seront publiés au fil de l’avancement
+      de l’organisation.
+    </p>
+  </section>
+</div>

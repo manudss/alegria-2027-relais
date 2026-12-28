@@ -1,101 +1,196 @@
-<app-hero
-  [compact]="true"
-  eyebrow="Inscription"
-  title="Inscription des jeunes (12-18 ans)"
-  subtitle="Toutes les informations pour t’inscrire ou inscrire un jeune de ton entourage."
-/>
-
-<section class="container section">
-  <h2>Qui peut s’inscrire ?</h2>
-  <p>
-    Alegria 2027 s’adresse aux jeunes de 12 à 18 ans, qu’ils fassent déjà partie d’une équipe MEJ ou
-    qu’ils découvrent le mouvement à cette occasion.
-  </p>
-  <app-alert-banner variant="info" title="Adhésion MEJ ou découverte">
+<div class="joie">
+  <app-insert-hero
+    tone="amber"
+    eyebrow="Inscription · jeunes de 12 à 18 ans"
+    insert="de vivre quatre jours dans"
+  >
     <p>
-      Les modalités exactes concernant l’adhésion au MEJ (ou un éventuel tarif « découverte » pour
-      les jeunes non adhérents) ne sont pas encore confirmées. Elles seront précisées avant
-      l’ouverture des inscriptions.
+      Toutes les informations pour t’inscrire ou inscrire un jeune de ton entourage. Un seul espace
+      pour tous les jeunes de la famille : tu commences quand tu veux, tu reviens plus tard, rien
+      n’est perdu jusqu’à l’envoi final.
     </p>
-  </app-alert-banner>
-</section>
+    <div class="jp-actions">
+      <a class="j-pill-btn j-pill-btn--ink" href="#commencer">Commencer une inscription</a>
+      <a class="j-pill-btn j-pill-btn--cream" href="#comment">Voir comment ça marche</a>
+    </div>
+  </app-insert-hero>
 
-<section class="container section section--alt">
-  <h2>Les étapes de l’inscription</h2>
-  <app-steps [steps]="steps"></app-steps>
-</section>
+  <section class="j-section yj-who" appReveal aria-labelledby="who-heading">
+    <div class="yj-who__text">
+      <p class="j-script">qui peut venir ?</p>
+      <h2 id="who-heading" class="j-display">De 12 à 18 ans, <em>membre ou pas</em></h2>
+      <p class="j-lead">
+        Alegria 2027 s’adresse aux jeunes de 12 à 18 ans, qu’ils fassent déjà partie d’une équipe
+        MEJ ou qu’ils découvrent le mouvement à cette occasion.
+      </p>
+      <p class="jp-note yj-who__note">
+        <span class="jp-tbc">À confirmer</span> Les modalités exactes concernant l’adhésion au MEJ
+        (ou un éventuel tarif « découverte » pour les jeunes non adhérents) seront précisées avant
+        l’ouverture des inscriptions.
+      </p>
+    </div>
+    <figure class="yj-ages">
+      <div
+        class="yj-ages__band"
+        role="img"
+        aria-label="Frise des âges de 12 à 18 ans : les Témoins Aujourd’hui à partir de 12 ans, les Équipes Espérance jusqu’à 18 ans. Entre 14 et 15 ans, un jeune peut être soit en TA, soit en ES."
+      >
+        <span class="yj-ages__es" aria-hidden="true"><b>ES</b><span>Équipes Espérance</span></span>
+        <span class="yj-ages__ta" aria-hidden="true"
+          ><b>TA</b><span>Témoins<br />Aujourd’hui</span></span
+        >
+        <svg
+          class="yj-ages__slant"
+          aria-hidden="true"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+        >
+          <line x1="50" y1="0" x2="33.333" y2="100" vector-effect="non-scaling-stroke" />
+        </svg>
+      </div>
+      <span class="yj-ages__brace" aria-hidden="true"></span>
+      <ol class="yj-ages__ticks" aria-hidden="true">
+        @for (age of ages; track age; let i = $index) {
+        <li [style.--i]="i">{{ age }}</li>
+        }
+      </ol>
+      <figcaption>
+        <span class="j-script yj-ages__hand">entre 14 et 15 ans : soit en TA, soit en ES.</span>
+        Pendant le rassemblement, certains temps sont vécus par tranche d’âge, d’autres tous
+        ensemble.
+      </figcaption>
+    </figure>
+  </section>
 
-<section class="container section">
-  <h2>Informations et documents à préparer</h2>
-  <app-provisional-badge></app-provisional-badge>
-  <p>
-    La liste précise sera confirmée avant l’ouverture des inscriptions. Elle comprendra probablement
-    :
-  </p>
-  <ul>
-    <li>Les coordonnées du jeune et d’un représentant légal</li>
-    <li>L’autorisation parentale de participation</li>
-    <li>Une fiche sanitaire ou de renseignements santé</li>
-    <li>La délégation de départ (le trajet est organisé par elle)</li>
-  </ul>
-</section>
+  <section id="comment" class="j-section" appReveal aria-labelledby="steps-heading">
+    <div class="jp-head">
+      <h2 id="steps-heading" class="j-display">Comment se passe l’inscription ?</h2>
+      <p class="j-lead">
+        Trois grandes étapes. Le dossier de chaque jeune se remplit page par page, et tout est
+        enregistré au fur et à mesure.
+      </p>
+    </div>
+    <ol class="jp-grid yj-steps" style="--jp-min: 15rem">
+      @for (step of steps; track step.title; let i = $index) {
+      <li
+        class="jp-card rv"
+        [class.jp-card--amber]="i === 1"
+        [class.jp-card--raspberry]="i === 2"
+        [style.--rv-delay]="i * 0.18 + 's'"
+      >
+        <span class="jp-num yj-steps__num" aria-hidden="true">{{ i + 1 }}</span>
+        <h3>{{ step.title }}</h3>
+        <p>{{ step.description }}</p>
+      </li>
+      }
+    </ol>
+  </section>
 
-<section class="container section section--alt">
-  <h2>Transport, hébergement et repas</h2>
-  <p>
-    Le trajet est organisé par les délégations de départ : horaires, lieu de rendez-vous et
-    contact des responsables sont communiqués aux familles dans leur espace. Les modalités
-    d’hébergement et de restauration ne sont pas encore arrêtées pour
-    cette édition. Retrouvez les informations disponibles sur la page
-    <a routerLink="/lieu">Lieu et accès</a> et sur la <a routerLink="/faq">FAQ</a>, mises à jour au
-    fil de l’avancement de l’organisation.
-  </p>
-</section>
+  <section class="j-section yj-dossier" aria-labelledby="dossier-heading">
+    <app-dossier-pages />
+  </section>
 
-<section class="container section">
-  <h2>Santé et besoins particuliers</h2>
-  <p>
-    Les informations sanitaires suivent un circuit confidentiel à valider par l’organisation. Ne les
-    indiquez pas dans les champs administratifs ni par e-mail. La collecte numérique ne sera activée
-    qu’après validation du cadre applicable.
-  </p>
-</section>
+  <section class="j-section yj-prep" appReveal aria-labelledby="prep-heading">
+    <div class="jp-card yj-prep__card" style="--jp-shadow: var(--j-raspberry)">
+      <p class="j-script">avant de commencer</p>
+      <h2 id="prep-heading" class="yj-h2">Ce qu’il faut préparer</h2>
+      <ul class="jp-check">
+        @for (item of toPrepare; track item; let i = $index) {
+        <li [style.--i]="i">
+          <svg aria-hidden="true" viewBox="0 0 28 28">
+            <rect x="2" y="2" width="24" height="24" rx="7" />
+            <path d="M8 14.5 L12.5 19 L20 9" />
+          </svg>
+          {{ item }}
+        </li>
+        }
+      </ul>
+      <p class="yj-small">
+        <span class="jp-tbc">À confirmer</span> La liste précise sera confirmée avant l’ouverture
+        des inscriptions.
+      </p>
+    </div>
+    <div class="yj-trip">
+      <p class="j-script">et pour venir ?</p>
+      <h2 class="yj-h2">Ta délégation organise le trajet</h2>
+      <p>
+        Le trajet est organisé par les délégations de départ : horaires, lieu de rendez-vous et
+        contact des responsables sont communiqués aux familles dans leur espace. Les modalités
+        d’hébergement et de restauration ne sont pas encore arrêtées pour cette édition.
+      </p>
+      <div class="yj-road" aria-hidden="true">
+        <span class="yj-road__from j-script">ta ville</span>
+        <span class="yj-road__to j-script">Saint-Étienne</span>
+        <svg class="yj-road__bus" viewBox="0 0 120 60">
+          <rect x="4" y="8" width="108" height="38" rx="10" />
+          <rect class="w" x="14" y="16" width="16" height="12" rx="2" />
+          <rect class="w" x="36" y="16" width="16" height="12" rx="2" />
+          <rect class="w" x="58" y="16" width="16" height="12" rx="2" />
+          <rect class="w" x="80" y="16" width="22" height="16" rx="2" />
+          <circle cx="28" cy="48" r="8" />
+          <circle cx="88" cy="48" r="8" />
+        </svg>
+      </div>
+      <p>
+        Retrouvez les informations disponibles sur la page
+        <a routerLink="/lieu">Lieu et accès</a> et sur la <a routerLink="/faq">FAQ</a>, mises à jour
+        au fil de l’avancement de l’organisation.
+      </p>
+    </div>
+  </section>
 
-<section class="container section section--alt">
-  <h2>Autorisations parentales</h2>
-  <p>
-    Les mineurs devront présenter une autorisation parentale de participation. Le document exact
-    sera fourni avec la confirmation d’inscription.
-  </p>
-</section>
+  <section class="j-section yj-infos" appReveal aria-label="Tarifs, santé et autorisations">
+    <ul class="jp-grid" style="--jp-min: 15rem">
+      <li class="jp-card jp-card--amber rv" style="--jp-shadow: var(--j-ink)">
+        <h3>Tarifs et aides</h3>
+        <p>
+          <span class="jp-tbc">À confirmer</span> Les tarifs 2027 ne sont pas encore fixés. Une
+          caisse de solidarité est habituellement proposée pour les familles rencontrant des
+          difficultés financières : n’hésitez pas à contacter l’organisation avant de renoncer à une
+          inscription pour ce motif.
+        </p>
+      </li>
+      <li class="jp-card jp-card--ink rv" style="--rv-delay: 0.15s">
+        <h3>Santé et besoins particuliers</h3>
+        <p>
+          Les informations sanitaires suivent un circuit confidentiel à valider par l’organisation.
+          Ne les indiquez pas dans les champs administratifs ni par e-mail. La collecte numérique ne
+          sera activée qu’après validation du cadre applicable.
+        </p>
+      </li>
+      <li class="jp-card jp-card--pink rv" style="--rv-delay: 0.3s">
+        <h3>Autorisation parentale</h3>
+        <p>
+          Les mineurs devront présenter une autorisation parentale de participation. Le document
+          exact sera fourni avec la confirmation d’inscription.
+        </p>
+      </li>
+    </ul>
+  </section>
 
-<section class="container section">
-  <h2>Tarifs et aides financières</h2>
-  <app-provisional-badge></app-provisional-badge>
-  <p>
-    Les tarifs 2027 ne sont pas encore fixés. Une caisse de solidarité est habituellement proposée
-    pour les familles rencontrant des difficultés financières : n’hésitez pas à contacter
-    l’organisation avant de renoncer à une inscription pour ce motif.
-  </p>
-</section>
-
-<section class="container section section--alt" aria-labelledby="cta-heading">
-  <h2 id="cta-heading">Je m’inscris</h2>
-  <p>
-    Un espace pour tous les jeunes de votre famille : commencez maintenant, complétez les documents
-    en pages et revenez plus tard. Les dossiers restent sauvegardés jusqu'à l'envoi final.
-  </p>
-  <a class="btn btn-primary" routerLink="/espace-famille">Commencer une inscription</a>
-  <a class="btn btn-secondary" routerLink="/espace-famille">Reprendre mon dossier</a>
-  <p>
-    La fiche sanitaire suit un circuit confidentiel. Le paiement reste une simulation, sans
-    coordonnées bancaires.
-  </p>
-  <p>
-    Une question ? Consultez la <a routerLink="/faq">FAQ</a> ou la page
-    <a routerLink="/contact">Contact</a>.
-  </p>
-  @if (contactEmail) {
-  <p>Vous pouvez aussi écrire directement à l’équipe familles : {{ contactEmail }}</p>
-  }
-</section>
+  <section id="commencer" class="jp-cta" aria-labelledby="cta-heading">
+    <div class="j-section">
+      <h2 id="cta-heading" class="j-display">Prêt à choisir la joie ?</h2>
+      <p class="j-lead">
+        Un espace pour tous les jeunes de votre famille : commencez maintenant, complétez les
+        documents en pages et revenez plus tard. Les dossiers restent sauvegardés jusqu'à l'envoi
+        final.
+      </p>
+      <div class="jp-actions">
+        <a class="j-pill-btn j-pill-btn--cream" routerLink="/espace-famille"
+          >Commencer une inscription</a
+        >
+        <a class="j-pill-btn j-pill-btn--ink" routerLink="/espace-famille">Reprendre mon dossier</a>
+      </div>
+      <p class="yj-cta-small">
+        La fiche sanitaire suit un circuit confidentiel. Le paiement reste une simulation, sans
+        coordonnées bancaires.
+      </p>
+      <p class="yj-cta-small">
+        Une question ? Consultez la <a routerLink="/faq">FAQ</a> ou la page
+        <a routerLink="/contact">Contact</a>. @if (contactEmail) { Vous pouvez aussi écrire
+        directement à l’équipe familles : {{ contactEmail }}. }
+      </p>
+    </div>
+  </section>
+</div>

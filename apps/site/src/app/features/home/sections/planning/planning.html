@@ -21,6 +21,24 @@
       </ul>
     </div>
 
+    @if (filterable()) {
+    <fieldset class="planning__filter">
+      <legend>Mettre en avant les temps de :</legend>
+      @for (f of filters; track f.id) {
+      <label class="planning__filter-option" [attr.data-filter]="f.id">
+        <input
+          type="radio"
+          name="planning-filter"
+          [value]="f.id"
+          [checked]="filter() === f.id"
+          (change)="filter.set(f.id)"
+        />
+        {{ f.label }}
+      </label>
+      }
+    </fieldset>
+    }
+
     <div class="planning__pages" appReveal [revealThreshold]="0.05">
       @for (day of days; track day.id; let i = $index) {
       <article
@@ -38,7 +56,10 @@
           <p class="page__when">{{ slot.when }}</p>
           <ul>
             @for (item of slot.items; track $index) {
-            <li>
+            <li
+              [class.page__item--dim]="!matches(item.audience, filter())"
+              [class.page__item--hit]="filter() !== 'all' && item.audience === filter()"
+            >
               <span class="tag" [attr.data-audience]="item.audience">
                 <span class="visually-hidden">Public : </span>{{ item.audience }}
               </span>

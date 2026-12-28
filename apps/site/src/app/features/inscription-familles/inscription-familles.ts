@@ -28,13 +28,68 @@ import { SeoService } from '../../core/seo/seo.service';
 import { eventConfig } from '../../core/config/event.config';
 import { familyJourneySteps } from '../../core/content/participation.content';
 import { RegistrationApiService } from '../../core/api/registration-api.service';
+import { faqCategories } from '../../core/content/faq.content';
+import { InsertHero } from '../../shared/components/insert-hero/insert-hero';
+import { RevealOnScroll } from '../../shared/directives/reveal-on-scroll';
+import { HostCapacity, HostCapacityValues } from './host-capacity';
+
+/** Qui agit à chaque étape du chemin d'un accueil, et la couleur de sa pastille. */
+const PATH_ACTORS = [
+  { who: 'Vous', color: '#ffffff', fg: '#1f1420' },
+  { who: 'Ensemble', color: '#eda300', fg: '#1f1420' },
+  { who: 'La coordination', color: '#b8203a', fg: '#ffffff' },
+  { who: 'La coordination', color: '#1f1420', fg: '#fff4e2' },
+  { who: 'Vous', color: '#ffffff', fg: '#1f1420' },
+];
 
 @Component({
   selector: 'app-inscription-familles',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SHARED_IMPORTS, FormField],
+  imports: [SHARED_IMPORTS, FormField, InsertHero, RevealOnScroll, HostCapacity],
   templateUrl: './inscription-familles.html',
   styles: `
+    .fam-art {
+      display: block;
+      width: 100%;
+      height: auto;
+      border: 3px solid var(--j-ink);
+      border-radius: 2rem;
+      box-shadow: 10px 10px 0 var(--j-raspberry);
+    }
+    .fam-path__wrap {
+      position: relative;
+    }
+    .fam-roles {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.5rem;
+      align-items: center;
+      justify-content: center;
+    }
+    .fam-roles > .jp-card {
+      flex: 1 1 22rem;
+      max-width: 34rem;
+    }
+    .fam-roles__arrow {
+      flex: none;
+      width: 4rem;
+      fill: none;
+      stroke: var(--j-raspberry);
+      stroke-width: 4;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .fam-roles__list {
+      margin: 0.5rem 0 0;
+      padding-left: 1.2rem;
+      line-height: 1.55;
+    }
+    .fam-roles__list li + li {
+      margin-top: 0.4rem;
+    }
+    .fam-faq {
+      max-width: 60rem;
+    }
     .form-grid {
       grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
     }
@@ -83,7 +138,19 @@ export class InscriptionFamilles implements OnInit {
   private readonly confirmation = viewChild<ElementRef<HTMLElement>>('confirmation');
 
   protected readonly event = eventConfig;
-  protected readonly steps = familyJourneySteps;
+  /** Le chemin d'un accueil : les étapes du parcours, puis l'arrivée des jeunes. */
+  protected readonly path = [
+    ...familyJourneySteps.map((step, i) => ({ ...step, ...PATH_ACTORS[i] })),
+    {
+      title: 'Les jeunes arrivent',
+      description: 'Quatre jours de rassemblement, et une maison où se reposer le soir.',
+      who: 'Tous',
+      color: '#e3314d',
+      fg: '#ffffff',
+    },
+  ];
+  protected readonly faq =
+    faqCategories.find((category) => category.id === 'familles-accueil')?.items ?? [];
   protected readonly contactEmail = eventConfig.contacts.families;
   protected readonly submitting = signal(false);
   protected readonly submitError = signal('');
@@ -241,5 +308,10 @@ export class InscriptionFamilles implements OnInit {
       },
       { injector: this.injector },
     );
+  }
+
+  /** Reporte les nombres choisis dans la maison interactive vers le formulaire. */
+  protected applyCapacity(values: HostCapacityValues): void {
+    this.model.update((m) => ({ ...m, ...values }));
   }
 }

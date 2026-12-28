@@ -107,6 +107,11 @@ describe('Mise en forme des sections de l’accueil', () => {
     expect(styled[1]).toMatchObject({ size: 1.75, strong: false });
   });
 
+  it('fonce le framboise des petits mots pour garder le contraste', () => {
+    const [small] = styleWords([{ word: 'Cap', weight: 1 }]);
+    expect(small.color).toBe('#D42C47');
+  });
+
   it('reprend les questions de l’accueil depuis la FAQ complète, dans l’ordre', () => {
     expect(pickHomeFaq().map((item) => item.id)).toEqual(HOME_FAQ_IDS);
     expect(pickHomeFaq(['inconnue', 'qui-encadre']).map((item) => item.id)).toEqual([

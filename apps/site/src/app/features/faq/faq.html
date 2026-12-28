@@ -1,19 +1,68 @@
-<app-hero
-  [compact]="true"
-  eyebrow="Questions fréquentes"
-  title="Questions fréquentes"
-  subtitle="Toutes les réponses par catégorie. Vous pouvez partager le lien direct d’une question."
-/>
+<div class="joie">
+  <app-insert-hero tone="raspberry" eyebrow="Questions fréquentes" insert="de bien préparer">
+    <p>Toutes les réponses par catégorie. Vous pouvez partager le lien direct d’une question.</p>
+  </app-insert-hero>
 
-<section class="container section">
-  @for (category of categories; track category.id) {
-  <div class="faq-category">
-    <h2>{{ category.label }}</h2>
-    <app-accordion
-      [items]="category.items"
-      [idPrefix]="category.id"
-      [initialOpenId]="initialOpenId()"
-    ></app-accordion>
-  </div>
-  }
-</section>
+  <section class="j-section" aria-labelledby="faq-heading">
+    <div class="jp-head">
+      <p class="j-script">une question ? sûrement déjà posée</p>
+      <h2 id="faq-heading" class="j-display">Trouver <em>une réponse</em></h2>
+    </div>
+
+    <div class="fq-tools">
+      <label class="fq-search">
+        <span class="fq-search__label">Rechercher dans la FAQ</span>
+        <input
+          type="search"
+          [value]="query()"
+          (input)="onSearch($event)"
+          placeholder="ex. : transport, repas, tarif"
+        />
+      </label>
+      <div class="fq-chips" role="group" aria-label="Filtrer par catégorie">
+        <button
+          type="button"
+          class="fq-chip"
+          [attr.aria-pressed]="category() === null"
+          (click)="category.set(null)"
+        >
+          Toutes
+        </button>
+        @for (c of categories; track c.id) {
+        <button
+          type="button"
+          class="fq-chip"
+          [attr.aria-pressed]="category() === c.id"
+          (click)="category.set(c.id)"
+        >
+          {{ c.label }}
+        </button>
+        }
+      </div>
+      <p class="fq-count" role="status">
+        {{ count() }} {{ count() > 1 ? 'questions' : 'question' }}
+      </p>
+    </div>
+
+    @for (c of visible(); track c.id) {
+    <div class="faq-category fq-category" appReveal>
+      <h2 class="fq-category__title rv">{{ c.label }}</h2>
+      <app-accordion
+        [items]="c.items"
+        [idPrefix]="c.id"
+        [initialOpenId]="initialOpenId()"
+      ></app-accordion>
+    </div>
+    } @empty {
+    <div class="jp-note fq-empty">
+      <p>Aucune question ne correspond. Essayez un autre mot, ou écrivez-nous.</p>
+      <div class="jp-actions">
+        <button type="button" class="j-pill-btn j-pill-btn--ink" (click)="resetFilters()">
+          Tout afficher
+        </button>
+        <a class="j-pill-btn j-pill-btn--cream" routerLink="/contact">Nous contacter</a>
+      </div>
+    </div>
+    }
+  </section>
+</div>

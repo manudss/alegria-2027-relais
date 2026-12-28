@@ -1,0 +1,45 @@
+<div class="mf">
+  <div class="mf__chips">
+    <p class="j-script">{{ missions.length }} façons d’aider</p>
+    <h2 id="missions-heading" class="j-display mf__title">Trouve <em>ta mission</em></h2>
+    <p class="mf__lead">
+      Touche une mission pour voir ce qu’elle demande. Tu pourras en cocher plusieurs dans ta
+      candidature.
+    </p>
+    <ul class="mf__list">
+      @for (m of missions; track m.id) {
+      <li>
+        <button
+          type="button"
+          class="mf__chip"
+          [attr.aria-pressed]="m.id === selectedId()"
+          aria-controls="mission-card"
+          (click)="select(m.id)"
+        >
+          {{ m.label }}
+        </button>
+      </li>
+      }
+    </ul>
+    <p class="mf__tbc">
+      <span class="jp-tbc">À confirmer</span> Cette liste de missions pourra évoluer selon les
+      besoins définitifs de l’organisation.
+    </p>
+  </div>
+  <div id="mission-card" class="mf__card" aria-live="polite">
+    @for (m of [selected()]; track m.id) {
+    <div class="mf__card-in">
+      <p class="mf__kicker">Mission</p>
+      <h3 class="mf__name">{{ m.label }}</h3>
+      <p>{{ m.description }}</p>
+      @if (skilled()) {
+      <p class="mf__skill">
+        Compétences bienvenues : cette mission bénéficie de compétences ou qualifications
+        particulières.
+      </p>
+      }
+      <p class="j-script mf__joy">et c’est encore choisir la joie !</p>
+    </div>
+    }
+  </div>
+</div>
