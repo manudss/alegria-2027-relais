@@ -246,6 +246,15 @@ Vérifiez `WEB_API_URL` dans Cloudflare Pages. La valeur attendue est l'origine 
 
 Vérifiez que `_redirects` est bien publié dans `dist/apps/web/browser`.
 
+### La publication de l'image de preproduction ne sort pas
+
+Le workflow « Alegria : deployer la preproduction et operer la production » ne publie que si `main` pointe encore sur le commit construit, et seulement apres une CI verte sur ce meme commit. Deux consequences :
+
+- un commit arrive sur `main` pendant la construction fait echouer la publication, qui refuse de remplacer une image deja produite ;
+- un commit sur `main` qui n'a declenche aucune CI laisse le deploiement saute (`skipped`) : aucune image n'est publiee et rien ne repart tout seul.
+
+Dans les deux cas, relancer la CI sur le commit courant de `main`, ou pousser un commit qui la declenche, suffit : le deploiement se declenche ensuite de lui-meme. Eviter d'empiler des merges pendant la publication.
+
 ### Les migrations Neon echouent
 
 Essayez `DATABASE_URL_DIRECT` avec la chaîne directe Neon au lieu de la chaîne poolée.
