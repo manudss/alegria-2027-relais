@@ -41,7 +41,11 @@ export function mailingListStagePrefix(mode: MailingListMode, instance?: string)
   }
   if (!instance || !/^[a-z0-9]{3,10}$/.test(instance))
     throw new Error('Invalid or missing stage instance');
-  return `alegria-${mode === 'development' ? 'dev' : 'preprod'}-${instance}-`;
+  // La preprod porte un prefixe court, lisible dans une adresse et qui laisse de la place aux
+  // diffusions `tous-` : `test-logistique`, `test-tous-logistique`. Le domaine de recette separe
+  // deja les installations, l'instance n'a donc pas besoin d'apparaitre dans l'alias.
+  if (mode === 'preproduction') return 'test-';
+  return `alegria-dev-${instance}-`;
 }
 
 export function buildManagedListAddress(
