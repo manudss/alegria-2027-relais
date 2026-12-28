@@ -45,6 +45,26 @@ const VALID_ID = /^[a-f0-9]{32}$/i;
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/**
+ * Meme reglage des deux cotes ? Le noyau rend du JSON (listes, booleens), le plan des types du
+ * code, et le client envoie les formulaires en texte : une liste vide arrive en chaine vide.
+ */
+const sameSetting = (expected: unknown, actual: unknown): boolean => {
+  if (Array.isArray(expected)) {
+    const seen = Array.isArray(actual)
+      ? actual.map(String)
+      : actual === '' || actual === null || actual === undefined
+        ? []
+        : [String(actual)];
+    return JSON.stringify(seen) === JSON.stringify(expected.map(String));
+  }
+  if (typeof expected === 'boolean') {
+    const seen = typeof actual === 'boolean' ? (actual ? 'true' : 'false') : String(actual ?? '');
+    return seen === (expected ? 'true' : 'false');
+  }
+  return String(actual ?? '') === String(expected);
+};
+
 /** Mailman Core server-side adapter. No controller or background job enables it. */
 export class MailmanCore {
   private readonly root: URL;
@@ -224,12 +244,29 @@ export class MailmanCore {
     await reply.body?.cancel();
     const exists = reply.status === 200;
     const operations = planRoster(spec, exists ? await this.roster(list) : []);
+    // Un roster inchange ne dit rien de la configuration : sans cette lecture, un reglage
+    // modifie dans le code (reecriture du From, mitigation DMARC) n'arriverait jamais dans une
+    // liste dont les membres n'ont pas bouge.
+    const settingsChanged = exists ? await this.settingsDiffer(list, spec) : false;
     return {
       create: !exists,
       added: operations.filter((o) => o.kind === 'add').length,
       removed: operations.filter((o) => o.kind === 'remove').length,
-      updated: operations.filter((o) => o.kind === 'update').length,
+      updated: operations.filter((o) => o.kind === 'update').length + (settingsChanged ? 1 : 0),
     };
+  }
+
+  /** La configuration du noyau s'ecarte-t-elle de celle que la synchronisation attend ? */
+  private async settingsDiffer(
+    list: ReturnType<MailmanCore['list']>,
+    spec: MailingListSpec,
+  ): Promise<boolean> {
+    const reply = await this.call('GET', `${list.resource}/config`, [200]);
+    const body: unknown = await reply.json();
+    if (!object(body)) throw new Error('Invalid Mailman list config');
+    return Object.entries(mailmanSettings(spec)).some(
+      ([key, value]) => !sameSetting(value, body[key]),
+    );
   }
 
   /** Lab only : meme ecriture, mais bornee a un noyau local et a un domaine fictif. */
