@@ -115,9 +115,9 @@ describe('Écran des listes de diffusion', () => {
     expect(content).toContain('12 destinataires');
   });
 
-  it('dit qu’aucun mail ne part et combien de bénévoles sont écartés', async () => {
+  it('dit par où partent les mails et combien de bénévoles sont écartés', async () => {
     const content = (await render()).text();
-    expect(content).toContain('Aucun mail ne sort de cette installation');
+    expect(content).toContain('Les messages des listes partent par le serveur de mail');
     expect(content).toContain('Sans compte à adresse confirmée : 4');
   });
 
