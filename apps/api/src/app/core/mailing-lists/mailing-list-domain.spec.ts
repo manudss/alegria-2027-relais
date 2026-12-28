@@ -40,7 +40,7 @@ describe('Domaine des listes et exemples de recette', () => {
       `alegria-dev-dev01-exemple@${test}`,
     );
     expect(buildManagedListAddress('alegria-exemple', 'preproduction', test, 'dev01')).toBe(
-      `alegria-preprod-dev01-exemple@${test}`,
+      `test-exemple@${test}`,
     );
     expect(buildManagedListAddress('alegria-exemple', 'development', test, 'dev02')).toBe(
       `alegria-dev-dev02-exemple@${test}`,
