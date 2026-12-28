@@ -35,22 +35,26 @@
         fail_msg: 'Refus : la pile Mailpit attendue est absente de {{ alegria_mailpit_dir }}.'
         quiet: true
 
+    # Les deux fichiers n indentent pas leurs variables de la meme facon (ancre YAML d un cote,
+    # environnement de service de l autre) : on garde l indentation existante.
     - name: Poser la limite de destinataires par message
-      ansible.builtin.lineinfile:
+      ansible.builtin.replace:
         path: '{{ alegria_mailpit_dir }}/{{ item }}'
-        regexp: '^\s*MP_SMTP_MAX_RECIPIENTS:.*$'
-        line: "      MP_SMTP_MAX_RECIPIENTS: '{{ alegria_mailpit_max_recipients }}'"
+        regexp: '^(\s*)MP_SMTP_MAX_RECIPIENTS:\s*\S+\s*$'
+        replace: "\\g<1>MP_SMTP_MAX_RECIPIENTS: '{{ alegria_mailpit_max_recipients }}'"
       loop: '{{ alegria_mailpit_files }}'
       register: alegria_mailpit_recipients
 
     - name: Poser la limite de taille des messages
-      ansible.builtin.lineinfile:
+      ansible.builtin.replace:
         path: '{{ alegria_mailpit_dir }}/{{ item }}'
-        regexp: '^\s*MP_MAX_MESSAGE_SIZE:.*$'
-        line: "      MP_MAX_MESSAGE_SIZE: '{{ alegria_mailpit_max_message_size }}'"
+        regexp: '^(\s*)MP_MAX_MESSAGE_SIZE:\s*\S+\s*$'
+        replace: "\\g<1>MP_MAX_MESSAGE_SIZE: '{{ alegria_mailpit_max_message_size }}'"
       loop: '{{ alegria_mailpit_files }}'
       register: alegria_mailpit_size
 
+    # docker compose up -d ne recree que ce qui a change : le lancer a chaque passage garde le
+    # playbook idempotent tout en appliquant une limite posee a la main sur un conteneur en cours.
     - name: Recharger la pile Mailpit
       ansible.builtin.command:
         argv:
@@ -63,7 +67,6 @@
           - up
           - -d
         chdir: '{{ alegria_mailpit_dir }}'
-      when: alegria_mailpit_recipients.changed or alegria_mailpit_size.changed
 
     - name: Attendre que les deux instances repondent en SMTP
       ansible.builtin.wait_for:
