@@ -41,10 +41,21 @@ class TestRewrite(unittest.TestCase):
         with self.assertRaises(edge.EdgeError):
             edge.rewrite(FIXTURE.replace('127.0.0.1:18088', '127.0.0.1:18099', 1), 18093)
 
-    def test_bascule_depuis_un_fichier_deja_bascule_refusee(self):
+    def test_bascule_depuis_un_fichier_deja_bascule_acceptee(self):
+        once = edge.rewrite(FIXTURE, 18093)
+        twice = edge.rewrite(once, 18094)
+        self.assertEqual(edge.current_port(twice), 18094)
+        self.assertEqual(twice.count('127.0.0.1:18088'), 1)
+        self.assertEqual(twice.count('127.0.0.1:18094'), 3)
+        self.assertEqual(twice.count('127.0.0.1:18093'), 0)
+        self.assertEqual(twice.count('127.0.0.1:18092'), 0)
+        self.assertEqual(twice.count('127.0.0.1:18089'), 0)
+        self.assertEqual(len(twice.splitlines()), len(FIXTURE.splitlines()))
+
+    def test_bascule_vers_le_port_deja_servi_refusee(self):
         once = edge.rewrite(FIXTURE, 18093)
         with self.assertRaises(edge.EdgeError):
-            edge.rewrite(once, 18094)
+            edge.rewrite(once, 18093)
 
 
 class TestFiles(unittest.TestCase):
@@ -72,19 +83,30 @@ class TestFiles(unittest.TestCase):
                                   '--backup', str(self.backups))
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(edge.current_port(self.file.read_text(encoding='utf-8')), 18093)
-        self.assertTrue((self.backups / 'edge-before-18093.caddy').exists())
+        self.assertTrue(list(self.backups.glob('edge-before-18092-*.caddy')))
         completed = self.run_edge('rollback', '--file', str(self.file), '--backup', str(self.backups))
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(self.file.read_text(encoding='utf-8'), FIXTURE)
 
-    def test_switch_refuse_une_seconde_sauvegarde(self):
+    def test_enchaine_deux_candidats_puis_revient_au_precedent(self):
         self.assertEqual(self.run_edge('switch', '--file', str(self.file), '--port', '18093',
                                        '--backup', str(self.backups)).returncode, 0)
-        self.file.write_text(FIXTURE, encoding='utf-8')
+        completed = self.run_edge('switch', '--file', str(self.file), '--port', '18094',
+                                  '--backup', str(self.backups))
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(edge.current_port(self.file.read_text(encoding='utf-8')), 18094)
+        self.assertEqual(len(list(self.backups.glob('edge-before-*.caddy'))), 2)
+        completed = self.run_edge('rollback', '--file', str(self.file), '--backup', str(self.backups))
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(edge.current_port(self.file.read_text(encoding='utf-8')), 18093)
+
+    def test_switch_refuse_de_rebasculer_vers_le_meme_port(self):
+        self.assertEqual(self.run_edge('switch', '--file', str(self.file), '--port', '18093',
+                                       '--backup', str(self.backups)).returncode, 0)
         completed = self.run_edge('switch', '--file', str(self.file), '--port', '18093',
                                   '--backup', str(self.backups))
         self.assertEqual(completed.returncode, 2)
-        self.assertIn('sauvegarde existe deja', completed.stderr)
+        self.assertIn('pointe deja sur 18093', completed.stderr)
 
     def test_un_fichier_refuse_par_caddy_ne_remplace_jamais_l_existant(self):
         self.caddy.write_text('#!/bin/sh\necho "amont invalide" >&2\nexit 1\n', encoding='utf-8')
