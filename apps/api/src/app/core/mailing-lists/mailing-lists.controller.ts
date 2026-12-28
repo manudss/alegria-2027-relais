@@ -27,6 +27,14 @@ import {
 export class MailingListsController {
   constructor(private readonly mailingListsService: MailingListsService) {}
 
+  @ApiOperation({
+    summary: "Annuaire des commissions : adresses des listes par nœud, sans donnée personnelle",
+  })
+  @Get('mailing-lists/directory')
+  directory() {
+    return this.mailingListsService.directory();
+  }
+
   @ApiOperation({ summary: "Lister les listes de diffusion de l'organigramme et leur état" })
   @AccessModule('OPERATIONAL_TEAMS')
   @Get('mailing-lists')

@@ -1218,3 +1218,24 @@ export interface MailingListMembers {
   members: readonly MailingListMember[];
   truncated: boolean;
 }
+
+/** Une liste telle que l'annuaire des commissions la publie : adresse et état, rien d'autre. */
+export interface MailingListDirectoryEntry {
+  role: 'team' | 'broadcast';
+  address: string | null;
+  enabled: boolean;
+}
+
+export interface MailingListDirectoryNode {
+  teamId: number;
+  name: string;
+  kind: 'COPIL' | 'COMMISSION' | 'SUB_COMMISSION';
+  parentTeamId: number | null;
+  lists: readonly MailingListDirectoryEntry[];
+}
+
+export interface MailingListDirectory {
+  ready: boolean;
+  domain: string | null;
+  nodes: readonly MailingListDirectoryNode[];
+}

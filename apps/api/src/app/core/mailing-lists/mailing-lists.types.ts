@@ -116,3 +116,25 @@ export interface MailingListMembers {
   /** Vrai quand la liste renvoyee est tronquee a la borne de lecture. */
   truncated: boolean;
 }
+
+/** Une liste telle que l'annuaire des commissions la publie : adresse et état, rien d'autre. */
+export interface MailingListDirectoryEntry {
+  role: 'team' | 'broadcast';
+  address: string | null;
+  enabled: boolean;
+}
+
+/** Un nœud classé de l'organigramme et ses listes. Aucun nom, aucun effectif. */
+export interface MailingListDirectoryNode {
+  teamId: number;
+  name: string;
+  kind: 'COPIL' | 'COMMISSION' | 'SUB_COMMISSION';
+  parentTeamId: number | null;
+  lists: MailingListDirectoryEntry[];
+}
+
+export interface MailingListDirectory {
+  ready: boolean;
+  domain: string | null;
+  nodes: MailingListDirectoryNode[];
+}

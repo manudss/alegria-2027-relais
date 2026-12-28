@@ -50,6 +50,7 @@ export const NAV_GROUPS: MenuGroup[] = [
     icon: '@tui.user-check',
     items: [
       { label: 'Bénévoles', path: '/benevoles', icon: '@tui.user-check' },
+      { label: 'Annuaire des commissions', path: '/commissions', icon: '@tui.users' },
       { label: 'Répartition des bénévoles', path: '/benevoles/repartition', icon: '@tui.users-round' },
       { label: 'Équipes opérationnelles', path: '/equipes-operationnelles', icon: '@tui.users' },
       { label: 'Missions bénévoles', path: '/missions-benevoles', icon: '@tui.clipboard-list' },
