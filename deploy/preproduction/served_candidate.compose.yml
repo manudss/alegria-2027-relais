@@ -33,11 +33,15 @@ services:
       PORT: '3000'
       CORS_ORIGIN: https://test-intranet.alegria2027.fr
       ALEGRIA_PREPROD_STRICT_DB: 'true'
-      NEON_AUTH_DURABLE_CANARY: 'true'
+      # Depuis le 29/12, la recette n'est plus en mode canari : la gestion des comptes
+      # (reinitialisation de mot de passe, lien magique, connexion Google) doit etre
+      # testable. NEON_AUTH_DURABLE_CANARY et NEON_AUTH_OVH_DEMO_SIGN_IN ont ete retires
+      # ensemble : tant que l'un des deux est defini, assertIdentityWritesEnabled repond
+      # 503 "La gestion des comptes est desactivee pendant la recette".
+      # Consequences et retour arriere : docs/preprod-recette-comptes.md.
       # Mode capture : le service ne retient que les adresses en @test.alegria2027.fr, et le
       # courrier part vers la capture de recette, jamais vers un destinataire reel.
       NEON_AUTH_EMAIL_LINKS_MODE: 'capture'
-      NEON_AUTH_OVH_DEMO_SIGN_IN: seeded-preprod-v1
       OVH_MANAGED_VOLUNTEER_PROVISION: v1
       PREPROD_DISABLE_EXTERNAL_MAP_SERVICES: 'true'
       FAMILY_HEALTH_DEMO_OPEN: ''
