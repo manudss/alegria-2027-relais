@@ -8,6 +8,7 @@ import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { DataSource } from 'typeorm';
 import { AddVolunteerOrganization1792100000000 } from './organization-pr95';
 import { Volunteer, VolunteerTeam, VolunteerTeamMembership, VolunteerTeamType } from './entities';
+import { AccessRightsService } from './access-rights/access-rights.service';
 import { VolunteerTeamsController } from './volunteer-teams/volunteer-teams.controller';
 import { VolunteerTeamsService } from './volunteer-teams/volunteer-teams.service';
 import {
@@ -150,6 +151,7 @@ async function run() {
     controllers: [VolunteerTeamsController],
     providers: [
       { provide: VolunteerTeamsService, useValue: service },
+      AccessRightsService,
       VolunteerMailingMutationInterceptor,
       ...(work
         ? [
