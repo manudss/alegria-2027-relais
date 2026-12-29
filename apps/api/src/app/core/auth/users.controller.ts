@@ -18,6 +18,7 @@ import {
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CreateUserDto, UpdateUserDto } from './auth.types';
+import { queryInt, queryText } from '../http/query';
 import { UsersService } from './users.service';
 import { LEVEL_RANK } from '../access-rights/access-modules';
 import { AccessRightsService } from '../access-rights/access-rights.service';
@@ -84,24 +85,23 @@ export class UsersController {
   @Get('search')
   async search(
     @Req() request: { user?: { id: number; roles: string[] } },
-    @Query('q') q?: string,
-    @Query('role') role?: string,
-    @Query('teamType') teamType?: string,
-    @Query('teamId') teamId?: string,
-    @Query('groupId') groupId?: string,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+    @Query('q') q?: unknown,
+    @Query('role') role?: unknown,
+    @Query('teamType') teamType?: unknown,
+    @Query('teamId') teamId?: unknown,
+    @Query('groupId') groupId?: unknown,
+    @Query('limit') limit?: unknown,
+    @Query('offset') offset?: unknown,
   ) {
     await this.assertSearchAuthority(request.user);
-    const int = (v?: string) => (v && /^\d+$/.test(v) ? Number(v) : undefined);
     return this.usersService.search({
-      q: q?.slice(0, 80),
-      role: role?.slice(0, 80),
-      teamType: teamType?.slice(0, 80),
-      teamId: int(teamId),
-      groupId: int(groupId),
-      limit: int(limit),
-      offset: int(offset),
+      q: queryText(q)?.slice(0, 80),
+      role: queryText(role)?.slice(0, 80),
+      teamType: queryText(teamType)?.slice(0, 80),
+      teamId: queryInt(teamId),
+      groupId: queryInt(groupId),
+      limit: queryInt(limit),
+      offset: queryInt(offset),
     });
   }
 
@@ -118,8 +118,8 @@ export class UsersController {
   @ApiOperation({ summary: 'Page Utilisateurs : bénévoles et comptes, avec recherche (ADMIN)' })
   @AccessModule('ADMIN')
   @Get('admin/people')
-  listPeople(@Query('q') q?: string) {
-    return this.usersService.listPeople(q?.slice(0, 80));
+  listPeople(@Query('q') q?: unknown) {
+    return this.usersService.listPeople(queryText(q)?.slice(0, 80));
   }
 
   @ApiOperation({ summary: 'Ajouter un bénévole, avec compte si un email est donné (ADMIN)' })
@@ -162,8 +162,8 @@ export class UsersController {
   @ApiOperation({ summary: 'Fiches bénévoles sans compte, pour un lien (ADMIN)' })
   @AccessModule('ADMIN')
   @Get('admin/volunteers')
-  linkableVolunteers(@Query('q') q?: string) {
-    return this.usersService.searchLinkableVolunteers(q?.slice(0, 80) ?? '');
+  linkableVolunteers(@Query('q') q?: unknown) {
+    return this.usersService.searchLinkableVolunteers(queryText(q)?.slice(0, 80) ?? '');
   }
 
   @ApiOperation({ summary: 'Lier ou délier un compte et une fiche bénévole (ADMIN)' })

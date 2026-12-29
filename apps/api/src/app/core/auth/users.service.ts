@@ -6,6 +6,7 @@ import { Repository } from 'typeorm';
 import { User } from '../entities';
 import { CreateUserDto, UpdateUserDto } from './auth.types';
 import { NeonAuth } from './neon-auth';
+import { isValidEmail } from '../text/input-normalize';
 
 export interface UserSearchParams {
   q?: string;
@@ -253,7 +254,7 @@ export class UsersService {
   ): Promise<{ userId: number; provisionalPassword: string | null }> {
     assertIdentityWritesEnabled();
     const mail = email.toLowerCase().trim();
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) throw new BadRequestException("L'adresse email est invalide");
+    if (!isValidEmail(mail)) throw new BadRequestException("L'adresse email est invalide");
     let provisional: string | null = null;
     const [existing] = await manager.query(`SELECT id, neon_auth_id FROM users WHERE email = $1 FOR UPDATE`, [mail]);
     let userId: number;

@@ -18,6 +18,7 @@ import {
   UpdateDocumentCategoryDto,
   UpdateDocumentLinkDto,
 } from './document-library.types';
+import { stripEdgeUnderscores } from '../text/input-normalize';
 
 type SessionUser = { id: number; email: string; roles: string[] };
 
@@ -433,10 +434,12 @@ export class DocumentLibraryService {
   }
 
   private normalizeCategoryCode(code: string | null | undefined): string {
-    const normalized = normalizeSearchText(code)
-      .toUpperCase()
-      .replace(/[^A-Z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '');
+    const normalized = stripEdgeUnderscores(
+      normalizeSearchText(code)
+        .slice(0, 120)
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '_'),
+    );
     if (!normalized) {
       throw new BadRequestException('Le code de la catégorie est obligatoire');
     }
