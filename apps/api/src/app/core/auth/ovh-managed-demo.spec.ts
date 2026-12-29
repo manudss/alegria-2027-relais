@@ -42,8 +42,8 @@ afterEach(() => vi.unstubAllEnvs());
 describe('durable seeded demo login', () => {
   it('keeps seeded verified subjects and roles usable with signup closed', async () => {
     expect(durableSignupEnabled()).toBe(false);
-    expect(await service.login(email, 'fixture-password')).toEqual({ user: { id: 42, email, roles: ['HEALTH'] }, cookies: [cookie] });
-    expect(await service.resolveSession(cookie)).toEqual({ id: 42, email, roles: ['HEALTH'] });
+    expect(await service.login(email, 'fixture-password')).toEqual({ user: { id: 42, email, roles: ['HEALTH'], emailVerified: true }, cookies: [cookie] });
+    expect(await service.resolveSession(cookie)).toEqual({ id: 42, email, roles: ['HEALTH'], emailVerified: true });
     const [sql, params] = binding.mock.calls[0];
     expect(sql).toContain("s.status='complete'");
     expect(sql).toContain('b.subject=$1 AND b.email=$2 AND u.neon_auth_id=$1');
