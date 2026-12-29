@@ -59,7 +59,7 @@ describe('filterMenu (droits, même règle que roleGuard)', () => {
     expect(rolesByPath.get('/accueil')).toEqual([]);
   });
 
-  it('avec tous les rôles : les 12 groupes et les 42 entrées, toutes en groupes', () => {
+  it('avec tous les rôles : les 13 groupes et les 42 entrées, toutes en groupes', () => {
     const allRoles = [
       'ADMIN',
       'COORDINATOR',
@@ -72,7 +72,7 @@ describe('filterMenu (droits, même règle que roleGuard)', () => {
       'BADGE_MANAGER',
     ];
     const entries = filterMenu(NAV_GROUPS, rolesByPath, withRoles(allRoles));
-    expect(entries).toHaveLength(12);
+    expect(entries).toHaveLength(13);
     expect(entries.every((entry) => entry.kind === 'group')).toBe(true);
     const items = entries.flatMap((entry) => (entry.kind === 'group' ? entry.items : [entry]));
     expect(items).toHaveLength(42);
@@ -106,7 +106,7 @@ describe('filterMenu (droits, même règle que roleGuard)', () => {
   it("l'admin démo (ADMIN seul) ne voit ni Santé (HEALTH) ni Restauration (CATERING)", () => {
     const entries = filterMenu(NAV_GROUPS, rolesByPath, withRoles(['ADMIN']));
     const labels = entries.map((entry) => entry.label);
-    expect(entries).toHaveLength(10);
+    expect(entries).toHaveLength(11);
     expect(labels).not.toContain('Santé');
     expect(labels).not.toContain('Restauration');
     expect(entries.every((entry) => entry.kind === 'group')).toBe(true);
