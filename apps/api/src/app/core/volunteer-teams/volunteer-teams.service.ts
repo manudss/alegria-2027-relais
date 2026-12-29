@@ -22,6 +22,7 @@ import {
   UpdateVolunteerTeamTypeDto,
   UpdateVolunteerTeamMembershipDto,
 } from './volunteer-teams.types';
+import { stripEdgeUnderscores } from '../text/input-normalize';
 
 const READABLE_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -388,12 +389,14 @@ export class VolunteerTeamsService {
   }
 
   private normalizeTypeCode(code: string | null | undefined): string {
-    const normalized = String(code ?? '')
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toUpperCase()
-      .replace(/[^A-Z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '');
+    const normalized = stripEdgeUnderscores(
+      String(code ?? '')
+        .slice(0, 120)
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '_'),
+    );
     if (!normalized) {
       throw new BadRequestException('code est obligatoire');
     }

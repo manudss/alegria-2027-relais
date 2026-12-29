@@ -8,6 +8,7 @@ RUN python3 -m venv /opt/rehearsal-python && /opt/rehearsal-python/bin/pip insta
 COPY deploy/mailman/lab ./deploy/mailman/lab
 COPY apps/api/src/app/core/mailing-lists ./apps/api/src/app/core/mailing-lists
 COPY apps/api/src/app/core/volunteer-teams ./apps/api/src/app/core/volunteer-teams
+COPY apps/api/src/app/core/text ./apps/api/src/app/core/text
 COPY apps/api/src/database/migrations/1792100000000-AddVolunteerOrganization.ts ./apps/api/src/database/migrations/
 RUN mkdir -p /opt/rehearsal-fixtures && bash deploy/mailman/lab/intranet/prepare.sh /opt/rehearsal-fixtures
 ENV ALEGRIA_REHEARSAL_SOURCE_LAB=/opt/alegria-rehearsal/deploy/mailman/lab \

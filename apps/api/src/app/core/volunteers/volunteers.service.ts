@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { User, Volunteer } from '../entities';
 import { CreateVolunteerDto, UpdateVolunteerDto } from './volunteers.types';
 import { FindVolunteersQueryDto } from '../volunteer-skills/volunteer-skills.types';
+import { isValidEmail } from '../text/input-normalize';
 
 @Injectable()
 export class VolunteersService {
@@ -168,7 +169,7 @@ export class VolunteersService {
     if (!trimmed) {
       return null;
     }
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(trimmed)) {
+    if (!isValidEmail(trimmed)) {
       throw new BadRequestException("L'adresse email est invalide");
     }
     return trimmed;
