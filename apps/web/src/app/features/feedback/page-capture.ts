@@ -20,8 +20,16 @@ export type CaptureOptions = {
   quality?: number;
 };
 
-/** Propriétés recopiées telles quelles : assez pour retrouver la page, jamais tout le CSSOM. */
-const INLINE_PROPERTIES = [
+/**
+ * Propriétés recopiées telles quelles : assez pour retrouver la page, jamais tout le CSSOM.
+ *
+ * L'image est dessinée dans un SVG : la feuille de style de l'application ne s'y applique pas, donc
+ * une propriété absente de cette liste est perdue et la copie se met en page autrement. C'est ce qui
+ * faisait « capture de la taille d'un mobile, mise en page d'ordinateur » : sans `box-sizing`, chaque
+ * élément complétait sa largeur par ses marges intérieures et débordait de l'écran.
+ */
+export const INLINE_PROPERTIES = [
+  'box-sizing',
   'color',
   'background-color',
   'border-top-color',
@@ -79,11 +87,32 @@ const INLINE_PROPERTIES = [
   'justify-content',
   'gap',
   'grid-template-columns',
+  'grid-template-rows',
+  'grid-auto-flow',
+  'grid-column',
+  'grid-row',
+  'flex-basis',
+  'align-self',
+  'align-content',
+  'justify-self',
+  'order',
+  'row-gap',
+  'column-gap',
+  'inset',
   'overflow',
+  'overflow-x',
+  'overflow-y',
   'opacity',
   'vertical-align',
   'list-style-type',
+  'list-style-position',
   'text-overflow',
+  'word-break',
+  'overflow-wrap',
+  'border-collapse',
+  'border-spacing',
+  'table-layout',
+  'aspect-ratio',
   'z-index',
 ];
 
@@ -110,7 +139,10 @@ function inlineStyles(original: Element, copy: Element): void {
 
 const placeholder = (doc: Document, label: string): HTMLElement => {
   const box = doc.createElement('div');
-  box.setAttribute('style', 'border:1px dashed #b9b4ad;border-radius:6px;padding:8px;color:#7a736c;font:12px sans-serif');
+  box.setAttribute(
+    'style',
+    'border:1px dashed #b9b4ad;border-radius:6px;padding:8px;color:#7a736c;font:12px sans-serif',
+  );
   box.textContent = label;
   return box;
 };
@@ -137,7 +169,10 @@ export function cloneForCapture(root: HTMLElement, options: CaptureOptions = {})
   // Aucun champ ne part en image : ni une adresse, ni un nom, ni un mot de passe.
   for (const node of Array.from(copy.querySelectorAll(FIELD_SELECTOR))) {
     const field = placeholder(copy.ownerDocument, '•••');
-    field.setAttribute('style', 'border:1px solid #d6d1c9;border-radius:4px;padding:4px;color:#7a736c');
+    field.setAttribute(
+      'style',
+      'border:1px solid #d6d1c9;border-radius:4px;padding:4px;color:#7a736c',
+    );
     node.replaceWith(field);
   }
 
@@ -146,8 +181,7 @@ export function cloneForCapture(root: HTMLElement, options: CaptureOptions = {})
   }
 
   if (options.maskContent) {
-    const content =
-      copy.querySelector('.allegria-content') ?? copy.querySelector('main') ?? copy;
+    const content = copy.querySelector('.allegria-content') ?? copy.querySelector('main') ?? copy;
     const notice = placeholder(
       copy.ownerDocument,
       'Contenu masqué : cette page porte des données de santé ou de famille.',
@@ -157,11 +191,38 @@ export function cloneForCapture(root: HTMLElement, options: CaptureOptions = {})
 
   // Ni identifiants, ni adresses : la copie ne sert qu'à être dessinée.
   for (const node of Array.from(copy.querySelectorAll('*'))) {
-    for (const attribute of ['id', 'name', 'for', 'href', 'src', 'srcset', 'action', 'value', 'onclick'])
+    for (const attribute of [
+      'id',
+      'name',
+      'for',
+      'href',
+      'src',
+      'srcset',
+      'action',
+      'value',
+      'onclick',
+    ])
       node.removeAttribute(attribute);
   }
   copy.removeAttribute('id');
   return copy;
+}
+
+/**
+ * Taille de la capture : la largeur que la personne voit, jamais la largeur débordante de la
+ * page. Un tableau large ou un panneau hors écran gonflent `scrollWidth` ; sans cette borne, la
+ * copie se dessine en mise en page d'ordinateur alors que la personne est sur son téléphone.
+ */
+export function captureDimensions(input: {
+  scrollWidth: number;
+  innerWidth: number;
+  scrollHeight: number;
+  clientHeight: number;
+}): { width: number; height: number } {
+  const visible = Math.round(input.innerWidth || input.scrollWidth || 0);
+  const width = Math.max(1, Math.min(input.scrollWidth || visible, visible || 1));
+  const height = Math.max(1, input.scrollHeight || input.clientHeight || 0);
+  return { width, height };
 }
 
 /** Dessine la copie dans un canevas et rend un JPEG réduit, sous la limite d'envoi. */
@@ -170,10 +231,18 @@ export async function capturePage(
   options: CaptureOptions = {},
 ): Promise<CaptureResult | null> {
   try {
-    const width = root.scrollWidth || root.clientWidth;
-    const height = root.scrollHeight || root.clientHeight;
+    const { width, height } = captureDimensions({
+      scrollWidth: root.scrollWidth,
+      innerWidth: window.innerWidth,
+      scrollHeight: root.scrollHeight,
+      clientHeight: root.clientHeight,
+    });
     if (!width || !height) return null;
     const copy = cloneForCapture(root, options);
+    // La copie se dessine à la largeur de l'écran : les règles de mise en page (media queries)
+    // s'appliquent alors comme sur l'appareil, et rien ne dépasse.
+    copy.style.width = `${width}px`;
+    copy.style.overflow = 'hidden';
     const serialized = new XMLSerializer().serializeToString(copy);
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">` +
