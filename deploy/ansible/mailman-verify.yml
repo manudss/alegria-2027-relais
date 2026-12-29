@@ -141,11 +141,18 @@
       register: alegria_mailman_ports
       changed_when: false
 
-    - name: Refuser tout port SMTP publie
+    # Deux entrees SMTP publiees sont attendues sur l hote, et elles seules :
+    # 25 pour le MTA des listes (preprod-mail-mta.yml) et 465 pour l entree TLS de la
+    # capture Mailpit utilisee par Neon Auth (preprod-mailpit-smtp-public.yml). Tout
+    # autre port SMTP en ecoute, dont 587, reste un refus.
+    - name: Refuser tout port SMTP publie hors entrees prevues
       ansible.builtin.assert:
         that: >-
-          alegria_mailman_ports.stdout_lines | select('search', ':(25|465|587) ') | list | length == 0
-        fail_msg: 'Refus : un port SMTP est en ecoute sur l''hote.'
+          alegria_mailman_ports.stdout_lines
+          | select('search', ':(465|587) ')
+          | reject('search', ':465 ')
+          | list | length == 0
+        fail_msg: 'Refus : un port SMTP non prevu est en ecoute sur l''hote.'
         quiet: true
 
     - name: Lire le reseau interne

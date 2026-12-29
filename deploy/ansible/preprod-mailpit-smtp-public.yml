@@ -1,0 +1,88 @@
+---
+# Entree SMTP publique de la capture Mailpit, pour que Neon Auth puisse y remettre
+# les courriels d authentification de la preprod.
+#
+# Neon Auth envoie lui-meme le message au nom SMTP configure : il faut donc un nom
+# public, un certificat TLS valide et un port joignable depuis l exterieur. Les trois
+# sont deja en place (mailpit.alegria2027.fr -> IP du VPS, CN=mailpit.alegria2027.fr
+# valide, utilisateur SMTP alegria-neon dans smtp.htpasswd) : il ne manque que la
+# publication du port 465 sur l instance de capture.
+#
+# La capture reste fermee par ailleurs : TLS obligatoire, authentification obligatoire,
+# destinataires limites a @test.alegria2027.fr, aucune fonction de relai. L instance
+# « edge » (1026) garde son usage loopback pour Postfix.
+#
+# Idempotent : le remplacement ne change rien si la ligne est deja publique, et
+# docker compose up -d ne recree que ce qui a change.
+- name: Publier l entree SMTP TLS de la capture Mailpit
+  hosts: alegria
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  serial: 1
+  vars:
+    alegria_mailpit_dir: /opt/alegria-mailpit
+    alegria_mailpit_private_port: "'127.0.0.1:1465:1025/tcp'"
+    alegria_mailpit_public_port: "'0.0.0.0:465:1025/tcp'"
+  tasks:
+    - name: Verifier que la pile Mailpit est bien la
+      ansible.builtin.stat:
+        path: '{{ alegria_mailpit_dir }}/{{ item }}'
+      loop: [compose.yml, smtp.yml]
+      register: alegria_mailpit_stat
+
+    - name: Refuser de continuer sans les fichiers de la pile
+      ansible.builtin.assert:
+        that:
+          - alegria_mailpit_stat.results | selectattr('stat.exists') | list | length == 2
+        fail_msg: 'Refus : la pile Mailpit attendue est absente de {{ alegria_mailpit_dir }}.'
+        quiet: true
+
+    - name: Lire l environnement de la capture
+      ansible.builtin.command:
+        argv: ['docker', 'inspect', 'alegria-mailpit-capture-1', '--format', '{{ "{{range .Config.Env}}{{println .}}{{end}}" }}']
+      register: alegria_mailpit_env
+      changed_when: false
+
+    - name: Refuser une capture sans garde-fous
+      ansible.builtin.assert:
+        that:
+          - "'MP_SMTP_REQUIRE_TLS=true' in alegria_mailpit_env.stdout"
+          - "'MP_SMTP_AUTH_FILE=' in alegria_mailpit_env.stdout"
+          - "'MP_SMTP_ALLOWED_RECIPIENTS=' in alegria_mailpit_env.stdout"
+        fail_msg: 'Refus : la capture Mailpit n exige pas TLS, authentification et destinataires limites.'
+        quiet: true
+
+    # La ligne loopback 1465 reste en place : le probe local et l usage hote s appuient dessus.
+    - name: Ajouter le port 465 public a cote du port loopback
+      ansible.builtin.lineinfile:
+        path: '{{ alegria_mailpit_dir }}/smtp.yml'
+        insertafter: '^\s*-\s*{{ alegria_mailpit_private_port }}\s*$'
+        line: '      - {{ alegria_mailpit_public_port }}'
+        state: present
+      register: alegria_mailpit_port
+
+    - name: Recharger la pile Mailpit
+      ansible.builtin.command:
+        argv:
+          - docker
+          - compose
+          - -f
+          - '{{ alegria_mailpit_dir }}/compose.yml'
+          - -f
+          - '{{ alegria_mailpit_dir }}/smtp.yml'
+          - up
+          - -d
+        chdir: '{{ alegria_mailpit_dir }}'
+      when: alegria_mailpit_port is changed
+
+    - name: Attendre l ecoute publique
+      ansible.builtin.wait_for:
+        host: 0.0.0.0
+        port: 465
+        timeout: 60
+
+    - name: Verifier la politique SMTP sans envoyer de message
+      ansible.builtin.command:
+        argv: ['python3', '{{ alegria_mailpit_dir }}/smtp-probe.py', 'local']
+      changed_when: false
