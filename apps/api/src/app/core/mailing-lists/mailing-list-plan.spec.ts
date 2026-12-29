@@ -28,7 +28,7 @@ describe('Désiré Mailman', () => {
   it('ne rend pas les listes ni leurs annonces publiques et coupe les mails d’enrôlement', () => {
     expect(mailmanSettings(spec)).toMatchObject({
       advertised: false,
-      archive_policy: 'never',
+      archive_policy: 'private',
       subscription_policy: 'moderate',
       unsubscription_policy: 'confirm',
       include_rfc2369_headers: true,
@@ -36,6 +36,7 @@ describe('Désiré Mailman', () => {
       send_goodbye_message: false,
       digest_size_threshold: 0,
       digest_send_periodic: true,
+      digest_volume_frequency: 'daily',
       default_member_action: 'hold',
       default_nonmember_action: 'discard',
     });
@@ -81,7 +82,8 @@ describe('Désiré Mailman', () => {
     };
     expect(mailmanSettings(general)).toMatchObject({
       default_member_action: 'reject',
-      digest_send_periodic: false,
+      digest_send_periodic: true,
+      digest_volume_frequency: 'daily',
     });
     expect(planRoster(general, [])[0]).toMatchObject({
       email: reader,

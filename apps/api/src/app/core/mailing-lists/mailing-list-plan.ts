@@ -81,7 +81,7 @@ export function mailmanSettings(spec: MailingListSpec) {
     display_name: spec.displayName,
     advertised: false,
     allow_list_posts: true,
-    archive_policy: 'never',
+    archive_policy: 'private',
     member_roster_visibility: 'moderators',
     subscription_policy: 'moderate',
     // Partir ne demande plus l'accord d'un moderateur : le membre confirme par reponse au
@@ -95,8 +95,12 @@ export function mailmanSettings(spec: MailingListSpec) {
     send_goodbye_message: false,
     admin_notify_mchanges: false,
     admin_immed_notify: false,
-    digests_enabled: spec.weeklyDigestEnabled,
-    digest_send_periodic: spec.weeklyDigestEnabled,
+    // Décision d'Emmanuel (29/12) : un récapitulatif quotidien est disponible sur toutes les
+    // listes. Un membre qui le choisit reçoit le récapitulatif à la place des messages, la
+    // livraison immédiate restant le défaut de ceux qui ne choisissent rien.
+    digests_enabled: true,
+    digest_send_periodic: true,
+    digest_volume_frequency: 'daily',
     digest_size_threshold: 0,
     default_member_action: spec.policy === 'team-discussion' ? 'defer' : copil ? 'reject' : 'hold',
     // Liste d'equipe : n'importe qui peut ecrire, y compris depuis l'exterieur, et le message
