@@ -84,9 +84,13 @@ export function mailmanSettings(spec: MailingListSpec) {
     archive_policy: 'never',
     member_roster_visibility: 'moderators',
     subscription_policy: 'moderate',
-    unsubscription_policy: 'moderate',
-    // For a managed domain the MTA must route only the post and bounce addresses.
-    include_rfc2369_headers: false,
+    // Partir ne demande plus l'accord d'un moderateur : le membre confirme par reponse au
+    // message de confirmation. Un desabonnement retenu par moderation fait remonter la liste
+    // comme du courrier qu'on ne peut pas quitter, ce qui pese sur la deliverabilite.
+    unsubscription_policy: 'confirm',
+    // Le domaine des listes est route en entier vers Mailman (post, bounces, -leave, -request,
+    // -owner) : les en-tetes List-* peuvent donc annoncer l'adresse de desabonnement.
+    include_rfc2369_headers: true,
     send_welcome_message: false,
     send_goodbye_message: false,
     admin_notify_mchanges: false,
