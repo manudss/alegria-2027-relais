@@ -1,0 +1,18 @@
+<section class="db-wake" aria-live="polite">
+  <div class="db-wake__card">
+    <p class="db-wake__badge">Base de données</p>
+    <h1>La base se réveille</h1>
+    <p class="db-wake__text">
+      L’intranet reprend dans quelques secondes. La page demandée s’ouvrira toute seule dès que la
+      base répond, tu n’as rien à faire.
+    </p>
+    @if (attempts() > 0) {
+      <p class="db-wake__hint">
+        Toujours en attente ({{ attempts() }} vérification{{ attempts() > 1 ? 's' : '' }}).
+      </p>
+    }
+    <button tuiButton type="button" appearance="secondary" size="m" (click)="retryNow()">
+      Réessayer maintenant
+    </button>
+  </div>
+</section>
