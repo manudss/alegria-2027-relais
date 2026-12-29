@@ -7,8 +7,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * d'autre. La synchronisation lit cette table et écarte le membre du roster Mailman ; la ligne
  * reste en base, donc un désabonnement se voit et se défait sans passer par Mailman.
  */
-export class MailingListMemberChoices1793200000000 implements MigrationInterface {
-  name = 'MailingListMemberChoices1793200000000';
+export class MailingListMemberChoices1793400000000 implements MigrationInterface {
+  name = 'MailingListMemberChoices1793400000000';
 
   async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(
