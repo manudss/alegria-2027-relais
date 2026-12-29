@@ -210,6 +210,31 @@ export class NeonAuth {
     return { user, cookies, cookie };
   }
 
+  /**
+   * Echange le verificateur renvoye par le fournisseur contre une session.
+   *
+   * Meme chemin que le lien de connexion, sans le prefixe propre a ce lien : le
+   * retour d'un fournisseur social presente un verificateur different. L'appelant
+   * doit avoir consomme la preuve navigateur Alegria avant cet echange.
+   */
+  async exchangeSessionVerifier(verifier: unknown) {
+    if (isDurableAuthCanary()) return null;
+    if (!validMailValue(verifier)) return null;
+    const query = new URLSearchParams({ neon_auth_session_verifier: verifier, disableCookieCache: 'true' });
+    const response = await this.request(`get-session?${query}`, { proxy: true });
+    if ([400, 401, 403].includes(response.status)) return null;
+    if (!response.ok) throw new ServiceUnavailableException('Connexion par fournisseur indisponible.');
+    const cookies = browserCookies(response.headers);
+    const cookie = neonCookie(cookies.find((part) => part.startsWith(`${SESSION}=`))?.split(';')[0]);
+    if (!cookie) return null;
+    const user = await this.getSession(cookie).catch(() => null);
+    if (!user) {
+      await this.signOut(cookie).catch(() => undefined);
+      return null;
+    }
+    return { user, cookies, cookie };
+  }
+
   async getSession(cookie: string): Promise<NeonIdentity | null> {
     if (!cookie) return null;
     const response = await this.request('get-session?disableCookieCache=true', { cookie });

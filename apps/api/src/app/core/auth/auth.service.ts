@@ -4,6 +4,8 @@ import { Repository } from 'typeorm';
 import { User, UserRole } from '../entities';
 import { NeonAuth, managedIssuer, neonConfig, neonCookie, validMailValue, type NeonIdentity } from './neon-auth';
 import { MagicMailAttempt, newMagicAttempt, type MailSurface } from './magic-mail-attempt';
+import { googleEnabled, googleLinkVerifiedEmail } from './auth-social';
+import { emailVerificationEnabled } from './auth-verification';
 import { durableDemoSignInTarget, isDurableDemoEmail, isDurableAuthCanary, durableSignupEnabled, isDurableSignupAddress } from './ovh-durable-auth';
 
 @Injectable()
@@ -77,6 +79,81 @@ export class AuthService {
       this.logger.warn('Le fournisseur n’a pas confirmé une demande de courriel de connexion.');
     }
     return acknowledgement;
+  }
+
+  /**
+   * Demarre une connexion par fournisseur social depuis un ecran donne.
+   *
+   * La preuve navigateur est posee avant la redirection : au retour, la meme
+   * instance de navigateur doit la presenter, sinon aucune session n'est delivree.
+   */
+  async startSocialLogin(surface: MailSurface): Promise<{ url: string; cookie: string }> {
+    if (!googleEnabled()) throw new ServiceUnavailableException('Connexion par fournisseur non configurée.');
+    const { origin } = neonConfig();
+    const attempt = newMagicAttempt();
+    await this.magicAttempts.remember(attempt, SOCIAL_PROOF, surface);
+    const callback = new URL(`/api/auth/social/callback/${surface}`, origin);
+    callback.searchParams.set('attempt', attempt.id);
+    const url = await this.neon.startSocial('google', callback.href,
+      `${origin}${surface === 'mobile' ? '/m/login' : '/login'}?auth=google-error`);
+    return { url, cookie: attempt.cookie };
+  }
+
+  /**
+   * Retour du fournisseur : preuve navigateur, echange, puis compte Alegria.
+   * Une identite sans compte rattache est refusee, sauf regle explicite de
+   * rattachement par adresse verifiee.
+   */
+  async finishSocialLogin(verifier: unknown, attempt: unknown, header: string | undefined, surface: MailSurface) {
+    if (!googleEnabled()) return null;
+    const proof = await this.magicAttempts.take(attempt, header, surface);
+    if (proof !== SOCIAL_PROOF) return null;
+    const session = await this.neon.exchangeSessionVerifier(verifier);
+    if (!session) return null;
+    let user = await this.findApplicationUser(session.user);
+    if (!user && googleLinkVerifiedEmail()) user = await this.bindVerifiedEmail(session.user);
+    if (!user) {
+      await this.neon.signOut(session.cookie);
+      return null;
+    }
+    return session.cookies;
+  }
+
+  /**
+   * Rattache une identite sociale a un compte Alegria existant portant la meme
+   * adresse, quand le fournisseur la declare verifiee. Jamais de creation de
+   * compte, jamais d'adoption d'un compte deja rattache, jamais de droits en plus.
+   */
+  private async bindVerifiedEmail(identity: NeonIdentity) {
+    if (identity.emailVerified !== true) return null;
+    const rows: { id: number }[] = await this.users.query(
+      `UPDATE public.users u SET neon_auth_id = $1
+        WHERE u.id = (
+          SELECT id FROM public.users
+           WHERE lower(email) = lower($2) AND "isActive" AND neon_auth_id IS NULL
+           ORDER BY id
+           LIMIT 1)
+          AND u.neon_auth_id IS NULL
+        RETURNING u.id`,
+      [identity.id, identity.email]);
+    const [linked] = rows;
+    if (!Number.isSafeInteger(linked?.id) || linked.id <= 0) return null;
+    this.logger.warn(`Compte Alegria ${linked.id} rattaché à une identité Google vérifiée.`);
+    const roles = await this.userRoles.find({ where: { userId: linked.id }, relations: { role: true } });
+    return { id: linked.id, email: identity.email, roles: roles.map((row) => row.role.code) };
+  }
+
+  /**
+   * Demande d'envoi du lien de validation, pour l'adresse du compte connecte
+   * uniquement : jamais une adresse fournie par l'appelant.
+   */
+  async requestVerificationEmail(email: string, surface: MailSurface): Promise<void> {
+    if (!emailVerificationEnabled()) throw new ServiceUnavailableException('Validation d’adresse non configurée.');
+    const { origin } = neonConfig();
+    const address = email.trim().toLowerCase();
+    const account = await this.users.findOneBy({ email: address, isActive: true });
+    if (!account?.neonAuthId) return;
+    await this.neon.sendVerificationEmail(address, `${origin}/api/auth/verify-email/callback/${surface}`);
   }
 
   resetPassword(token: string, newPassword: string) {
@@ -158,3 +235,7 @@ export class AuthService {
     return { id: user.id, email: user.email, roles: roles.map((row) => row.role.code) };
   }
 }
+
+// Preuve stockee pour une tentative de connexion sociale : elle ne designe aucun
+// compte, le compte est resolu apres l'echange avec le fournisseur.
+const SOCIAL_PROOF = 'social:google';

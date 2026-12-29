@@ -10,6 +10,8 @@ import { authMailEnabled, validMailValue } from './neon-auth';
 import { durableSignupEnabled } from './ovh-durable-auth';
 import { testAccountPage } from './ovh-test-account-page';
 import { clearMagicAttempt, type MailSurface } from './magic-mail-attempt';
+import { googleEnabled } from './auth-social';
+import { emailVerificationEnabled } from './auth-verification';
 
 const dtoValidation = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, validationError: { target: false, value: false } });
 const resetCookieName = '__Secure-allegria.reset';
@@ -18,6 +20,11 @@ const clearReset = `${resetCookieName}=; ${resetCookieAttrs}; Max-Age=0`;
 
 function enabled() {
   if (!authMailEnabled()) throw new NotFoundException();
+}
+
+function mailSurface(surface: unknown): MailSurface {
+  if (surface === 'web' || surface === 'mobile') return surface;
+  throw new NotFoundException();
 }
 
 function loginPage(surface: string) {
@@ -175,5 +182,81 @@ export class AuthController {
       ? await this.authService.finishMagicLink(verifier, req.query['attempt'], req.headers.cookie, surface as MailSurface).catch(() => null) : null;
     if (cookies?.length) res.setHeader('Set-Cookie', [clearMagicAttempt, ...cookies]);
     res.redirect(303, cookies?.length ? (surface === 'mobile' ? '/m/' : '/accueil') : `${page}?auth=magic-error`);
+  }
+
+  /** Methodes reellement servies, pour que l'ecran n'affiche pas un bouton qui echouerait. */
+  @Public()
+  @Get('methods')
+  @Header('Cache-Control', 'private, no-store')
+  methods() {
+    const mail = authMailEnabled();
+    return {
+      password: true,
+      magicLink: mail,
+      passwordReset: mail,
+      google: googleEnabled(),
+      emailVerification: emailVerificationEnabled(),
+    };
+  }
+
+  /** Demarre la connexion Google : renvoie l'URL de consentement du fournisseur. */
+  @Public()
+  @Post('social/start')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ 'auth-mail': { limit: 10, ttl: 600000 } })
+  async startSocial(@Body() body: { surface?: unknown }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    if (!googleEnabled()) throw new NotFoundException();
+    assertAuthOrigin(req);
+    const surface = mailSurface(body?.surface);
+    const { url, cookie } = await this.authService.startSocialLogin(surface);
+    res.setHeader('Set-Cookie', cookie);
+    return { url };
+  }
+
+  /** Retour du fournisseur : meme controle de preuve navigateur que le lien par courriel. */
+  @Public()
+  @Get('social/callback/:surface')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  async socialCallback(@Param('surface') surface: string, @Req() req: Request, @Res() res: Response) {
+    if (!googleEnabled()) throw new NotFoundException();
+    const known = mailSurface(surface);
+    const cookies = !req.query['error']
+      ? await this.authService.finishSocialLogin(req.query['neon_auth_session_verifier'], req.query['attempt'], req.headers.cookie, known).catch(() => null)
+      : null;
+    if (cookies?.length) res.setHeader('Set-Cookie', [clearMagicAttempt, ...cookies]);
+    res.redirect(303, cookies?.length ? (known === 'mobile' ? '/m/' : '/accueil') : `${loginPage(known)}?auth=google-error`);
+  }
+
+  /** Retour du lien de validation : le fournisseur a valide, aucune session n'est delivree ici. */
+  @Public()
+  @Get('verify-email/callback/:surface')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  verifyEmailCallback(@Param('surface') surface: string, @Res() res: Response) {
+    const known = mailSurface(surface);
+    res.redirect(303, `${known === 'mobile' ? '/m/' : '/accueil'}?auth=verified`);
+  }
+
+  /** Renvoie le lien de validation, pour l'adresse du compte connecte uniquement. */
+  @Post('resend-verification')
+  @HttpCode(202)
+  @Header('Cache-Control', 'private, no-store')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ 'auth-mail': { limit: 3, ttl: 600000 } })
+  async resendVerification(
+    @Body() body: { surface?: unknown },
+    @Req() req: Request & { user?: { user?: { email?: string } } },
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    if (!emailVerificationEnabled()) throw new NotFoundException();
+    assertAuthOrigin(req);
+    const surface = mailSurface(body?.surface);
+    const email = req.user?.user?.email;
+    if (!email) throw new UnauthorizedException('Session requise.');
+    await this.authService.requestVerificationEmail(email, surface);
+    res.setHeader('Cache-Control', 'private, no-store');
   }
 }
