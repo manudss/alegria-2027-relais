@@ -454,6 +454,12 @@ export const appRoutes: Route[] = [
           import('./features/volunteer-missions/shifts-summary').then((m) => m.ShiftsSummaryPage),
       },
       {
+        path: 'mes-signalements',
+        title: 'Mes signalements',
+        loadComponent: () =>
+          import('./features/feedback/my-feedback.page').then((m) => m.MyFeedbackPage),
+      },
+      {
         path: 'incidents',
         title: 'Incidents et demandes',
         loadComponent: () => import('./pages/incidents').then((m) => m.Incidents),

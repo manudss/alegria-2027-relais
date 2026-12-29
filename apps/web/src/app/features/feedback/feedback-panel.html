@@ -1,0 +1,147 @@
+<section
+  class="fb-panel"
+  [class.fb-panel--anchored]="!position()"
+  [style]="positionStyle()"
+  role="dialog"
+  aria-modal="false"
+  aria-labelledby="fb-title"
+  data-feedback-ui
+>
+  <header
+    class="fb-head"
+    tabindex="0"
+    role="button"
+    aria-label="Déplacer le panneau : flèches pour le déplacer, Origine pour revenir au bord droit"
+    (pointerdown)="startDrag($event)"
+    (pointermove)="moveDrag($event)"
+    (pointerup)="endDrag($event)"
+    (pointercancel)="endDrag($event)"
+    (keydown)="moveWithKeyboard($event)"
+  >
+    <span class="fb-grip" aria-hidden="true">⠿</span>
+    <h2 id="fb-title" class="fb-title">Signaler ou suggérer</h2>
+    <button
+      tuiIconButton
+      type="button"
+      appearance="flat"
+      size="s"
+      iconStart="@tui.x"
+      aria-label="Fermer le panneau"
+      (click)="close()"
+    ></button>
+  </header>
+
+  @if (sent(); as reference) {
+  <div class="fb-done" role="status">
+    <p class="fb-done-title">Signalement {{ reference }} envoyé.</p>
+    <p>Merci, l’équipe le regarde.</p>
+    <div class="fb-actions">
+      @if (mode() === 'app') {
+      <a tuiButton size="s" routerLink="/mes-signalements" (click)="close()">Mes signalements</a>
+      }
+      <button tuiButton type="button" appearance="secondary" size="s" (click)="close()">
+        Fermer
+      </button>
+    </div>
+  </div>
+  } @else {
+  <form class="fb-form" (submit)="submit($event)" novalidate>
+    <div class="fb-kinds" role="radiogroup" aria-label="Type de signalement">
+      @for (k of kinds; track k) {
+      <button
+        type="button"
+        role="radio"
+        class="fb-kind"
+        [class.fb-kind--on]="kind() === k"
+        [attr.aria-checked]="kind() === k"
+        (click)="setKind(k)"
+      >
+        {{ kindLabels[k] }}
+      </button>
+      }
+    </div>
+
+    <label class="fb-label" for="fb-body">Votre message</label>
+    <textarea
+      #bodyField
+      id="fb-body"
+      class="fb-body"
+      rows="4"
+      required
+      [attr.maxlength]="bodyMax"
+      [value]="body()"
+      aria-describedby="fb-hint"
+      (input)="body.set($any($event.target).value)"
+    ></textarea>
+    <p id="fb-hint" class="fb-hint">
+      {{ hint() }} <span class="fb-count">{{ body().trim().length }}/{{ bodyMax }}</span>
+    </p>
+
+    <p class="fb-label">Capture de la page</p>
+    <div class="fb-capture">
+      @if (capturing()) {
+      <p class="fb-muted">Capture en cours…</p>
+      } @else if (screenshot(); as shot) {
+      <img class="fb-shot" [src]="shot" alt="Aperçu de la capture de la page" />
+      <p class="fb-muted">Champs santé et familles masqués.</p>
+      <button type="button" class="fb-link" (click)="removeScreenshot()">Retirer</button>
+      } @else {
+      <p class="fb-muted">Aucune capture pour l’instant.</p>
+      }
+      @if (screenCapture) {
+      <button type="button" class="fb-link" [disabled]="capturing()" (click)="takeScreen()">
+        Prendre une capture d’écran…
+      </button>
+      }
+    </div>
+
+    <label class="fb-label" for="fb-email">Votre adresse de réponse</label>
+    <input
+      id="fb-email"
+      class="fb-input"
+      type="email"
+      autocomplete="email"
+      [value]="email()"
+      [attr.required]="mode() === 'public'"
+      (input)="email.set($any($event.target).value)"
+    />
+    <label class="fb-check">
+      <input type="checkbox" [checked]="notify()" (change)="notify.set($any($event.target).checked)" />
+      Me tenir au courant par e-mail
+    </label>
+
+    <details class="fb-context">
+      <summary>Contexte joint automatiquement</summary>
+      <p class="fb-muted">{{ contextSummary() }}</p>
+      <p class="fb-muted">
+        Page, droits, navigateur, version et trois dernières erreurs. Aucune donnée de participant,
+        de famille ni de santé.
+      </p>
+    </details>
+
+    <!-- Champ piège : invisible pour une personne, rempli par un robot. -->
+    <input
+      class="fb-trap"
+      type="text"
+      tabindex="-1"
+      autocomplete="off"
+      aria-hidden="true"
+      [value]="website()"
+      (input)="website.set($any($event.target).value)"
+    />
+
+    @if (error()) {
+    <p class="fb-error" role="alert">{{ error() }}</p>
+    }
+
+    <div class="fb-actions">
+      <button tuiButton type="button" appearance="secondary" size="s" (click)="close()">
+        Annuler
+      </button>
+      <button tuiButton type="submit" size="s" [disabled]="!canSend()">
+        {{ sending() ? 'Envoi…' : 'Envoyer' }}
+      </button>
+    </div>
+  </form>
+  }
+</section>

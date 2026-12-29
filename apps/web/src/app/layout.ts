@@ -29,6 +29,7 @@ import { AuthService } from './core/auth.service';
 import { MyAccessService } from './core/my-access.service';
 import { AppearanceToggle } from '@mej-allegria/appearance';
 import { LoadingSkeletonComponent } from './shared/loading-skeleton.component';
+import { FeedbackButton } from './features/feedback/feedback-button';
 import { PAGE_HELP } from './shared/page-help';
 import { TuiNavigation } from '@taiga-ui/layout';
 import { NgTemplateOutlet } from "@angular/common";
@@ -39,6 +40,7 @@ import { TuiAvatar, TuiChevron, TuiFade } from "@taiga-ui/kit";
   standalone: true,
   imports: [
     AppearanceToggle,
+    FeedbackButton,
     NgTemplateOutlet,
     RouterLink,
     RouterLinkActive,

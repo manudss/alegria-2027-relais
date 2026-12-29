@@ -1309,3 +1309,96 @@ export interface MailingListArchiveMessage {
   body: string;
   attachments: readonly string[];
 }
+
+// ——— Signaler / Suggérer ————————————————————————————————————————————————
+export type FeedbackKind = 'BUG' | 'SUGGESTION' | 'QUESTION';
+export type FeedbackStatus = 'NEW' | 'IN_PROGRESS' | 'FIXED' | 'REJECTED';
+
+export const FEEDBACK_KIND_LABELS: Record<FeedbackKind, string> = {
+  BUG: 'Bug',
+  SUGGESTION: 'Suggestion',
+  QUESTION: 'Question',
+};
+
+/** Le message d'aide du champ suit le type choisi. */
+export const FEEDBACK_BODY_HINTS: Record<FeedbackKind, string> = {
+  BUG: 'Décrivez ce qui se passe, en une ou deux phrases.',
+  SUGGESTION: 'Décrivez l’idée et ce qu’elle changerait, en une ou deux phrases.',
+  QUESTION: 'Posez votre question, en une ou deux phrases.',
+};
+
+export interface FeedbackContextView {
+  routeTitle?: string;
+  module?: string;
+  scope?: string;
+  roles?: string[];
+  browser?: string;
+  platform?: string;
+  language?: string;
+  viewportWidth?: number;
+  mobile?: boolean;
+  errors?: { status: number; url: string; code?: string; at: string }[];
+}
+
+export interface FeedbackRow {
+  id: number;
+  ref: string;
+  kind: FeedbackKind;
+  body: string;
+  status: FeedbackStatus;
+  /** Libellé déjà adapté au type : Corrigé, Retenu, Répondu, Refusé… */
+  statusLabel: string;
+  pagePath: string;
+  reporterName: string;
+  reporterEmail: string;
+  voteCount: number;
+  hasScreenshot: boolean;
+  adminReply: string | null;
+  repliedAt: string | null;
+  createdAt: string;
+  mine: boolean;
+  votedByMe: boolean;
+}
+
+export interface FeedbackEventView {
+  type: string;
+  fromStatus: FeedbackStatus | null;
+  toStatus: FeedbackStatus | null;
+  note: string | null;
+  at: string;
+  actor: string;
+}
+
+export interface FeedbackDetail extends FeedbackRow {
+  appVersion: string;
+  context: FeedbackContextView;
+  events: FeedbackEventView[];
+  screenshot: { filename: string; mimeType: string; byteSize: number } | null;
+  notifyReporter: boolean;
+}
+
+export interface FeedbackListResult {
+  rows: FeedbackRow[];
+  total: number;
+  newCount: number;
+}
+
+export interface FeedbackCreated {
+  id: number;
+  ref: string;
+}
+
+export interface FeedbackCreatePayload {
+  kind: FeedbackKind;
+  body: string;
+  pagePath?: string;
+  appVersion?: string;
+  context?: FeedbackContextView;
+  replyEmail?: string;
+  replyName?: string;
+  notify?: boolean;
+  /** Champ piège : toujours vide pour une personne. */
+  website?: string;
+  /** Capture au format data URL, une seule image. */
+  screenshot?: string;
+}
