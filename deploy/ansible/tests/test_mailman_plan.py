@@ -82,6 +82,22 @@ class TestMailmanPlan(unittest.TestCase):
         self.assertEqual(compose['services']['core']['env_file'],
                          [{'path': '/opt/alegria-managed/mailman/core.env', 'format': 'raw'}])
 
+    def test_core_starts_on_the_persistent_configuration(self):
+        core = plan(spec())['compose']['services']['core']
+        # La configuration qui porte l'archiveur doit vivre sur le volume, pas dans l'image :
+        # /etc/mailman.cfg est regenere a chaque demarrage.
+        self.assertEqual(core['environment'],
+                         {'MAILMAN_CONFIG_FILE': '/opt/mailman/var/etc/mailman.cfg'})
+        self.assertEqual(core['command'],
+                         ['/bin/sh', '/usr/local/bin/alegria-mailman-config.sh'])
+        binds = [volume for volume in core['volumes'] if isinstance(volume, dict)]
+        self.assertEqual([entry['source'] for entry in binds],
+                         ['/opt/alegria-managed/mailman/mailman-config.sh'])
+        self.assertEqual([entry['target'] for entry in binds],
+                         ['/usr/local/bin/alegria-mailman-config.sh'])
+        self.assertTrue(all(entry['read_only'] for entry in binds))
+        self.assertIn('core-var:/opt/mailman/var', core['volumes'])
+
     def test_output_never_carries_a_secret(self):
         rendered = json.dumps(plan(spec()), sort_keys=True)
         self.assertNotIn(PASSWORD, rendered)

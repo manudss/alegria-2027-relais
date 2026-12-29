@@ -111,6 +111,16 @@ La lecture est réservée aux membres de la liste — les destinataires calculé
 responsables compris — et l'ingestion est fermée par défaut tant que
 `ALEGRIA_MAILMAN_ARCHIVER_SECRET` n'est pas posé.
 
+Côté serveur de mail, l'archiveur « prototype » du noyau Mailman écrit chaque message
+accepté dans une Maildir par liste, sous `/opt/mailman/var/archives/prototype` (volume du
+noyau, donc persistant). Le noyau ne lit jamais ces fichiers : une pompe sur l'hôte
+(`deploy/ansible/preprod-mailman-archiver.yml`, programme `deploy/mailman/archiver/pump.py`)
+les pousse vers l'intranet toutes les minutes, puis les déplace dans `archived/`. Un message
+qui échoue dix fois part en quarantaine dans `failed/` avec une ligne de journal, et les deux
+sous-dossiers sont élagués après 30 et 90 jours : la Maildir ne grossit pas sans fin. Le
+secret partagé naît sur l'hôte (`/etc/alegria-archiver/secret`, root 0600) et l'adresse de
+l'API se relit dans le Caddyfile à chaque passage, pour suivre une bascule de candidat.
+
 Contrat de l'archiveur : en-tête `x-alegria-archiver: <secret>` et corps JSON
 `{ list, messageId, inReplyTo?, subject, from, fromName?, date, body, attachments? }`, où `list`
 est la partie locale (`test-logistique`) ou l'adresse complète. L'envoi est idempotent sur

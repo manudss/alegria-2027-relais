@@ -74,6 +74,35 @@ class TestRendering(Fixture):
         self.assertEqual(lines['ALEGRIA_MAILMAN_WRITE_ENABLED'], 'true')
         self.assertEqual(lines['ALEGRIA_MAILMAN_SYNC_ENABLED'], 'true')
 
+    def test_secret_de_la_pompe_absent_laisse_l_ingestion_fermee(self):
+        text = candidate.render_mailman_env(REST_FIXTURE, None)
+        lines = dict(line.split('=', 1) for line in text.splitlines())
+        self.assertNotIn(candidate.ARCHIVER_VARIABLE, lines)
+        self.assertEqual(set(lines), set(candidate.CONTRACT) | {candidate.PASSWORD_VARIABLE})
+
+    def test_secret_de_la_pompe_lu_sur_l_hote(self):
+        with tempfile.NamedTemporaryFile('w', delete=False) as stream:
+            stream.write('s' * 48 + '\n')
+            path = Path(stream.name)
+        try:
+            os.chmod(path, 0o600)
+            text = candidate.render_mailman_env(REST_FIXTURE, candidate.read_archiver_secret(path))
+            lines = dict(line.split('=', 1) for line in text.splitlines())
+            self.assertEqual(lines[candidate.ARCHIVER_VARIABLE], 's' * 48)
+        finally:
+            path.unlink()
+
+    def test_secret_de_la_pompe_trop_ouvert_refuse(self):
+        with tempfile.NamedTemporaryFile('w', delete=False) as stream:
+            stream.write('s' * 48 + '\n')
+            path = Path(stream.name)
+        try:
+            os.chmod(path, 0o644)
+            with self.assertRaises(candidate.Refused):
+                candidate.read_archiver_secret(path)
+        finally:
+            path.unlink()
+
     def test_compose_porte_les_deux_fichiers_et_le_reseau_mailman(self):
         text = candidate.render_compose(candidate.TEMPLATE.read_text(encoding='utf-8'), PROJECT, DIGEST,
                                         18093, '/opt/partage/runtime.env',

@@ -1,0 +1,163 @@
+---
+# Pompe d'archives des listes : installe sur l'hote le programme qui vide la Maildir de
+# l'archiveur Mailman vers l'intranet, et le fait tourner toutes les minutes.
+#
+# Rien n'est ecrit depuis GitHub : le secret partage est tire sur l'hote au premier passage,
+# en root 0600, et le noyau comme l'API le lisent la. La pompe lit l'adresse de l'API dans le
+# Caddyfile a chaque passage : une bascule de candidat ne demande aucune reinstallation.
+- name: Poser la pompe d'archives des listes
+  hosts: alegria
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  serial: 1
+  vars:
+    alegria_archiver_root: /opt/alegria-archiver
+    alegria_archiver_secret_dir: /etc/alegria-archiver
+    # Le volume nomme du noyau : c'est la que l'archiveur « prototype » ecrit sa Maildir.
+    alegria_archiver_spool: /var/lib/docker/volumes/alegria-target-mailman_core-var/_data/archives
+    alegria_caddyfile: /etc/caddy/Caddyfile
+    alegria_archiver_interval: '60s'
+  tasks:
+    - name: Exiger un noyau installe et un Caddyfile en place
+      ansible.builtin.stat:
+        path: '{{ item }}'
+      loop:
+        - '{{ alegria_archiver_spool }}'
+        - '{{ alegria_caddyfile }}'
+      register: alegria_archiver_inputs
+
+    - name: Refuser un hote qui n a pas ces deux chemins
+      ansible.builtin.assert:
+        that: alegria_archiver_inputs.results | rejectattr('stat.exists') | list | length == 0
+        fail_msg: >-
+          Refus : {{ alegria_archiver_inputs.results | rejectattr('stat.exists')
+          | map(attribute='item') | join(', ') }} absent. Rien n a ete pose.
+        quiet: true
+
+    - name: Creer le repertoire du programme
+      ansible.builtin.file:
+        path: '{{ alegria_archiver_root }}'
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: Creer le repertoire du secret
+      ansible.builtin.file:
+        path: '{{ alegria_archiver_secret_dir }}'
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+
+    # Le secret nait sur l'hote : il ne traverse ni GitHub ni une sortie Ansible. Il est
+    # partage par la pompe et par l'API, qui le recoit par l'environnement du conteneur.
+    - name: Tirer le secret partage s il manque
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          umask 077
+          if [ ! -s {{ alegria_archiver_secret_dir }}/secret ]; then
+            python3 -c 'import secrets; print(secrets.token_urlsafe(48))' > {{ alegria_archiver_secret_dir }}/secret
+          fi
+          chown root:root {{ alegria_archiver_secret_dir }}/secret
+          chmod 0600 {{ alegria_archiver_secret_dir }}/secret
+        creates: '{{ alegria_archiver_secret_dir }}/secret'
+
+    - name: Poser le programme de la pompe
+      ansible.builtin.copy:
+        src: '{{ playbook_dir }}/../mailman/archiver/pump.py'
+        dest: '{{ alegria_archiver_root }}/pump.py'
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: Poser le lanceur qui resout l adresse de l API
+      ansible.builtin.copy:
+        dest: '{{ alegria_archiver_root }}/run.sh'
+        owner: root
+        group: root
+        mode: '0700'
+        content: |
+          #!/bin/sh
+          # Une bascule change le port du candidat servi : l'adresse se relit dans le
+          # Caddyfile a chaque passage, sinon la pompe viserait un conteneur arrete.
+          set -eu
+          port=$(grep -o '127\.0\.0\.1:1809[0-9]' {{ alegria_caddyfile }} | cut -d: -f2 | sort -u | head -n 1)
+          if [ -z "$port" ]; then
+            echo "aucun amont de preproduction dans {{ alegria_caddyfile }}" >&2
+            exit 1
+          fi
+          ALEGRIA_ARCHIVE_ROOT={{ alegria_archiver_spool }}
+          ALEGRIA_ARCHIVE_API="http://127.0.0.1:$port/api/mailing-lists/archive"
+          ALEGRIA_ARCHIVE_SECRET_FILE={{ alegria_archiver_secret_dir }}/secret
+          export ALEGRIA_ARCHIVE_ROOT ALEGRIA_ARCHIVE_API ALEGRIA_ARCHIVE_SECRET_FILE
+          exec python3 {{ alegria_archiver_root }}/pump.py --once
+
+    - name: Poser le service de la pompe
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/alegria-mailman-archiver.service
+        mode: '0644'
+        owner: root
+        group: root
+        content: |
+          [Unit]
+          Description=Pompe d'archives des listes de diffusion
+          After=docker.service
+          Requires=docker.service
+
+          [Service]
+          Type=oneshot
+          User=root
+          # Le volume du noyau n'est lisible que par root : la pompe lit les fichiers bruts
+          # et les deplace hors de la Maildir.
+          ExecStart=/bin/sh {{ alegria_archiver_root }}/run.sh
+          # Un passage en echec reste visible dans le journal du service ; la pompe garde le
+          # message dans la Maildir et le reprend au passage suivant.
+          TimeoutStartSec=120
+
+    - name: Poser la minuterie de la pompe
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/alegria-mailman-archiver.timer
+        mode: '0644'
+        owner: root
+        group: root
+        content: |
+          [Unit]
+          Description=Passage de la pompe d'archives des listes
+
+          [Timer]
+          OnBootSec=2min
+          OnUnitActiveSec={{ alegria_archiver_interval }}
+          AccuracySec=15s
+          Persistent=true
+
+          [Install]
+          WantedBy=timers.target
+
+    - name: Activer et demarrer la minuterie
+      ansible.builtin.systemd:
+        name: alegria-mailman-archiver.timer
+        state: started
+        enabled: true
+        daemon_reload: true
+
+    # Premier passage de controle : il peut echouer legitimement tant que le secret n'est pas
+    # pose dans l'environnement de l'API (route fermee par defaut). Le compte rendu le dit.
+    - name: Lancer un premier passage de controle
+      ansible.builtin.command:
+        argv: ['/bin/sh', '{{ alegria_archiver_root }}/run.sh']
+      register: alegria_archiver_first_pass
+      changed_when: false
+      failed_when: false
+
+    - name: Rapporter la pompe installee
+      ansible.builtin.debug:
+        msg:
+          service: alegria-mailman-archiver.service
+          timer: alegria-mailman-archiver.timer
+          spool: '{{ alegria_archiver_spool }}'
+          secret: '{{ alegria_archiver_secret_dir }}/secret'
+          premier_passage_rc: '{{ alegria_archiver_first_pass.rc }}'
+          premier_passage_journal: '{{ alegria_archiver_first_pass.stdout_lines | default([], true) | join(" | ") }}'

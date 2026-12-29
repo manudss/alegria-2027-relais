@@ -33,6 +33,11 @@ FIRST_PORT = 18093
 LAST_PORT = 18099
 REST_KEY = 'MAILMAN_REST_PASSWORD'
 PASSWORD_VARIABLE = 'ALEGRIA_MAILMAN_CORE_PASSWORD'
+# Secret partage entre la pompe d'archives de l'hote et la route d'ingestion de l'intranet.
+# Il nait sur l'hote (role de la pompe) et ne traverse jamais GitHub : quand il est absent,
+# le bloc ne le porte pas et l'ingestion reste fermee, comme aujourd'hui.
+ARCHIVER_SECRET_FILE = '/etc/alegria-archiver/secret'
+ARCHIVER_VARIABLE = 'ALEGRIA_MAILMAN_ARCHIVER_SECRET'
 PLACEHOLDERS = ('exemple', 'example', 'change', 'motdepasse', 'password', 'remplacer', 'todo', 'xxxx')
 CONTRACT = {
     'ALEGRIA_MAILMAN_MODE': 'preproduction',
@@ -93,9 +98,26 @@ def read_rest_password(path):
     return password
 
 
-def render_mailman_env(password):
+def read_archiver_secret(path=ARCHIVER_SECRET_FILE):
+    """Secret de la pompe, lu sur l'hote. Absent : None, l'ingestion reste fermee."""
+    path = Path(path)
+    if not path.exists():
+        return None
+    need(path.is_file() and not path.is_symlink(), 'secret de la pompe absent ou lien symbolique')
+    info = path.stat()
+    need(stat.S_ISREG(info.st_mode), 'le secret de la pompe n est pas un fichier regulier')
+    need(info.st_nlink == 1, 'le secret de la pompe a plusieurs liens')
+    need(not info.st_mode & 0o077, 'le secret de la pompe est lisible par un autre compte que root')
+    value = path.read_text(encoding='utf-8').strip()
+    need(len(value) >= 32, 'secret de la pompe trop court sur l hote')
+    return value
+
+
+def render_mailman_env(password, archiver_secret=None):
     need(len(password) >= 16, 'mot de passe REST trop court')
     block = {**CONTRACT, PASSWORD_VARIABLE: password}
+    if archiver_secret is not None:
+        block[ARCHIVER_VARIABLE] = archiver_secret
     return ''.join(f'{key}={block[key]}\n' for key in sorted(block))
 
 
@@ -137,7 +159,8 @@ def write_new(path, text, mode):
     return path
 
 
-def prepare(root, project, image, port, runtime_env, mailman_core_env, socket_dir, template=None):
+def prepare(root, project, image, port, runtime_env, mailman_core_env, socket_dir, template=None,
+            archiver_secret_file=ARCHIVER_SECRET_FILE):
     root = Path(root)
     need(root.is_dir() and not root.is_symlink(), 'repertoire du candidat absent')
     need(not root.stat().st_mode & 0o077, 'repertoire du candidat trop ouvert')
@@ -149,7 +172,7 @@ def prepare(root, project, image, port, runtime_env, mailman_core_env, socket_di
     compose_path = root / 'compose.yml'
     mailman_path = root / 'mailman.env'
     compose = render_compose(template_text, project, image, port, runtime_env, mailman_path, socket_dir)
-    mailman = render_mailman_env(password)
+    mailman = render_mailman_env(password, read_archiver_secret(archiver_secret_file))
     write_new(compose_path, compose, 0o644)
     try:
         write_new(mailman_path, mailman, 0o600)
@@ -171,11 +194,13 @@ def main(argv=None):
     render.add_argument('--mailman-core-env', required=True)
     render.add_argument('--socket-dir', required=True)
     render.add_argument('--template')
+    render.add_argument('--archiver-secret', default=ARCHIVER_SECRET_FILE)
     arguments = parser.parse_args(argv)
     try:
         compose, mailman = prepare(arguments.root, arguments.project, arguments.image,
                                    arguments.port, arguments.runtime_env, arguments.mailman_core_env,
-                                   arguments.socket_dir, arguments.template)
+                                   arguments.socket_dir, arguments.template,
+                                   arguments.archiver_secret)
     except Refused as error:
         print('refus : ' + str(error), file=sys.stderr)
         return 2

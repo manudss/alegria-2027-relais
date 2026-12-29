@@ -36,6 +36,10 @@ TIMEOUT_SECONDS = int(os.environ.get('ALEGRIA_ARCHIVE_TIMEOUT_SECONDS', '15'))
 # Un message qui echoue sans arret (contrat refuse, message illisible) ne doit pas tourner
 # indefiniment : il part en quarantaine apres ce nombre de passages, avec une ligne de journal.
 MAX_ATTEMPTS = int(os.environ.get('ALEGRIA_ARCHIVE_MAX_ATTEMPTS', '10'))
+# Les copies deja poussees et les quarantaines ne restent pas : sans rotation la Maildir
+# grossirait sans fin sur le disque de l'hote. L'intranet garde l'archive qui compte.
+ARCHIVED_RETENTION_DAYS = int(os.environ.get('ALEGRIA_ARCHIVE_RETENTION_DAYS', '30'))
+FAILED_RETENTION_DAYS = int(os.environ.get('ALEGRIA_ARCHIVE_FAILED_RETENTION_DAYS', '90'))
 
 
 def log(message):
@@ -170,6 +174,31 @@ def record_failure(path, list_dir, attempts, reason):
     write_attempts(list_dir, attempts)
 
 
+def rotate(list_dir):
+    """Retire les copies archivees et les quarantaines plus vieilles que leur delai."""
+    now = time.time()
+    removed = {}
+    for subdir, days in (('archived', ARCHIVED_RETENTION_DAYS), ('failed', FAILED_RETENTION_DAYS)):
+        directory = os.path.join(list_dir, subdir)
+        if not os.path.isdir(directory):
+            continue
+        cutoff = now - days * 86400
+        count = 0
+        for name in sorted(os.listdir(directory)):
+            path = os.path.join(directory, name)
+            try:
+                if os.path.isfile(path) and os.path.getmtime(path) < cutoff:
+                    os.remove(path)
+                    count += 1
+            except OSError as error:
+                log(f'impossible de retirer {path}: {error}')
+        if count:
+            removed[subdir] = count
+    if removed:
+        log('rotation ' + list_dir + ': '
+            + ', '.join(f'{count} {subdir}' for subdir, count in sorted(removed.items())))
+
+
 def pass_once(key):
     prototype = os.path.join(ARCHIVE_ROOT, 'prototype')
     if not os.path.isdir(prototype):
@@ -198,6 +227,7 @@ def pass_once(key):
             except Exception as error:  # noqa: BLE001 - un message illisible ne bloque pas le lot
                 record_failure(path, list_dir, attempts, f'message illisible: {error}')
         write_attempts(list_dir, attempts)
+        rotate(list_dir)
     return posted
 
 
