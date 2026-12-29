@@ -32,7 +32,10 @@ import {
   readVolunteerListOrganization,
 } from './volunteer-list-source';
 import type {
+  ArchiveMessageDto,
   CreateMailingListDto,
+  MailingListArchiveMessage,
+  MailingListArchiveThread,
   MailingListChoice,
   MailingListDirectory,
   MailingListMembers,
@@ -227,6 +230,126 @@ export class MailingListsService {
       preview: (spec) => core.preview(spec),
       reconcile: (spec) => core.reconcile(spec),
     };
+  }
+
+  /**
+   * Enregistre un message accepte par une liste. Idempotent : le meme identifiant de message
+   * n'entre qu'une fois, ce qui rend les nouvelles tentatives de l'archiveur sans effet.
+   */
+  async ingestArchive(dto: ArchiveMessageDto): Promise<{ stored: boolean }> {
+    const raw = (dto.list ?? '').trim().toLowerCase();
+    const localPart = raw.includes('@') ? raw.slice(0, raw.indexOf('@')) : raw;
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(localPart)) {
+      throw new BadRequestException('liste-inconnue');
+    }
+    const config = (await this.readConfigs()).find(
+      (row) => row.localPart.toLowerCase() === localPart,
+    );
+    if (!config) throw new NotFoundException('liste-inconnue');
+
+    const messageId = this.bounded(dto.messageId, 255, 'identifiant de message manquant');
+    const subject = this.bounded(dto.subject, 500, null) ?? '(sans sujet)';
+    const from = this.bounded(dto.from, 320, 'expediteur manquant') as string;
+    if (!from.includes('@')) throw new BadRequestException('expediteur-invalide');
+    const sentAt = new Date(dto.date);
+    if (Number.isNaN(sentAt.getTime())) throw new BadRequestException('date-invalide');
+    // Le corps est ce qui a ete ecrit : garde tel quel, borne pour ne pas absorber un envoi aberrant.
+    const body = typeof dto.body === 'string' ? dto.body.slice(0, 200_000) : '';
+    const inReplyTo = this.bounded(dto.inReplyTo, 255, null);
+    const fromName = this.bounded(dto.fromName, 200, null);
+    const attachments = (dto.attachments ?? [])
+      .filter((name): name is string => typeof name === 'string' && name.trim().length > 0)
+      .slice(0, 20)
+      .map((name) => name.trim().slice(0, 200));
+
+    let threadId = messageId as string;
+    if (inReplyTo) {
+      const parent = (await this.dataSource.query(
+        `SELECT thread_id AS "threadId" FROM public.mailing_list_archives
+          WHERE list_id = $1::int AND message_id = $2::varchar`,
+        [config.id, inReplyTo],
+      )) as { threadId: string }[];
+      if (parent[0]) threadId = parent[0].threadId;
+    }
+    const inserted = (await this.dataSource.query(
+      `INSERT INTO public.mailing_list_archives
+         (list_id, message_id, thread_id, in_reply_to, subject, from_address, from_name,
+          sent_at, body, attachment_names)
+       VALUES ($1::int, $2::varchar, $3::varchar, $4::varchar, $5::text, $6::varchar,
+               $7::varchar, $8::timestamptz, $9::text, $10::text[])
+       ON CONFLICT (list_id, message_id) DO NOTHING
+       RETURNING id`,
+      [
+        config.id,
+        messageId,
+        threadId,
+        inReplyTo,
+        subject,
+        from.toLowerCase(),
+        fromName,
+        sentAt.toISOString(),
+        body,
+        attachments,
+      ],
+    )) as { id: number }[];
+    return { stored: inserted.length > 0 };
+  }
+
+  /** Fils d'une liste, du plus recent au plus ancien. Reserve aux membres de cette liste. */
+  async archiveThreads(userId: number, listId: number): Promise<MailingListArchiveThread[]> {
+    await this.assertListMember(userId, listId);
+    return (await this.dataSource.query(
+      `SELECT thread_id AS "threadId",
+              (array_agg(subject ORDER BY sent_at))[1] AS subject,
+              max(sent_at) AS "lastAt",
+              count(*)::int AS count,
+              (array_agg(from_address ORDER BY sent_at DESC))[1] AS "lastFrom"
+         FROM public.mailing_list_archives
+        WHERE list_id = $1::int
+        GROUP BY thread_id
+        ORDER BY max(sent_at) DESC
+        LIMIT 100`,
+      [listId],
+    )) as MailingListArchiveThread[];
+  }
+
+  /** Messages d'un fil, dans l'ordre. Reserve aux membres de cette liste. */
+  async archiveThread(
+    userId: number,
+    listId: number,
+    threadId: string,
+  ): Promise<MailingListArchiveMessage[]> {
+    await this.assertListMember(userId, listId);
+    return (await this.dataSource.query(
+      `SELECT message_id AS "messageId", from_address AS "from", from_name AS "fromName",
+              subject, sent_at AS "sentAt", body, attachment_names AS attachments
+         FROM public.mailing_list_archives
+        WHERE list_id = $1::int AND thread_id = $2::varchar
+        ORDER BY sent_at ASC
+        LIMIT 500`,
+      [listId, threadId.slice(0, 255)],
+    )) as MailingListArchiveMessage[];
+  }
+
+  /** Un champ texte borne, ou la valeur par defaut si le champ est vide. */
+  private bounded(value: unknown, limit: number, fallback: string | null): string | null {
+    if (typeof value !== 'string' || !value.trim()) {
+      if (fallback === null) return null;
+      throw new BadRequestException(fallback);
+    }
+    return value.trim().slice(0, limit);
+  }
+
+  /** Membres et responsables d'une liste seulement : les archives ne sont pas publiques. */
+  private async assertListMember(userId: number, listId: number): Promise<void> {
+    const volunteerId = await this.volunteerOfUser(userId);
+    if (volunteerId === null) throw new ForbiddenException('compte-sans-benevole');
+    await this.readConfig(listId);
+    const projection = await this.project();
+    const email = (await this.readVerifiedAddresses()).get(volunteerId) ?? null;
+    if (!this.isRecipient(projection.specs.get(listId), email)) {
+      throw new ForbiddenException('hors-audience');
+    }
   }
 
   /**

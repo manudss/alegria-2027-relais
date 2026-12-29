@@ -171,3 +171,51 @@ export interface MailingListDirectory {
   domain: string | null;
   nodes: MailingListDirectoryNode[];
 }
+
+/** Ce que l'archiveur de Mailman pousse pour un message accepté par une liste. */
+export class ArchiveMessageDto {
+  @ApiProperty({ example: 'alegria-logistique', description: 'Liste, partie locale ou adresse' })
+  list!: string;
+
+  @ApiProperty({ example: '<abc@listes.example>' })
+  messageId!: string;
+
+  @ApiPropertyOptional({ example: '<def@listes.example>' })
+  inReplyTo?: string;
+
+  @ApiProperty({ example: 'Rangement du matériel' })
+  subject!: string;
+
+  @ApiProperty({ example: 'benevole@example.test' })
+  from!: string;
+
+  @ApiPropertyOptional({ example: 'Camille Martin' })
+  fromName?: string;
+
+  @ApiProperty({ example: '2026-12-29T09:00:00Z' })
+  date!: string;
+
+  @ApiProperty({ description: 'Corps texte du message, sans pièce jointe' })
+  body!: string;
+
+  @ApiPropertyOptional({ type: [String], example: ['plan.pdf'] })
+  attachments?: string[];
+}
+
+export interface MailingListArchiveThread {
+  threadId: string;
+  subject: string;
+  lastAt: string;
+  count: number;
+  lastFrom: string;
+}
+
+export interface MailingListArchiveMessage {
+  messageId: string;
+  from: string;
+  fromName: string | null;
+  subject: string;
+  sentAt: string;
+  body: string;
+  attachments: string[];
+}

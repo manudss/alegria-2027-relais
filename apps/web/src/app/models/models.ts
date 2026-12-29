@@ -1249,3 +1249,37 @@ export interface MailingListDirectory {
   domain: string | null;
   nodes: readonly MailingListDirectoryNode[];
 }
+
+/** Mes listes et mon choix, tels que le serveur les rend au bénévole connecté. */
+export type MailingListChoice = 'immediate' | 'digest' | 'left';
+
+export interface MyMailingList {
+  id: number;
+  teamName: string;
+  address: string | null;
+  role: 'team' | 'broadcast';
+  state: MailingListChoice;
+}
+
+export interface MyMailingLists {
+  volunteer: boolean;
+  lists: readonly MyMailingList[];
+}
+
+export interface MailingListArchiveThread {
+  threadId: string;
+  subject: string;
+  lastAt: string;
+  count: number;
+  lastFrom: string;
+}
+
+export interface MailingListArchiveMessage {
+  messageId: string;
+  from: string;
+  fromName: string | null;
+  subject: string;
+  sentAt: string;
+  body: string;
+  attachments: readonly string[];
+}

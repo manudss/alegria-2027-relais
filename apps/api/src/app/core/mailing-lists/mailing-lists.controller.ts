@@ -32,6 +32,22 @@ type UserRequest = { user: { id: number } };
 export class MailingListsController {
   constructor(private readonly mailingListsService: MailingListsService) {}
 
+  @ApiOperation({ summary: 'Archives d’une liste : ses fils, du plus récent au plus ancien' })
+  @Get('mailing-lists/:id/archives')
+  archiveThreads(@Req() req: UserRequest, @Param('id', ParseIntPipe) id: number) {
+    return this.mailingListsService.archiveThreads(req.user.id, id);
+  }
+
+  @ApiOperation({ summary: 'Messages d’un fil d’archive, dans l’ordre' })
+  @Get('mailing-lists/:id/archives/:threadId')
+  archiveThread(
+    @Req() req: UserRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('threadId') threadId: string,
+  ) {
+    return this.mailingListsService.archiveThread(req.user.id, id, threadId);
+  }
+
   @ApiOperation({
     summary: 'Mes listes et mon choix : immédiat, récapitulatif quotidien, ou parti',
   })
