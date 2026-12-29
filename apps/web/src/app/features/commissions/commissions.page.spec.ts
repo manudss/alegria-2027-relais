@@ -11,6 +11,8 @@ const directory: MailingListDirectory = {
       name: 'COPIL',
       kind: 'COPIL',
       parentTeamId: null,
+      responsables: ['Camille Martin'],
+      members: ['Alex Durand'],
       lists: [
         { role: 'team', address: 'test-copil@test.liste.alegria.example', enabled: true },
         { role: 'broadcast', address: 'test-tous-benevoles@test.liste.alegria.example', enabled: true },
@@ -21,6 +23,8 @@ const directory: MailingListDirectory = {
       name: 'Logistique',
       kind: 'COMMISSION',
       parentTeamId: 10,
+      responsables: [],
+      members: [],
       lists: [
         { role: 'team', address: 'test-logistique@test.liste.alegria.example', enabled: true },
         { role: 'broadcast', address: 'test-tous-logistique@test.liste.alegria.example', enabled: false },
@@ -57,9 +61,11 @@ describe('Annuaire des commissions', () => {
     });
   });
 
-  it('ne publie aucun nom ni effectif', () => {
+  it('publie les responsables et les membres du noeud, et rien du Jour J', () => {
+    const [copil] = directoryEntries(directory);
+    expect(copil.preparation).toEqual([{ name: 'Camille Martin', alsoInParent: false }]);
+    expect(copil.members).toEqual(['Alex Durand']);
     for (const entry of directoryEntries(directory)) {
-      expect(entry.preparation).toBeNull();
       expect(entry.dayOfPeople).toBeNull();
       expect(entry.dayOfUnassignedCount).toBeNull();
     }

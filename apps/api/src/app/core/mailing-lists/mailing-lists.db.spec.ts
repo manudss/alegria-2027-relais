@@ -14,9 +14,9 @@ const ORGANIZATION = `
   CREATE TABLE volunteer_teams(id int PRIMARY KEY, name text NOT NULL, code text NOT NULL,
     organization_kind text, parent_team_id int REFERENCES volunteer_teams(id), "isActive" bool NOT NULL);
   CREATE TABLE users(id int PRIMARY KEY, email text, "isActive" bool NOT NULL);
-  CREATE TABLE volunteers(id int PRIMARY KEY, user_id int);
+  CREATE TABLE volunteers(id int PRIMARY KEY, user_id int, "firstName" text, "lastName" text);
   CREATE TABLE volunteer_team_memberships(id int PRIMARY KEY, volunteer_id int,
-    volunteer_team_id int, "startAt" date, "endAt" date);
+    volunteer_team_id int, "startAt" date, "endAt" date, role text);
   INSERT INTO volunteer_teams VALUES
     (10,'COPIL','ORG_COPIL','COPIL',NULL,true),
     (11,'Logistique','ORG_LOGISTIQUE','COMMISSION',10,true),
@@ -29,7 +29,10 @@ const ORGANIZATION = `
     (101,'responsable@example.test',true),
     (102,'membre@example.test',true),
     (103,'compte-inactif@example.test',false);
-  INSERT INTO volunteers VALUES (21,101),(22,102),(23,103);
+  INSERT INTO volunteers VALUES
+    (21,101,'Camille','Martin'),
+    (22,102,'Alex','Durand'),
+    (23,103,'Sam','Petit');
   INSERT INTO volunteer_team_memberships VALUES
     (31,21,11,NULL,NULL),(32,22,12,NULL,NULL),(34,21,10,NULL,NULL),(35,23,17,NULL,NULL);
 `;
@@ -297,6 +300,8 @@ describe('Création et réglage depuis l’intranet', () => {
         name: 'Logistique',
         kind: 'COMMISSION',
         parentTeamId: 10,
+        responsables: [],
+        members: ['Camille Martin'],
         lists: [
           { role: 'team', address: 'alegria-logistique@lists.alegria.example', enabled: false },
         ],

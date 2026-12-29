@@ -163,6 +163,10 @@ export interface MailingListDirectoryNode {
   name: string;
   kind: 'COPIL' | 'COMMISSION' | 'SUB_COMMISSION';
   parentTeamId: number | null;
+  /** Responsables du nœud, par leur nom : la page les affiche (décision d'Emmanuel). */
+  responsables: string[];
+  /** Autres membres du nœud. */
+  members: string[];
   lists: MailingListDirectoryEntry[];
 }
 
