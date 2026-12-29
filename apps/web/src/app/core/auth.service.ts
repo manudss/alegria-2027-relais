@@ -33,6 +33,10 @@ export class AuthService {
       finalize(() => this.restoredState.set(true)),
     );
   }
+  resendVerification() {
+    return this.api.resendVerification('web');
+  }
+
   logout(redirect = true) {
     this.api.logout().subscribe({
       next: () => this.sessionExpired(redirect),

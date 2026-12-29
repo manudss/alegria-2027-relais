@@ -37,6 +37,10 @@ export class AuthService {
       finalize(() => this.restoredState.set(true)),
     );
   }
+  resendVerification() {
+    return this.api.resendVerification('mobile');
+  }
+
   logout(redirect = true) {
     this.api.logout().subscribe({
       next: () => this.sessionExpired(redirect),

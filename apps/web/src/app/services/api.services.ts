@@ -731,6 +731,10 @@ export class AuthApiService {
     return this.http.post<void>('/api/auth/password-reset/complete', { newPassword });
   }
 
+  resendVerification(surface: 'web' | 'mobile') {
+    return this.http.post<void>('/api/auth/resend-verification', { surface });
+  }
+
   logout() {
     return this.http.post<void>('/api/auth/logout', {});
   }

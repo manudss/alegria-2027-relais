@@ -101,6 +101,27 @@ export class NeonAuth {
     }
   }
 
+  /**
+   * Demarre une connexion par fournisseur social et renvoie l'URL de redirection.
+   * Le fournisseur gere le consentement ; l'application ne voit aucun secret.
+   */
+  async startSocial(provider: 'google', callbackURL: string, errorCallbackURL: string): Promise<string> {
+    const response = await this.request('sign-in/social', {
+      body: { provider, callbackURL, errorCallbackURL },
+      proxy: true,
+    });
+    const data = await response.json().catch(() => null);
+    const url = typeof data?.url === 'string' && /^https:\/\/[^\s]+$/.test(data.url) ? data.url : null;
+    if (!response.ok || !url) throw new ServiceUnavailableException('Connexion par fournisseur indisponible.');
+    return url;
+  }
+
+  /** Demande l'envoi du lien de validation de l'adresse e-mail. */
+  async sendVerificationEmail(email: string, callbackURL: string): Promise<void> {
+    const response = await this.request('send-verification-email', { body: { email, callbackURL }, proxy: true });
+    if (!response.ok) throw new ServiceUnavailableException('Envoi du lien de validation indisponible.');
+  }
+
   async signIn(email: string, password: string) {
     if (!durableDemoSignInTarget()) assertIdentityWritesEnabled();
     return this.passwordSession(email, password);
@@ -178,6 +199,31 @@ export class NeonAuth {
     const response = await this.request(`get-session?${query}`, { proxy: true });
     if ([400, 401, 403].includes(response.status)) return null;
     if (!response.ok) throw new ServiceUnavailableException('Connexion par lien indisponible.');
+    const cookies = browserCookies(response.headers);
+    const cookie = neonCookie(cookies.find((part) => part.startsWith(`${SESSION}=`))?.split(';')[0]);
+    if (!cookie) return null;
+    const user = await this.getSession(cookie).catch(() => null);
+    if (!user) {
+      await this.signOut(cookie).catch(() => undefined);
+      return null;
+    }
+    return { user, cookies, cookie };
+  }
+
+  /**
+   * Echange le verificateur renvoye par le fournisseur contre une session.
+   *
+   * Meme chemin que le lien de connexion, sans le prefixe propre a ce lien : le
+   * retour d'un fournisseur social presente un verificateur different. L'appelant
+   * doit avoir consomme la preuve navigateur Alegria avant cet echange.
+   */
+  async exchangeSessionVerifier(verifier: unknown) {
+    if (isDurableAuthCanary()) return null;
+    if (!validMailValue(verifier)) return null;
+    const query = new URLSearchParams({ neon_auth_session_verifier: verifier, disableCookieCache: 'true' });
+    const response = await this.request(`get-session?${query}`, { proxy: true });
+    if ([400, 401, 403].includes(response.status)) return null;
+    if (!response.ok) throw new ServiceUnavailableException('Connexion par fournisseur indisponible.');
     const cookies = browserCookies(response.headers);
     const cookie = neonCookie(cookies.find((part) => part.startsWith(`${SESSION}=`))?.split(';')[0]);
     if (!cookie) return null;
