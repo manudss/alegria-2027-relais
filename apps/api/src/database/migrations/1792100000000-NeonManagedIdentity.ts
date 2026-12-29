@@ -18,6 +18,18 @@ export class NeonManagedIdentity1792100000000 implements MigrationInterface {
         CHECK ("passwordHash" IS NOT NULL OR (neon_auth_id IS NOT NULL AND length(neon_auth_id) > 0))`);
       return;
     }
+    // Base issue de la lignee prod : l'identite managee y a deja ete posee par
+    // ProdManagedIdentity1792200000000, de facon additive et sans toucher
+    // `passwordHash` (colonne `neon_auth_issuer`, que seule cette migration ajoute).
+    // Cette transformation de base de previsualisation n'a donc rien a faire ici :
+    // elle s'enregistre sans transformer, au lieu de bloquer un deploiement de main
+    // vers prod. Sur une base de previsualisation, le controle strict ci-dessous
+    // reste inchange.
+    const [prodLineage] = await q.query(
+      `SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'neon_auth_issuer'`,
+    );
+    if (prodLineage) return;
     // This first migration is preview-only. An accidental main deployment must stop
     // here before removing the previous credentials from an unapproved database.
     assertDisposableSeed();
