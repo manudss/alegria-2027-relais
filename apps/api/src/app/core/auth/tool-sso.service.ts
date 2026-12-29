@@ -3,7 +3,6 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { AuthService } from './auth.service';
 import { NeonAuth, neonConfig, neonCookie } from './neon-auth';
-import { neonConfig } from './neon-auth';
 
 type OidcTool = 'nextcloud' | 'mailpit';
 type Tool = OidcTool | 'jitsi';
