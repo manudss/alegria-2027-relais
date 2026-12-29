@@ -140,7 +140,7 @@ export class AuthService {
     if (!Number.isSafeInteger(linked?.id) || linked.id <= 0) return null;
     this.logger.warn(`Compte Alegria ${linked.id} rattaché à une identité Google vérifiée.`);
     const roles = await this.userRoles.find({ where: { userId: linked.id }, relations: { role: true } });
-    return { id: linked.id, email: identity.email, roles: roles.map((row) => row.role.code) };
+    return { id: linked.id, email: identity.email, roles: roles.map((row) => row.role.code), emailVerified: identity.emailVerified === true };
   }
 
   /**
@@ -220,19 +220,19 @@ export class AuthService {
       [identity.id, identity.email, demo.issuer, demo.origin, demo.captureDomain, demo.database, demo.runtimeRole, demo.branch, demo.endpoint]);
       if (!Number.isSafeInteger(linked?.id) || linked.id <= 0) return null;
       const roles = await this.userRoles.find({ where: { userId: linked.id }, relations: { role: true } });
-      return { id: linked.id, email: identity.email, roles: roles.map((row) => row.role.code) };
+      return { id: linked.id, email: identity.email, roles: roles.map((row) => row.role.code), emailVerified: identity.emailVerified === true };
     }
     if (isDurableAuthCanary()) {
       if (!durableSignupEnabled() || identity.emailVerified !== true || !isDurableSignupAddress(identity.email)) return null;
       const [binding] = await this.users.query(`SELECT u.id FROM public.ovh_test_signup_bindings b
         JOIN public.users u ON u.id=b.user_id WHERE b.subject=$1 AND b.email=$2 AND u.neon_auth_id=$1
           AND u.email=$2 AND u."isActive"`, [identity.id, identity.email]);
-      return Number.isSafeInteger(binding?.id) && binding.id > 0 ? { id: binding.id, email: identity.email, roles: [] } : null;
+      return Number.isSafeInteger(binding?.id) && binding.id > 0 ? { id: binding.id, email: identity.email, roles: [], emailVerified: identity.emailVerified === true } : null;
     }
     const user = await this.users.findOneBy({ neonAuthId: identity.id, isActive: true });
     if (!user) return null;
     const roles = await this.userRoles.find({ where: { userId: user.id }, relations: { role: true } });
-    return { id: user.id, email: user.email, roles: roles.map((row) => row.role.code) };
+    return { id: user.id, email: user.email, roles: roles.map((row) => row.role.code), emailVerified: identity.emailVerified === true };
   }
 }
 
