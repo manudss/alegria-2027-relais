@@ -6,6 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { LEVEL_RANK } from '../access-rights/access-modules';
 import { AccessRightsService } from '../access-rights/access-rights.service';
@@ -15,6 +16,8 @@ import {
   FeedbackStatus,
   type FeedbackContext,
 } from '../entities';
+import { FeedbackAttachmentsService, type FeedbackScreenshot } from './feedback-attachments.service';
+import { notifyFeedbackCreated, notifyFeedbackReply } from './feedback-mail';
 import {
   FEEDBACK_EMAIL_MAX,
   FEEDBACK_NOTE_MAX,
@@ -80,6 +83,8 @@ export class FeedbackService {
   constructor(
     private readonly db: DataSource,
     private readonly accessRights: AccessRightsService,
+    private readonly attachments: FeedbackAttachmentsService,
+    private readonly config: ConfigService,
   ) {}
 
   private tooMany(message: string) {
@@ -111,6 +116,13 @@ export class FeedbackService {
     const grant = grants['FEEDBACK'];
     if (!grant) return false;
     return grant.pairs.some((pair) => LEVEL_RANK[pair.level] >= LEVEL_RANK['EDIT']);
+  }
+
+  private async canManage(userId: number, roles: string[]): Promise<boolean> {
+    const grants = await this.accessRights.effective(userId, roles);
+    const grant = grants['FEEDBACK'];
+    if (!grant) return false;
+    return grant.pairs.some((pair) => LEVEL_RANK[pair.level] >= LEVEL_RANK['MANAGE']);
   }
 
   private row(record: ReportRecord, viewerId: number): FeedbackRow {
@@ -187,7 +199,11 @@ export class FeedbackService {
     const reporterEmail = (actor ? email || actor.email : email).slice(0, FEEDBACK_EMAIL_MAX);
     const reporterName = normalizeName(input.replyName);
 
-    return this.db.transaction(async (manager) => {
+    // La capture est vérifiée avant toute écriture : un fichier refusé ne laisse pas de
+    // signalement orphelin.
+    const screenshot = input.screenshot === undefined ? null : this.attachments.decode(input.screenshot);
+
+    const created = await this.db.transaction(async (manager) => {
       const sequence = (await manager.query(
         `SELECT nextval('public.feedback_ref_seq'::regclass) AS value`,
       )) as { value: string | number }[];
@@ -220,6 +236,31 @@ export class FeedbackService {
       );
       return { id, ref };
     });
+
+    if (screenshot)
+      await this.db.query(
+        `INSERT INTO public.feedback_attachments
+           (report_id, filename, mime_type, byte_size, content)
+         VALUES ($1,$2,$3,$4,$5)`,
+        [
+          created.id,
+          screenshot.filename,
+          screenshot.mimeType,
+          screenshot.content.length,
+          screenshot.content,
+        ],
+      );
+
+    // Une notification qui échoue ne doit pas faire perdre le signalement : l'envoi est
+    // détaché de la réponse, et le service de mail ne lève jamais.
+    void notifyFeedbackCreated(this.config, {
+      ref: created.ref,
+      kind,
+      pagePath: normalizePagePath(input.pagePath),
+      body,
+      appVersion: normalizeAppVersion(input.appVersion),
+    });
+    return created;
   }
 
   /** Mes signalements : les miens, tous, y compris refusés, avec la réponse de l'équipe. */
@@ -424,6 +465,21 @@ export class FeedbackService {
       }
     });
 
+    if (reply) {
+      const who = (await this.db.query(
+        `SELECT public_ref, reporter_email, notify_reporter
+           FROM public.feedback_reports WHERE id = $1`,
+        [id],
+      )) as { public_ref: string; reporter_email: string; notify_reporter: boolean }[];
+      void notifyFeedbackReply(this.config, {
+        ref: who[0]?.public_ref ?? '',
+        kind: report.kind,
+        reporterEmail: who[0]?.reporter_email ?? '',
+        notifyReporter: who[0]?.notify_reporter ?? false,
+        reply,
+      });
+    }
+
     const finalStatus = (status as FeedbackStatus | null) ?? report.status;
     return {
       id,
@@ -502,6 +558,32 @@ export class FeedbackService {
       reporterName: '',
       reporterEmail: '',
     }));
+  }
+
+  /** La capture d'un signalement : jamais publique, servie à l'auteur ou à l'administration. */
+  async screenshot(
+    viewerId: number,
+    roles: string[],
+    id: number,
+  ): Promise<FeedbackScreenshot> {
+    await this.record(id, viewerId, roles);
+    const file = await this.attachments.read(id);
+    if (!file) throw new NotFoundException('Aucune capture pour ce signalement.');
+    return file;
+  }
+
+  /**
+   * Fin du rassemblement : tout est effacé, capture et historique compris. C'est la seule purge
+   * prévue, et elle demande le niveau Gérer : rien ne s'efface par accident.
+   */
+  async purgeAll(actor: { id: number; email: string; roles: string[] }): Promise<{ deleted: number }> {
+    if (!(await this.canManage(actor.id, actor.roles)))
+      throw new ForbiddenException('Droits insuffisants pour effacer les signalements.');
+    const rows = (await this.db.query('SELECT count(*)::int AS total FROM public.feedback_reports')) as {
+      total: number;
+    }[];
+    await this.db.query('DELETE FROM public.feedback_reports');
+    return { deleted: rows[0]?.total ?? 0 };
   }
 
   /** Compteur de nouveaux, pour la pastille du menu (module FEEDBACK). */

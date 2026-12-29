@@ -8,6 +8,7 @@ import {
   FeedbackReport,
   FeedbackVote,
 } from '../entities';
+import { FeedbackAttachmentsService } from './feedback-attachments.service';
 import { FeedbackPublicController } from './feedback-public.controller';
 import { FeedbackController } from './feedback.controller';
 import { FeedbackService } from './feedback.service';
@@ -19,7 +20,7 @@ import { FeedbackService } from './feedback.service';
     ThrottlerModule.forRoot([{ name: 'feedback-public', ttl: 3_600_000, limit: 5 }]),
   ],
   controllers: [FeedbackController, FeedbackPublicController],
-  providers: [FeedbackService],
+  providers: [FeedbackService, FeedbackAttachmentsService],
   exports: [FeedbackService],
 })
 export class FeedbackModule {}

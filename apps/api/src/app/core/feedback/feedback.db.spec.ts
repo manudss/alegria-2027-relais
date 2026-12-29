@@ -5,6 +5,8 @@ import type { DataSource, QueryRunner } from 'typeorm';
 import { FEEDBACK_SCHEMA } from '../../../database/feedback.schema';
 import { CreateFeedback1793600000000 } from '../../../database/migrations/1793600000000-CreateFeedback';
 import type { AccessRightsService } from '../access-rights/access-rights.service';
+import type { ConfigService } from '@nestjs/config';
+import { FeedbackAttachmentsService } from './feedback-attachments.service';
 import { FeedbackKind, FeedbackStatus } from '../entities';
 import { FeedbackService } from './feedback.service';
 
@@ -59,7 +61,11 @@ async function setup() {
           }
         : {},
   } as unknown as AccessRightsService;
-  return { db, service: new FeedbackService(dataSource, rights) };
+  // Aucune adresse de notification configurée : les envois sont des non-opérations, donc les
+  // tests ne parlent à aucun serveur de mail.
+  const config = { get: () => undefined } as unknown as ConfigService;
+  const attachments = new FeedbackAttachmentsService(dataSource);
+  return { db, service: new FeedbackService(dataSource, rights, attachments, config), attachments };
 }
 
 describe('Migration du module Signaler / Suggérer', () => {
@@ -334,6 +340,85 @@ describe('Tableau de suivi', () => {
       expect(inProgress.rows.map((row) => row.ref)).toEqual([first.ref]);
       const searched = await service.list(staff.id, { search: 'autre page' });
       expect(searched.total).toBe(1);
+    } finally {
+      await db.close();
+    }
+  });
+});
+
+const pngBytes = () => Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(24)]);
+const jpegBytes = () => Buffer.concat([Buffer.from([255, 216, 255, 224]), Buffer.alloc(24)]);
+const dataUrl = (mime: string, bytes: Buffer) => `data:${mime};base64,${bytes.toString('base64')}`;
+
+describe('Capture jointe', () => {
+  it('accepte un PNG, le garde en base et ne le sert qu’à l’auteur et à l’administration', async () => {
+    const { db, service } = await setup();
+    try {
+      const created = await service.create(
+        author,
+        { ...body(), screenshot: dataUrl('image/png', pngBytes()) },
+        '10.0.1.1',
+      );
+      const detail = await service.detail(author.id, author.roles, created.id);
+      expect(detail.screenshot).toMatchObject({ mimeType: 'image/png' });
+      const file = await service.screenshot(author.id, author.roles, created.id);
+      expect(file.mimeType).toBe('image/png');
+      expect(file.content.subarray(0, 4).toString('hex')).toBe('89504e47');
+      await expect(service.screenshot(staff.id, staff.roles, created.id)).resolves.toBeTruthy();
+      await expect(service.screenshot(other.id, other.roles, created.id)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('refuse un fichier dont la signature ne correspond pas au type annoncé', async () => {
+    const { db, service } = await setup();
+    try {
+      await expect(
+        service.create(
+          author,
+          { ...body(), screenshot: dataUrl('image/png', jpegBytes()) },
+          '10.0.1.2',
+        ),
+      ).rejects.toThrow(/pas une image PNG/);
+      const count = (await db.query<{ n: number }>('SELECT count(*)::int AS n FROM feedback_reports')).rows;
+      expect(count[0].n).toBe(0);
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('refuse une capture au-delà de cinq mégaoctets', async () => {
+    const { db, service } = await setup();
+    try {
+      const tooBig = Buffer.concat([pngBytes(), Buffer.alloc(5 * 1024 * 1024)]);
+      await expect(
+        service.create(author, { ...body(), screenshot: dataUrl('image/png', tooBig) }, '10.0.1.3'),
+      ).rejects.toThrow(/5 Mo/);
+    } finally {
+      await db.close();
+    }
+  });
+});
+
+describe('Fin du rassemblement', () => {
+  it('efface tout pour qui a le niveau Gérer, et rien pour les autres', async () => {
+    const { db, service } = await setup();
+    try {
+      await service.create(
+        author,
+        { ...body(), screenshot: dataUrl('image/png', pngBytes()) },
+        '10.0.2.1',
+      );
+      await expect(service.purgeAll(author)).rejects.toBeInstanceOf(ForbiddenException);
+      const result = await service.purgeAll(staff);
+      expect(result.deleted).toBe(1);
+      for (const table of ['feedback_reports', 'feedback_attachments', 'feedback_events', 'feedback_votes']) {
+        const rows = (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table}`)).rows;
+        expect(rows[0].n).toBe(0);
+      }
     } finally {
       await db.close();
     }
