@@ -1,5 +1,14 @@
 import { TestBed } from '@angular/core/testing';
-import { HostCapacity, MAX_ROOMS, houseCapacity, slotCount } from './host-capacity';
+import {
+  HostCapacity,
+  HostPlan,
+  MAX_ROOMS,
+  animatorsFor,
+  hostPlan,
+  houseCapacity,
+  mergeNotes,
+  slotCount,
+} from './host-capacity';
 
 describe('calcul de la capacité', () => {
   it('remplit comme des étoiles et retire le dernier emplacement touché à nouveau', () => {
@@ -19,11 +28,47 @@ describe('calcul de la capacité', () => {
   });
 });
 
+describe('encadrement et détail des chambres', () => {
+  it('prévoit au moins un animateur, puis un pour trois jeunes', () => {
+    expect(animatorsFor(0)).toBe(0);
+    expect(animatorsFor(1)).toBe(1);
+    expect(animatorsFor(4)).toBe(1);
+    expect(animatorsFor(5)).toBe(2);
+    expect(animatorsFor(8)).toBe(2);
+    expect(animatorsFor(11)).toBe(3);
+  });
+
+  it('décrit chaque chambre et le total', () => {
+    const plan = hostPlan([
+      { id: 1, beds: 2, floor: 0 },
+      { id: 2, beds: 1, floor: 3 },
+    ]);
+    expect(plan).toMatchObject({ capacity: 6, animators: 2, youths: 4 });
+    expect(plan.details).toBe(
+      [
+        'Couchages proposés :',
+        '- Chambre 1 : 2 lits',
+        '- Chambre 2 : 1 lit, 3 places au sol (6 m²)',
+        'Total : 6 places, dont 2 animateurs et 4 jeunes.',
+      ].join('\n'),
+    );
+  });
+
+  it('ajoute le détail aux remarques, puis le remplace sans toucher au texte de la famille', () => {
+    const first = hostPlan([{ id: 1, beds: 1, floor: 0 }]).details;
+    const second = hostPlan([{ id: 1, beds: 2, floor: 1 }]).details;
+    expect(mergeNotes('', first)).toBe(first);
+    const notes = mergeNotes('Nous avons un chien.', first);
+    expect(notes).toBe(`Nous avons un chien.\n\n${first}`);
+    expect(mergeNotes(notes, second)).toBe(`Nous avons un chien.\n\n${second}`);
+  });
+});
+
 describe('HostCapacity', () => {
   async function render() {
     await TestBed.configureTestingModule({ imports: [HostCapacity] }).compileComponents();
     const fixture = TestBed.createComponent(HostCapacity);
-    const emitted: number[] = [];
+    const emitted: HostPlan[] = [];
     fixture.componentInstance.applied.subscribe((v) => emitted.push(v));
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
@@ -76,15 +121,18 @@ describe('HostCapacity', () => {
     expect(root.querySelector('.hc__add')).toBeNull();
   });
 
-  it('empêche de reporter une maison vide et reporte la capacité totale', async () => {
+  it('reporte le plan à chaque changement, sauf pour une maison vide', async () => {
     const { root, click, emitted, total } = await render();
+    expect(emitted).toEqual([]);
     await click('1 lit, chambre 1');
     expect(total()).toBe('0');
     expect(root.querySelector('[role="alert"]')?.textContent).toContain('au moins un lit');
-    (root.querySelector('.hc__apply button') as HTMLButtonElement).click();
     expect(emitted).toEqual([]);
-    await click('2 lits, chambre 1');
-    (root.querySelector('.hc__apply button') as HTMLButtonElement).click();
-    expect(emitted).toEqual([2]);
+    await click('5 lits, chambre 1');
+    expect(emitted.at(-1)).toMatchObject({ capacity: 5, animators: 2, youths: 3 });
+    expect(root.querySelector('.hc__split')?.textContent).toContain('2');
+    expect(root.querySelector('[role="status"]')?.textContent).toContain(
+      'Formulaire mis à jour : 5 places, 2 animateurs, 3 jeunes.',
+    );
   });
 });

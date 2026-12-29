@@ -90,7 +90,7 @@
     <figcaption class="hc__summary">{{ summary() }}</figcaption>
   </figure>
 
-  <p class="visually-hidden" aria-live="polite">{{ liveMessage() }}</p>
+  <p class="visually-hidden" role="status">{{ liveMessage() }}</p>
 
   <div class="hc__foot">
     <p class="hc__total">
@@ -99,21 +99,22 @@
     </p>
     @if (capacity() < 1) {
     <p class="hc__error" role="alert">Ajoutez au moins un lit ou une place au sol.</p>
+    } @else {
+    <ul class="hc__split">
+      <li>
+        <strong>{{ plan().animators }}</strong>
+        {{ plan().animators > 1 ? 'animateurs' : 'animateur' }}
+      </li>
+      <li>
+        <strong>{{ plan().youths }}</strong>
+        {{ plan().youths > 1 ? 'jeunes' : 'jeune' }}
+      </li>
+    </ul>
     }
-    <div class="hc__apply">
-      <button
-        type="button"
-        class="j-pill-btn j-pill-btn--amber"
-        [disabled]="capacity() < 1"
-        (click)="apply()"
-      >
-        Reporter dans le formulaire
-      </button>
-      <p class="hc__applied" role="status">{{ applyMessage() }}</p>
-    </div>
     <p class="hc__note">
-      Vous indiquerez ensuite dans le formulaire combien de mineurs et d’animateurs vous acceptez au
-      maximum, dans la limite de cette capacité.
+      Au moins un animateur, puis un animateur pour trois jeunes. Le formulaire se remplit tout seul
+      à chaque changement : capacité totale, mineurs et animateurs au maximum, et le détail des
+      chambres dans les remarques. Vous pourrez encore ajuster ces nombres.
     </p>
   </div>
 </div>

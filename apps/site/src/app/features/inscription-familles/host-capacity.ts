@@ -35,6 +35,59 @@ export function houseCapacity(rooms: HostRoom[]): number {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 
+/** Jeunes encadrés par un animateur. */
+export const YOUTHS_PER_ANIMATOR = 3;
+
+/**
+ * Animateurs à prévoir : au moins un, puis un pour trois jeunes. Chaque groupe de quatre places
+ * réunit un animateur et trois jeunes.
+ */
+export function animatorsFor(capacity: number): number {
+  return capacity < 1 ? 0 : Math.max(1, Math.ceil(capacity / (YOUTHS_PER_ANIMATOR + 1)));
+}
+
+/** Ce que le simulateur reporte dans le formulaire. */
+export interface HostPlan {
+  capacity: number;
+  animators: number;
+  youths: number;
+  /** Détail des chambres, pour le champ Remarques. */
+  details: string;
+}
+
+/** Début du bloc écrit dans les remarques ; il est remplacé à chaque changement. */
+export const DETAILS_TITLE = 'Couchages proposés :';
+
+export function describeRoom(room: HostRoom, number: number): string {
+  const parts = [];
+  if (room.beds) parts.push(plural(room.beds, 'lit'));
+  if (room.floor)
+    parts.push(`${plural(room.floor, 'place')} au sol (${room.floor * FLOOR_AREA_PER_YOUTH} m²)`);
+  return `- Chambre ${number} : ${parts.length ? parts.join(', ') : 'aucune place'}`;
+}
+
+export function hostPlan(rooms: HostRoom[]): HostPlan {
+  const capacity = houseCapacity(rooms);
+  const animators = animatorsFor(capacity);
+  const youths = capacity - animators;
+  const details = [
+    DETAILS_TITLE,
+    ...rooms.map((room, i) => describeRoom(room, i + 1)),
+    `Total : ${plural(capacity, 'place')}, dont ${plural(animators, 'animateur')} et ${plural(youths, 'jeune')}.`,
+  ].join('\n');
+  return { capacity, animators, youths, details };
+}
+
+/**
+ * Remplace le bloc des couchages dans les remarques, ou l'ajoute à la fin,
+ * sans toucher au texte écrit par la famille.
+ */
+export function mergeNotes(notes: string, details: string): string {
+  const block = new RegExp(`${DETAILS_TITLE}\\n[\\s\\S]*?\\nTotal :[^\\n]*`);
+  if (block.test(notes)) return notes.replace(block, details);
+  return notes.trim() ? `${notes.trimEnd()}\n\n${details}` : details;
+}
+
 /**
  * Maison à remplir : la famille ajoute ses chambres une à une, puis, dans chaque chambre,
  * touche les lits et les places au sol comme des étoiles. La capacité totale se calcule
@@ -48,8 +101,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? man
   styleUrl: './host-capacity.scss',
 })
 export class HostCapacity {
-  /** Capacité totale à reporter dans le formulaire. */
-  readonly applied = output<number>();
+  /** Capacité, encadrement et détail des chambres, reportés à chaque changement. */
+  readonly applied = output<HostPlan>();
 
   private nextId = 2;
   protected readonly rooms = signal<HostRoom[]>([{ id: 1, beds: 1, floor: 0 }]);
@@ -57,7 +110,8 @@ export class HostCapacity {
   protected readonly maxRooms = MAX_ROOMS;
   protected readonly areaPerYouth = FLOOR_AREA_PER_YOUTH;
 
-  protected readonly capacity = computed(() => houseCapacity(this.rooms()));
+  protected readonly plan = computed(() => hostPlan(this.rooms()));
+  protected readonly capacity = computed(() => this.plan().capacity);
   protected readonly summary = computed(() => {
     const rooms = this.rooms();
     const beds = rooms.reduce((n, r) => n + r.beds, 0);
@@ -68,7 +122,7 @@ export class HostCapacity {
     );
   });
 
-  protected readonly applyMessage = signal('');
+  /** Annonce de ce qui vient de changer et de la mise à jour du formulaire. */
   protected readonly liveMessage = signal('');
 
   protected slotLabel(kind: SlotKind, index: number, roomNumber: number): string {
@@ -78,31 +132,35 @@ export class HostCapacity {
   }
 
   setSlots(roomId: number, kind: SlotKind, index: number): void {
-    this.applyMessage.set('');
     this.rooms.update((rooms) =>
       rooms.map((r) => (r.id === roomId ? { ...r, [kind]: slotCount(r[kind], index) } : r)),
     );
+    this.report('');
   }
 
   addRoom(): void {
     if (this.rooms().length >= MAX_ROOMS) return;
-    this.applyMessage.set('');
     this.rooms.update((rooms) => [...rooms, { id: this.nextId++, beds: 1, floor: 0 }]);
-    this.liveMessage.set(`Chambre ${this.rooms().length} ajoutée, avec un lit.`);
+    this.report(`Chambre ${this.rooms().length} ajoutée, avec un lit.`);
   }
 
   removeRoom(roomId: number): void {
     if (this.rooms().length <= 1) return;
-    this.applyMessage.set('');
     this.rooms.update((rooms) => rooms.filter((r) => r.id !== roomId));
-    this.liveMessage.set('Chambre retirée.');
+    this.report('Chambre retirée.');
   }
 
-  apply(): void {
-    if (this.capacity() < 1) return;
-    this.applied.emit(this.capacity());
-    this.applyMessage.set(
-      `Capacité totale de ${this.capacity()} reportée dans le formulaire, à l’étape « Vos capacités d’accueil ».`,
-    );
+  /** Reporte le plan dans le formulaire, sauf pour une maison vide. */
+  private report(change: string): void {
+    const plan = this.plan();
+    if (plan.capacity < 1) {
+      this.liveMessage.set(change);
+      return;
+    }
+    this.applied.emit(plan);
+    const update =
+      `Formulaire mis à jour : ${plural(plan.capacity, 'place')}, ` +
+      `${plural(plan.animators, 'animateur')}, ${plural(plan.youths, 'jeune')}.`;
+    this.liveMessage.set(`${change} ${update}`.trim());
   }
 }

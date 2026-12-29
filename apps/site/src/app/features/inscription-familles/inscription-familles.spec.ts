@@ -175,16 +175,24 @@ describe('InscriptionFamilles', () => {
     },
   );
 
-  it('reporte la capacité du simulateur dans le formulaire et y ramène les maxima', async () => {
+  it('remplit le formulaire depuis la maison : capacité, encadrement et détail des chambres', async () => {
     const fixture = await createFixture();
     const root = fixture.nativeElement as HTMLElement;
-    input(root, 'maxUnder18', '9');
+    input(root, 'notes', 'Nous avons un chat.');
     await fixture.whenStable();
     (root.querySelector('button[aria-label="3 lits, chambre 1"]') as HTMLButtonElement).click();
     await fixture.whenStable();
-    (root.querySelector('app-host-capacity .hc__apply button') as HTMLButtonElement).click();
+    (
+      root.querySelector('button[aria-label="2 places au sol, chambre 1"]') as HTMLButtonElement
+    ).click();
     await fixture.whenStable();
-    expect((root.querySelector('#famille-maxCapacity') as HTMLInputElement).value).toBe('3');
-    expect((root.querySelector('#famille-maxUnder18') as HTMLInputElement).value).toBe('3');
+    const value = (id: string) =>
+      (root.querySelector(`#famille-${id}`) as HTMLInputElement | HTMLTextAreaElement).value;
+    expect(value('maxCapacity')).toBe('5');
+    expect(value('maxAnimators')).toBe('2');
+    expect(value('maxUnder18')).toBe('3');
+    expect(value('notes')).toContain('Nous avons un chat.');
+    expect(value('notes')).toContain('- Chambre 1 : 3 lits, 2 places au sol (4 m²)');
+    expect(value('notes').match(/Couchages proposés/g)?.length).toBe(1);
   });
 });

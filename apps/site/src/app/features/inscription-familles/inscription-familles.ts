@@ -31,7 +31,7 @@ import { RegistrationApiService } from '../../core/api/registration-api.service'
 import { faqCategories } from '../../core/content/faq.content';
 import { InsertHero } from '../../shared/components/insert-hero/insert-hero';
 import { RevealOnScroll } from '../../shared/directives/reveal-on-scroll';
-import { HostCapacity } from './host-capacity';
+import { HostCapacity, HostPlan, mergeNotes } from './host-capacity';
 
 /** Qui agit à chaque étape du chemin d'un accueil, et la couleur de sa pastille. */
 const PATH_ACTORS = [
@@ -311,15 +311,16 @@ export class InscriptionFamilles implements OnInit {
   }
 
   /**
-   * Reporte la capacité calculée par le simulateur. Les maxima de mineurs et d'animateurs déjà
-   * saisis sont ramenés à cette capacité s'ils la dépassent.
+   * Reporte le plan de la maison : capacité totale, animateurs (au moins un, puis un pour trois
+   * jeunes), jeunes mineurs, et le détail des chambres dans les remarques.
    */
-  protected applyCapacity(capacity: number): void {
+  protected applyCapacity(plan: HostPlan): void {
     this.model.update((m) => ({
       ...m,
-      maxCapacity: capacity,
-      maxUnder18: m.maxUnder18 > capacity ? capacity : m.maxUnder18,
-      maxAnimators: m.maxAnimators > capacity ? capacity : m.maxAnimators,
+      maxCapacity: plan.capacity,
+      maxUnder18: plan.youths,
+      maxAnimators: plan.animators,
+      notes: mergeNotes(m.notes, plan.details),
     }));
   }
 }
