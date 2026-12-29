@@ -38,7 +38,7 @@ export function durableEndpointPair(env: NodeJS.ProcessEnv, migration: boolean) 
       runtimeRole === migrationRole || !dnsName.test(captureDomain) ||
       env.NEON_AUTH_DURABLE_CANARY !== 'true' || env.ALEGRIA_PREPROD_STRICT_DB !== 'true' ||
       env.NEON_AUTH_APP_ORIGIN !== origin || env.NEON_DATABASE_URL !== undefined || env.PREVIEW_DEPLOYMENT === 'true' ||
-      env.NEON_AUTH_EMAIL_LINKS_MODE !== undefined || env.NEON_AUTH_SERVICE_EMAIL !== undefined ||
+      ![undefined, 'capture'].includes(env.NEON_AUTH_EMAIL_LINKS_MODE) || env.NEON_AUTH_SERVICE_EMAIL !== undefined ||
       env.NEON_AUTH_SERVICE_PASSWORD !== undefined ||
       (!migration && (env.DATABASE_URL_DIRECT !== undefined || env.NEON_AUTH_SEED_TARGET !== undefined))) return null;
   try {
