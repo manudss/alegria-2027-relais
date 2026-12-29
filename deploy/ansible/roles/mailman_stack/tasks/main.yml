@@ -51,6 +51,7 @@
     mode: '0644'
     owner: root
     group: root
+  register: alegria_mailman_config_script
   when: not ansible_check_mode
 
 - name: Copier le planificateur revu
@@ -180,6 +181,16 @@
 # recree un service que si son empreinte de configuration a change depuis sa
 # creation. Le mapping reel se lit donc, et le seul noyau est recree quand il
 # manque, avant de conclure que le REST ne repond pas.
+# Le script est monte dans le conteneur : changer son contenu ne change pas le Compose,
+# donc Compose ne recree rien. Le noyau est redemarre pour qu'il reprenne le script.
+- name: Redemarrer le noyau quand son script de demarrage a change
+  ansible.builtin.command:
+    argv: ['/usr/bin/docker', 'compose', '-p', 'alegria-target-mailman', '-f', '{{ alegria_mailman_root }}/compose.yml',
+           'restart', 'core']
+  when:
+    - not ansible_check_mode
+    - alegria_mailman_config_script.changed | default(false)
+
 - name: Attendre que la base reponde
   ansible.builtin.command:
     argv:
