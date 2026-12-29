@@ -15,6 +15,24 @@ export class ProdManagedIdentity1792200000000 implements MigrationInterface {
   name = 'ProdManagedIdentity1792200000000';
 
   async up(queryRunner: QueryRunner): Promise<void> {
+    // Convergence des deux lignees : sur une base neuve, la migration de
+    // previsualisation NeonManagedIdentity1792100000000 est passee avant celle-ci et a
+    // deja cree `neon_auth_id` (sans `passwordHash`). Cette migration prod reste alors
+    // additive : elle n'ajoute que ce qui manque, et ne pose la contrainte d'appariement
+    // que si `passwordHash` existe encore. Sur la base de prod, elle est deja au
+    // registre et ne se rejoue pas.
+    const columns: { column_name: string }[] = await queryRunner.query(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'users'`,
+    );
+    const present = new Set(columns.map((column) => column.column_name));
+    if (present.has('neon_auth_id') && present.has('neon_auth_issuer')) return;
+    if (present.has('neon_auth_id')) {
+      await queryRunner.query('ALTER TABLE public.users ADD COLUMN neon_auth_issuer text');
+      await queryRunner.query(`ALTER TABLE public.users
+        ADD CONSTRAINT "UQ_users_managed_identity" UNIQUE (neon_auth_issuer, neon_auth_id)`);
+      return;
+    }
     await queryRunner.query(`ALTER TABLE public.users
       ADD COLUMN neon_auth_id varchar(128),
       ADD COLUMN neon_auth_issuer text,
