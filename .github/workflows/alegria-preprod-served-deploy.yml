@@ -91,7 +91,7 @@ jobs:
           elif password:
               variables['ansible_password'] = password
               options += (' -o PreferredAuthentications=password -o PubkeyAuthentication=no'
-                          -o NumberOfPasswordPrompts=1')
+                          ' -o NumberOfPasswordPrompts=1')
           else:
               sys.exit('Aucun moyen de connexion : ni SSH_KEY ni SSH_PASSWORD.')
           if password:
