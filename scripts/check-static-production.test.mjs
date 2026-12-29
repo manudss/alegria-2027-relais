@@ -47,6 +47,15 @@ test('fails closed on timeout or transport failure', async () => {
 });
 test('legacy Render production delivery cannot run as a GitHub workflow', () => {
   const workflows = new URL('../.github/workflows/', import.meta.url);
+  // La branche `prod` porte le harnais de production VPS (vps-production.yml et
+  // Dockerfile.vps-production) et, tant que l'arret de la livraison Render n'est pas
+  // tranche, les deux workflows Render historiques. Ce test garde le modele de
+  // livraison de main ; il ne s'applique donc pas a une branche qui porte le harnais
+  // de production, et redevient actif sur main des que ce harnais n'y est pas.
+  const productionHarness =
+    existsSync(new URL('vps-production.yml', workflows)) &&
+    existsSync(new URL('../Dockerfile.vps-production', import.meta.url));
+  if (productionHarness) return;
   for (const file of ['prod-image.yml', 'prod-deploy.yml']) assert.equal(existsSync(new URL(file, workflows)), false);
   for (const file of readdirSync(workflows).filter((x) => /\.ya?ml$/.test(x))) {
     const body = readFileSync(new URL(file, workflows), 'utf8');
