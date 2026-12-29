@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { VolunteerTeamsService } from './volunteer-teams.service';
 
@@ -236,5 +241,30 @@ describe('VolunteerTeamsService', () => {
       const updated = await service.updateTeamType(4, { label: '  Sécurité  ' });
       expect(updated).toMatchObject({ id: 4, code: 'SECURITE', label: 'Sécurité' });
     });
+  });
+});
+
+describe('Portee des ecritures de rattachement', () => {
+  it('refuse une equipe hors de la portee du responsable', async () => {
+    const memberships = { create: vi.fn((payload: unknown) => payload) };
+    const service = new VolunteerTeamsService(
+      {} as never,
+      memberships as never,
+      {} as never,
+      {} as never,
+    );
+    vi.spyOn(service, 'findVolunteer').mockResolvedValue({ id: 7 } as never);
+    const findTeam = vi.spyOn(service, 'findTeam').mockResolvedValue({ id: 11 } as never);
+
+    await expect(
+      service.createVolunteerMembership(7, { volunteerTeamId: 11 } as never, [10]),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    // La portee se juge avant toute lecture de l'equipe : rien n'est charge inutilement.
+    expect(findTeam).not.toHaveBeenCalled();
+
+    // La meme ecriture sans restriction n'est plus refusee pour la portee.
+    await expect(
+      service.createVolunteerMembership(7, { volunteerTeamId: 11 } as never, null),
+    ).rejects.not.toBeInstanceOf(ForbiddenException);
   });
 });

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -334,8 +335,10 @@ export class VolunteerTeamsService {
   async createVolunteerMembership(
     volunteerId: number,
     dto: CreateVolunteerTeamMembershipDto,
+    allowedTeamIds: number[] | null = null,
   ): Promise<VolunteerTeamMembership> {
     const volunteer = await this.findVolunteer(volunteerId);
+    this.assertTeamInScope(dto.volunteerTeamId, allowedTeamIds);
     const volunteerTeam = await this.findTeam(dto.volunteerTeamId);
     const startAt = this.normalizeDate(dto.startAt ?? null, 'startAt');
     const endAt = this.normalizeDate(dto.endAt ?? null, 'endAt');
@@ -360,8 +363,12 @@ export class VolunteerTeamsService {
     volunteerId: number,
     membershipId: number,
     dto: UpdateVolunteerTeamMembershipDto,
+    allowedTeamIds: number[] | null = null,
   ): Promise<VolunteerTeamMembership> {
     const membership = await this.findVolunteerMembership(volunteerId, membershipId);
+    // La portee se juge sur l'equipe quittee comme sur l'equipe rejointe.
+    this.assertTeamInScope(membership.volunteerTeamId, allowedTeamIds);
+    if (dto.volunteerTeamId != null) this.assertTeamInScope(dto.volunteerTeamId, allowedTeamIds);
 
     if (
       Object.prototype.hasOwnProperty.call(dto, 'volunteerTeamId') &&
@@ -394,9 +401,22 @@ export class VolunteerTeamsService {
     return this.saveMembership(membership);
   }
 
-  async removeVolunteerMembership(volunteerId: number, membershipId: number): Promise<void> {
+  async removeVolunteerMembership(
+    volunteerId: number,
+    membershipId: number,
+    allowedTeamIds: number[] | null = null,
+  ): Promise<void> {
     const membership = await this.findVolunteerMembership(volunteerId, membershipId);
+    this.assertTeamInScope(membership.volunteerTeamId, allowedTeamIds);
     await this.membershipsRepository.remove(membership);
+  }
+
+  /** Portee « sa commission » : une liste nulle veut dire « toutes les commissions ». */
+  private assertTeamInScope(teamId: number, allowedTeamIds: number[] | null): void {
+    if (allowedTeamIds === null) return;
+    if (!allowedTeamIds.includes(teamId)) {
+      throw new ForbiddenException('hors-perimetre');
+    }
   }
 
   private async findVolunteer(id: number): Promise<Volunteer> {
