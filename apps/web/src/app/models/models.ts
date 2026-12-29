@@ -1320,6 +1320,20 @@ export const FEEDBACK_KIND_LABELS: Record<FeedbackKind, string> = {
   QUESTION: 'Question',
 };
 
+/**
+ * Libellé public du statut, adapté au type : un bug est « Corrigé », une suggestion « Retenu »,
+ * une question « Répondu ». Même vocabulaire que l'API, pour l'historique du suivi.
+ */
+export const FEEDBACK_STATUS_LABELS: Record<FeedbackKind, Record<FeedbackStatus, string>> = {
+  BUG: { NEW: 'Nouveau', IN_PROGRESS: 'En cours', FIXED: 'Corrigé', REJECTED: 'Refusé' },
+  SUGGESTION: { NEW: 'À l’étude', IN_PROGRESS: 'En cours', FIXED: 'Retenu', REJECTED: 'Refusé' },
+  QUESTION: { NEW: 'Nouveau', IN_PROGRESS: 'En cours', FIXED: 'Répondu', REJECTED: 'Refusé' },
+};
+
+export function feedbackStatusLabel(kind: FeedbackKind, status: FeedbackStatus): string {
+  return FEEDBACK_STATUS_LABELS[kind]?.[status] ?? status;
+}
+
 /** Le message d'aide du champ suit le type choisi. */
 export const FEEDBACK_BODY_HINTS: Record<FeedbackKind, string> = {
   BUG: 'Décrivez ce qui se passe, en une ou deux phrases.',
