@@ -1,50 +1,104 @@
 <div class="hc" appReveal>
-  <div class="hc__controls">
+  <div class="hc__head">
     <p class="j-script hc__kicker">essayez avant de remplir</p>
     <h2 id="places-heading" class="j-display hc__title">Combien de places chez vous&nbsp;?</h2>
     <p class="hc__lead">
-      Comptez vos chambres, les lits de chaque chambre, et la place au sol où des jeunes peuvent
-      dormir en duvet : 2 m² suffisent pour un jeune. La maison se remplit et calcule votre capacité
-      totale.
+      Ajoutez vos chambres, puis touchez dans chacune les lits et les places au sol, comme des
+      étoiles. Une place au sol, c’est 2 m² pour un jeune en duvet.
     </p>
-    <ul class="hc__counters">
-      @for (c of counters; track c.key) {
-      <li class="hc__counter" [class]="'hc__counter hc__counter--' + c.key">
-        <span class="hc__swatch" aria-hidden="true"></span>
-        <span class="hc__label" [id]="'hc-' + c.key">
-          {{ c.label }}
-          <small>{{ c.hint }}</small>
-        </span>
-        <button
-          type="button"
-          class="hc__btn"
-          [attr.aria-label]="'Retirer ' + c.step + c.unit + ' : ' + c.label"
-          [disabled]="space()[c.key] <= c.min"
-          (click)="step(c.key, -1)"
-        >
-          −
-        </button>
-        <output class="hc__value" [attr.aria-labelledby]="'hc-' + c.key" aria-live="polite"
-          >{{ space()[c.key] }}<small>{{ c.unit }}</small></output
-        >
-        <button
-          type="button"
-          class="hc__btn hc__btn--plus"
-          [attr.aria-label]="'Ajouter ' + c.step + c.unit + ' : ' + c.label"
-          [disabled]="space()[c.key] >= c.max"
-          (click)="step(c.key, 1)"
-        >
-          +
-        </button>
-      </li>
-      }
-    </ul>
+  </div>
+
+  <figure class="hc__house">
+    <svg class="hc__roof" aria-hidden="true" viewBox="0 0 400 120" preserveAspectRatio="none">
+      <path d="M4 118 L200 8 L396 118Z" />
+      <rect x="300" y="26" width="30" height="60" />
+      <path class="hc__window" d="M178 96 a22 22 0 0 1 44 0Z" />
+    </svg>
+    <div class="hc__inside">
+      <ul class="hc__rooms">
+        @for (room of rooms(); track room.id; let r = $index) {
+        <li class="hc__room">
+          <div class="hc__room-head">
+            <h3 class="hc__room-name">Chambre {{ r + 1 }}</h3>
+            <span class="hc__room-count">{{ room.beds + room.floor }}</span>
+            @if (rooms().length > 1) {
+            <button
+              type="button"
+              class="hc__remove"
+              [attr.aria-label]="'Retirer la chambre ' + (r + 1)"
+              (click)="removeRoom(room.id)"
+            >
+              ×
+            </button>
+            }
+          </div>
+
+          <div class="hc__row">
+            <span class="hc__row-label" [id]="'hc-beds-' + room.id">Lits</span>
+            <div class="hc__slots" role="group" [attr.aria-labelledby]="'hc-beds-' + room.id">
+              @for (i of slots; track i) {
+              <button
+                type="button"
+                class="hc__slot hc__slot--bed"
+                [class.is-on]="i < room.beds"
+                [attr.aria-pressed]="i < room.beds"
+                [attr.aria-label]="slotLabel('beds', i, r + 1)"
+                (click)="setSlots(room.id, 'beds', i)"
+              >
+                <svg viewBox="0 0 64 44" aria-hidden="true">
+                  <rect class="hc__frame" x="4" y="16" width="56" height="18" rx="4" />
+                  <rect class="hc__pillow" x="7" y="9" width="17" height="11" rx="3" />
+                  <path d="M4 34 V41 M60 34 V41" />
+                </svg>
+              </button>
+              }
+            </div>
+          </div>
+
+          <div class="hc__row">
+            <span class="hc__row-label" [id]="'hc-floor-' + room.id">Au sol</span>
+            <div class="hc__slots" role="group" [attr.aria-labelledby]="'hc-floor-' + room.id">
+              @for (i of slots; track i) {
+              <button
+                type="button"
+                class="hc__slot hc__slot--floor"
+                [class.is-on]="i < room.floor"
+                [attr.aria-pressed]="i < room.floor"
+                [attr.aria-label]="slotLabel('floor', i, r + 1)"
+                (click)="setSlots(room.id, 'floor', i)"
+              >
+                <svg viewBox="0 0 64 44" aria-hidden="true">
+                  <rect class="hc__frame" x="5" y="12" width="54" height="24" rx="12" />
+                  <circle class="hc__pillow" cx="16" cy="24" r="6" />
+                  <path d="M28 18 V30" />
+                </svg>
+              </button>
+              }
+            </div>
+          </div>
+        </li>
+        } @if (rooms().length < maxRooms) {
+        <li class="hc__room hc__room--add">
+          <button type="button" class="hc__add" (click)="addRoom()">
+            <span class="hc__add-plus" aria-hidden="true">+</span>
+            Ajouter une chambre
+          </button>
+        </li>
+        }
+      </ul>
+    </div>
+    <figcaption class="hc__summary">{{ summary() }}</figcaption>
+  </figure>
+
+  <p class="visually-hidden" aria-live="polite">{{ liveMessage() }}</p>
+
+  <div class="hc__foot">
     <p class="hc__total">
       Capacité totale&nbsp;: <strong>{{ capacity() }}</strong>
       {{ capacity() > 1 ? 'places' : 'place' }}
     </p>
     @if (capacity() < 1) {
-    <p class="hc__error" role="alert">Ajoutez au moins une chambre ou un peu de place au sol.</p>
+    <p class="hc__error" role="alert">Ajoutez au moins un lit ou une place au sol.</p>
     }
     <div class="hc__apply">
       <button
@@ -62,54 +116,4 @@
       maximum, dans la limite de cette capacité.
     </p>
   </div>
-
-  <figure class="hc__house">
-    <svg class="hc__roof" aria-hidden="true" viewBox="0 0 400 140">
-      <path d="M10 136 L200 14 L390 136Z" />
-      <rect x="290" y="30" width="34" height="70" />
-      <path class="hc__window" d="M175 104 a25 25 0 0 1 50 0Z" />
-    </svg>
-    <div class="hc__inside" aria-hidden="true">
-      @if (drawnRooms().length) {
-      <div class="hc__rooms">
-        @for (room of drawnRooms(); track $index; let r = $index) {
-        <div class="hc__room" [style.animation-delay]="r * 0.06 + 's'">
-          <span class="hc__room-name">Chambre {{ r + 1 }}</span>
-          <span class="hc__beds">
-            @for (bed of room; track bed) {
-            <svg class="hc__bed" viewBox="0 0 64 40">
-              <rect x="4" y="14" width="56" height="18" rx="4" />
-              <rect x="6" y="8" width="16" height="10" rx="3" class="hc__pillow" />
-              <path d="M4 32 V38 M60 32 V38" />
-            </svg>
-            }
-          </span>
-        </div>
-        } @if (hiddenRooms()) {
-        <span class="hc__more"
-          >+ {{ hiddenRooms() }} {{ hiddenRooms() > 1 ? 'chambres' : 'chambre' }}</span
-        >
-        }
-      </div>
-      } @if (drawnFloor().length) {
-      <div class="hc__floor">
-        <span class="hc__room-name">Au sol</span>
-        <span class="hc__bags">
-          @for (bag of drawnFloor(); track bag) {
-          <svg class="hc__bag" viewBox="0 0 40 60" [style.animation-delay]="bag * 0.05 + 's'">
-            <rect x="6" y="4" width="28" height="52" rx="12" />
-            <path d="M10 20 H30" />
-            <circle cx="20" cy="12" r="5" class="hc__head" />
-          </svg>
-          } @if (hiddenFloor()) {
-          <span class="hc__more">+ {{ hiddenFloor() }}</span>
-          }
-        </span>
-      </div>
-      } @if (!drawnRooms().length && !drawnFloor().length) {
-      <p class="hc__empty">Maison vide pour l’instant.</p>
-      }
-    </div>
-    <figcaption class="hc__summary">{{ summary() }}</figcaption>
-  </figure>
 </div>

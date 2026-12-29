@@ -1,16 +1,21 @@
 import { TestBed } from '@angular/core/testing';
-import { HostCapacity, floorPlaces, totalCapacity } from './host-capacity';
+import { HostCapacity, MAX_ROOMS, houseCapacity, slotCount } from './host-capacity';
 
 describe('calcul de la capacité', () => {
-  it('compte un jeune par tranche entière de 2 m² au sol', () => {
-    expect(floorPlaces(0)).toBe(0);
-    expect(floorPlaces(3)).toBe(1);
-    expect(floorPlaces(4)).toBe(2);
+  it('remplit comme des étoiles et retire le dernier emplacement touché à nouveau', () => {
+    expect(slotCount(0, 2)).toBe(3);
+    expect(slotCount(3, 0)).toBe(1);
+    expect(slotCount(3, 2)).toBe(2);
+    expect(slotCount(1, 0)).toBe(0);
   });
 
-  it('additionne les lits des chambres et les places au sol', () => {
-    expect(totalCapacity({ rooms: 2, bedsPerRoom: 2, floorArea: 4 })).toBe(6);
-    expect(totalCapacity({ rooms: 0, bedsPerRoom: 3, floorArea: 6 })).toBe(3);
+  it('additionne les lits et les places au sol de chaque chambre', () => {
+    expect(
+      houseCapacity([
+        { id: 1, beds: 2, floor: 0 },
+        { id: 2, beds: 1, floor: 3 },
+      ]),
+    ).toBe(6);
   });
 });
 
@@ -21,47 +26,65 @@ describe('HostCapacity', () => {
     const emitted: number[] = [];
     fixture.componentInstance.applied.subscribe((v) => emitted.push(v));
     await fixture.whenStable();
-    return { fixture, root: fixture.nativeElement as HTMLElement, emitted };
+    const root = fixture.nativeElement as HTMLElement;
+    const click = async (label: string) => {
+      (root.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement).click();
+      await fixture.whenStable();
+    };
+    const total = () => root.querySelector('.hc__total strong')?.textContent;
+    return { fixture, root, emitted, click, total };
   }
 
-  const click = (root: HTMLElement, label: string) =>
-    (root.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement).click();
-  const total = (root: HTMLElement) => root.querySelector('.hc__total strong')?.textContent;
-
-  it('dessine les chambres, leurs lits et les places au sol', async () => {
-    const { root } = await render();
-    expect(root.querySelectorAll('.hc__room').length).toBe(2);
-    expect(root.querySelectorAll('.hc__bed').length).toBe(4);
-    expect(root.querySelectorAll('.hc__bag').length).toBe(2);
-    expect(total(root)).toBe('6');
+  it('commence avec une chambre et un lit', async () => {
+    const { root, total } = await render();
+    expect(root.querySelectorAll('.hc__room:not(.hc__room--add)').length).toBe(1);
+    expect(root.querySelectorAll('.hc__slot--bed[aria-pressed="true"]').length).toBe(1);
+    expect(root.querySelector('button[aria-label="Retirer la chambre 1"]')).toBeNull();
+    expect(total()).toBe('1');
   });
 
-  it('suit les boutons : une chambre de plus, un lit de plus, 2 m² de plus', async () => {
+  it('remplit les lits et les places au sol jusqu’à l’emplacement touché', async () => {
+    const { root, click, total } = await render();
+    await click('3 lits, chambre 1');
+    await click('2 places au sol, chambre 1');
+    expect(root.querySelectorAll('.hc__slot--bed.is-on').length).toBe(3);
+    expect(root.querySelectorAll('.hc__slot--floor.is-on').length).toBe(2);
+    expect(total()).toBe('5');
+    await click('3 lits, chambre 1');
+    expect(total()).toBe('4');
+  });
+
+  it('donne à chaque chambre ses propres valeurs, et permet d’en retirer une', async () => {
+    const { fixture, root, click, total } = await render();
+    (root.querySelector('.hc__add') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    await click('4 places au sol, chambre 2');
+    expect(total()).toBe('6');
+    expect(root.querySelector('.hc__summary')?.textContent).toContain('2 chambres');
+    await click('Retirer la chambre 1');
+    expect(root.querySelectorAll('.hc__room:not(.hc__room--add)').length).toBe(1);
+    expect(total()).toBe('5');
+  });
+
+  it(`limite la maison à ${MAX_ROOMS} chambres`, async () => {
     const { fixture, root } = await render();
-    click(root, 'Ajouter 1 : Chambres disponibles');
-    click(root, 'Ajouter 1 : Lits par chambre');
-    click(root, 'Ajouter 2 m² : Place au sol');
-    await fixture.whenStable();
-    // 3 chambres × 3 lits + 6 m² / 2
-    expect(total(root)).toBe('12');
-    expect(root.querySelector('.hc__summary')?.textContent).toContain('6 m²');
+    for (let i = 1; i < MAX_ROOMS; i++) {
+      (root.querySelector('.hc__add') as HTMLButtonElement).click();
+      await fixture.whenStable();
+    }
+    expect(root.querySelectorAll('.hc__room:not(.hc__room--add)').length).toBe(MAX_ROOMS);
+    expect(root.querySelector('.hc__add')).toBeNull();
   });
 
-  it('empêche de reporter une capacité nulle', async () => {
-    const { fixture, root, emitted } = await render();
-    for (let i = 0; i < 2; i++) click(root, 'Retirer 1 : Chambres disponibles');
-    for (let i = 0; i < 2; i++) click(root, 'Retirer 2 m² : Place au sol');
-    await fixture.whenStable();
-    expect(root.querySelector('[role="alert"]')?.textContent).toContain('au moins une chambre');
+  it('empêche de reporter une maison vide et reporte la capacité totale', async () => {
+    const { root, click, emitted, total } = await render();
+    await click('1 lit, chambre 1');
+    expect(total()).toBe('0');
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('au moins un lit');
     (root.querySelector('.hc__apply button') as HTMLButtonElement).click();
     expect(emitted).toEqual([]);
-  });
-
-  it('reporte la capacité totale', async () => {
-    const { fixture, root, emitted } = await render();
+    await click('2 lits, chambre 1');
     (root.querySelector('.hc__apply button') as HTMLButtonElement).click();
-    await fixture.whenStable();
-    expect(emitted).toEqual([6]);
-    expect(root.querySelector('[role="status"]')?.textContent).toContain('Capacité totale de 6');
+    expect(emitted).toEqual([2]);
   });
 });

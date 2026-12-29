@@ -180,9 +180,11 @@ describe('InscriptionFamilles', () => {
     const root = fixture.nativeElement as HTMLElement;
     input(root, 'maxUnder18', '9');
     await fixture.whenStable();
+    (root.querySelector('button[aria-label="3 lits, chambre 1"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
     (root.querySelector('app-host-capacity .hc__apply button') as HTMLButtonElement).click();
     await fixture.whenStable();
-    expect((root.querySelector('#famille-maxCapacity') as HTMLInputElement).value).toBe('6');
-    expect((root.querySelector('#famille-maxUnder18') as HTMLInputElement).value).toBe('6');
+    expect((root.querySelector('#famille-maxCapacity') as HTMLInputElement).value).toBe('3');
+    expect((root.querySelector('#famille-maxUnder18') as HTMLInputElement).value).toBe('3');
   });
 });
