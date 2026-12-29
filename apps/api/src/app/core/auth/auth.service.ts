@@ -1,8 +1,8 @@
-import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User, UserRole } from '../entities';
-import { NeonAuth, neonConfig, neonCookie, validMailValue, type NeonIdentity } from './neon-auth';
+import { NeonAuth, managedIssuer, neonConfig, neonCookie, validMailValue, type NeonIdentity } from './neon-auth';
 import { MagicMailAttempt, newMagicAttempt, type MailSurface } from './magic-mail-attempt';
 import { durableDemoSignInTarget, isDurableDemoEmail, isDurableAuthCanary, durableSignupEnabled, isDurableSignupAddress } from './ovh-durable-auth';
 
@@ -95,6 +95,29 @@ export class AuthService {
       return null;
     }
     return session.cookies;
+  }
+
+  /**
+   * Verifie que l'emetteur demande par un outil connecte est bien celui de l'identite
+   * managee configuree. L'ancienne production lisait cet emetteur sur chaque ligne
+   * utilisateur (`users.neon_auth_issuer`) ; main ne remplit pas cette colonne, et il
+   * n'y a qu'un fournisseur : la reference est donc la configuration elle-meme.
+   */
+  attestToolIssuer(issuer: string): void {
+    if (!issuer || issuer !== managedIssuer()) {
+      throw new ServiceUnavailableException('Cible d’identité outil non attestée.');
+    }
+  }
+
+  /** Identite outil : emetteur configure, sujet du fournisseur et compte applicatif actif. */
+  async resolveToolIdentity(header: string | undefined) {
+    const cookie = neonCookie(header);
+    if (!cookie) return null;
+    const identity = await this.neon.getSession(cookie).catch(() => null);
+    if (!identity) return null;
+    const user = await this.findApplicationUser(identity);
+    if (!user) return null;
+    return { issuer: managedIssuer(), subject: identity.id, user: { ...user, emailVerified: identity.emailVerified === true } };
   }
 
   async resolveSession(header: string | undefined) {

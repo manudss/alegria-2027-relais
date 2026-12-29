@@ -199,6 +199,21 @@ export class NeonAuth {
     return user && data?.session?.userId === user.id ? user : null;
   }
 
+  private async teamOAuth(path: 'oauth2/continue' | 'oauth2/consent', body: Record<string, unknown>, cookie: string) {
+    const res = await this.request(path, { body, cookie });
+    const data = res.ok ? await res.json().catch(() => null) : null;
+    if (data?.redirect !== true || typeof data.url !== 'string') throw new ServiceUnavailableException('Retour de connexion indisponible.');
+    return data.url as string;
+  }
+
+  continueTeamOAuth(query: string, cookie: string) {
+    return this.teamOAuth('oauth2/continue', { selected: true, oauth_query: query }, cookie);
+  }
+
+  consentTeamOAuth(query: string, cookie: string, accept: boolean) {
+    return this.teamOAuth('oauth2/consent', { accept, oauth_query: query }, cookie);
+  }
+
   async signOut(cookie: string): Promise<string[]> {
     if (cookie) {
       const response = await this.request('sign-out', { body: {}, cookie });
@@ -248,4 +263,13 @@ export class NeonAuth {
     const response = await this.request('admin/revoke-user-sessions', { cookie, body: { userId: id } });
     if (!response.ok) throw new ServiceUnavailableException('Révocation des sessions Neon indisponible.');
   }
+}
+
+/**
+ * Emetteur de l'identite managee : la base d'authentification configuree. Il n'y a
+ * qu'un fournisseur (Better Auth manage), donc un seul emetteur possible ; les outils
+ * qui s'y connectent doivent presenter exactement celui-la.
+ */
+export function managedIssuer(env: NodeJS.ProcessEnv = process.env): string {
+  return neonConfig(env).base;
 }
