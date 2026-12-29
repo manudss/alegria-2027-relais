@@ -294,6 +294,19 @@ export class MailmanCore {
   }
 
   /**
+   * L'archiveur de l'intranet s'active liste par liste, et le noyau refuse un nom qu'il ne
+   * connait pas. Le nom vient de la configuration, jamais d'une requete ; sans nom, aucune
+   * archive n'est demandee. Un refus est une erreur, pas un silence : une liste creee sans
+   * archiveur perdrait ses messages sans que personne ne le voie.
+   */
+  private async enableArchiver(list: ReturnType<MailmanCore['list']>): Promise<void> {
+    const name = (process.env.ALEGRIA_MAILMAN_ARCHIVER ?? '').trim();
+    if (!name) return;
+    if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(name)) throw new Error('Invalid archiver name');
+    await this.call('PATCH', `${list.resource}/archivers`, [204], { [name]: true });
+  }
+
+  /**
    * Un noyau neuf ne connait aucun domaine, et sans domaine declare toute creation de liste
    * echoue : les 19 listes sont refusees sur une pile fraichement installee. On declare donc le
    * seul domaine configure avant d'ecrire, ce qui rend « tout recreer » rejouable depuis un noyau
@@ -322,6 +335,7 @@ export class MailmanCore {
       operations = planRoster(spec, await this.roster(list));
     }
     await this.call('PATCH', `${list.resource}/config`, [204], mailmanSettings(spec));
+    await this.enableArchiver(list);
     for (const item of operations) {
       if (item.kind === 'remove') {
         await this.call('DELETE', `members/${item.id}?pre_approved=true&pre_confirmed=true`, [204]);

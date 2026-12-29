@@ -126,3 +126,10 @@ Contrat de l'archiveur : en-tête `x-alegria-archiver: <secret>` et corps JSON
 est la partie locale (`test-logistique`) ou l'adresse complète. L'envoi est idempotent sur
 `(list_id, message_id)` : une nouvelle tentative ne crée pas de doublon. L'archiveur ne doit
 jamais bloquer la file d'archivage de Mailman : en cas d'échec, il réessaie au passage suivant.
+
+Variables d'environnement des archives :
+- `ALEGRIA_MAILMAN_ARCHIVER` : nom de l'archiveur déclaré dans Mailman. Posée, la
+  synchronisation l'active sur chaque liste qu'elle crée ou met à jour ; absente, aucune archive
+  n'est demandée et le réglage reste celui de l'exploitation.
+- `ALEGRIA_MAILMAN_ARCHIVER_SECRET` : secret partagé que l'archiveur envoie en en-tête
+  `x-alegria-archiver`. Absent, la route d'ingestion répond 503 et rien ne s'archive.

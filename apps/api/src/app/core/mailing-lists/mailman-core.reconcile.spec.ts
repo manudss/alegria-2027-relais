@@ -15,6 +15,7 @@ type Member = {
 function fakeMailman() {
   const lists = new Map<string, Member[]>();
   const configs = new Map<string, Record<string, string>>();
+  const archivers = new Map<string, Record<string, string>>();
   const domains = new Set<string>();
   const domainCalls = { get: 0, post: 0 };
   let counter = 0;
@@ -62,6 +63,12 @@ function fakeMailman() {
       const id = decodeURIComponent(configPath[1]);
       if (!lists.has(id)) return new Response(null, { status: 404 });
       return new Response(JSON.stringify(configs.get(id) ?? {}), { status: 200 });
+    }
+    const archiverPath = path.match(/^lists\/([^/]+)\/archivers$/);
+    if (method === 'PATCH' && archiverPath) {
+      const id = decodeURIComponent(archiverPath[1]);
+      archivers.set(id, { ...(archivers.get(id) ?? {}), ...body });
+      return new Response(null, { status: 204 });
     }
     if (method === 'POST' && path === 'members') {
       const members = lists.get(body.list_id);
@@ -112,7 +119,7 @@ function fakeMailman() {
     }
     return new Response(null, { status: 500 });
   };
-  return { handler, lists, configs, domains, domainCalls };
+  return { handler, lists, configs, archivers, domains, domainCalls };
 }
 
 const spec: MailingListSpec = {
@@ -137,6 +144,26 @@ const configuration = {
 };
 
 describe('Ecriture reelle du noyau Mailman', () => {
+  it('active l archiveur de l intranet sur la liste quand son nom est configure', async () => {
+    const fake = fakeMailman();
+    const previous = process.env.ALEGRIA_MAILMAN_ARCHIVER;
+    process.env.ALEGRIA_MAILMAN_ARCHIVER = 'intranet';
+    try {
+      const core = new MailmanCore(configuration, fake.handler);
+      // Un responsable doit etre membre resolu de la liste : c'est la regle du produit.
+      const withManager: MailingListSpec = {
+        ...spec,
+        recipients: [...spec.recipients, { email: 'responsable@example.org', delivery: 'regular' }],
+      };
+      await core.reconcile(withManager);
+      const id = spec.address.replace('@', '.');
+      expect(fake.archivers.get(id)).toEqual({ intranet: 'true' });
+    } finally {
+      if (previous === undefined) delete process.env.ALEGRIA_MAILMAN_ARCHIVER;
+      else process.env.ALEGRIA_MAILMAN_ARCHIVER = previous;
+    }
+  });
+
   it('cree la liste, ajoute le roster et converge sans doublon', async () => {
     const fake = fakeMailman();
     const core = new MailmanCore(configuration, fake.handler);

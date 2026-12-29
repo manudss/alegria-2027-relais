@@ -15,6 +15,7 @@ import { PublicProgramController } from '../program/public-program.controller';
 import { RolesController } from './roles.controller';
 import { UsersController } from './users.controller';
 import { AuthController } from './auth.controller';
+import { MailmanArchiveController } from '../mailing-lists/mailman-archive.controller';
 import { GlobalAuthGuard } from './global-auth.guard';
 import { AuthTokenGuard } from './auth-token.guard';
 import { IS_PUBLIC_KEY } from './public.decorator';
@@ -52,6 +53,7 @@ const all: Ctor[] = [
   PublicVolunteerApplicationsController,
   ProgramController,
   PublicProgramController,
+  MailmanArchiveController,
 ];
 
 describe('public routes allow-list', () => {
@@ -82,6 +84,7 @@ describe('public routes allow-list', () => {
         'POST /public/participant-registrations',
         'POST /public/volunteer-applications',
         'GET /public/program/:date',
+        'POST /mailing-lists/archive',
       ].sort(),
     );
   });

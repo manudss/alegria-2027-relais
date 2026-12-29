@@ -8,6 +8,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Public } from '../auth/public.decorator';
 import { MailingListsService } from './mailing-lists.service';
 import { ArchiveMessageDto } from './mailing-lists.types';
 
@@ -21,6 +22,8 @@ import { ArchiveMessageDto } from './mailing-lists.types';
 export class MailmanArchiveController {
   constructor(private readonly mailingListsService: MailingListsService) {}
 
+  // Pas de session ici : c'est un secret partage qui autorise l'appel, pas un jeton utilisateur.
+  @Public()
   @ApiOperation({ summary: 'Recevoir un message accepte par une liste (archiveur Mailman)' })
   @Post('mailing-lists/archive')
   ingest(
