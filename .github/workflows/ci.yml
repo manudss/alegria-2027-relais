@@ -135,6 +135,22 @@ jobs:
           docker exec alegria-mailman-fixture /opt/rehearsal-python/bin/python \
             deploy/mailman/lab/interactive/verify-http.py
 
+  # La protection de la branche prod exige le statut « API auth smoke test (fictitious
+  # data) », qui est le nom du job cote prod avant son renommage dans main. Ce relais
+  # reporte ce statut a partir du vrai test, sans le dupliquer : il ne peut etre vert
+  # que si api-auth-smoke a reussi.
+  api-auth-smoke-contract:
+    name: API auth smoke test (fictitious data)
+    needs: api-auth-smoke
+    if: needs.api-auth-smoke.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - name: Report the required status from the real smoke test
+        run: echo "API auth contract smoke test (fixture provider): ${{ needs.api-auth-smoke.result }}"
+
   api-auth-smoke:
     name: API auth contract smoke test (fixture provider, fictitious data)
     runs-on: ubuntu-latest
