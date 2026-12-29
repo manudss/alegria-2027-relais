@@ -655,7 +655,6 @@ export class HealthApiService {
     return this.http.patch<ParticipantHealth>(`/api/participants/${id}/health`, payload);
   }
 }
-@Injectable({ providedIn: 'root' })
 /** Signaler / Suggérer : tout compte connecté signale, l'administration traite. */
 @Injectable({ providedIn: 'root' })
 export class FeedbackApiService {
@@ -714,6 +713,7 @@ export class FeedbackApiService {
   }
 }
 
+@Injectable({ providedIn: 'root' })
 export class AuthApiService {
   private readonly http = inject(HttpClient);
   login(credentials: LoginCredentials) {
