@@ -11,16 +11,25 @@ const SESSION = '__Secure-neon-auth.session_token';
 const COOKIE_NAME = /^__Secure-neon-auth\.(session_token|session_data|dont_remember)$/;
 const MAIL_VALUE = /^[A-Za-z0-9._~+%:/=-]{1,2048}$/;
 const PREVIEW_MAIL_ORIGIN = /^https:\/\/al-(?:na-[1-9][0-9]{0,23}|pr[1-9][0-9]{0,5}(?:-neon)?)-api(?:-[a-z0-9]+)?\.onrender\.com$/;
+// La preprod de recette de l'installation : la seule origine persistante autorisee, et
+// seulement en mode capture (voir authMailEnabled).
+const PREPROD_MAIL_ORIGIN = /^https:\/\/test-intranet\.alegria2027\.fr$/;
 
 export function validMailValue(value: unknown): value is string {
   return typeof value === 'string' && MAIL_VALUE.test(value);
 }
 
 export function authMailEnabled(env: NodeJS.ProcessEnv = process.env) {
+  const origin = env.NEON_AUTH_APP_ORIGIN ?? '';
+  const capture = env.NEON_AUTH_EMAIL_LINKS_MODE === 'capture';
+  // La preprod de recette accepte l'envoi en capture, meme quand le canari d'authentification
+  // durable est actif : le service ne retient que les adresses en @test.alegria2027.fr, et le
+  // courrier part vers la capture, jamais vers un destinataire reel. La production et les
+  // autres origines persistantes gardent leur refus.
+  if (PREPROD_MAIL_ORIGIN.test(origin)) return capture;
   if (isDurableAuthCanary(env)) return false;
   // No implicit sending on the production or persistent preproduction paths.
-  return env.PREVIEW_DEPLOYMENT === 'true' && env.NEON_AUTH_EMAIL_LINKS_MODE === 'capture' &&
-    PREVIEW_MAIL_ORIGIN.test(env.NEON_AUTH_APP_ORIGIN ?? '');
+  return env.PREVIEW_DEPLOYMENT === 'true' && capture && PREVIEW_MAIL_ORIGIN.test(origin);
 }
 
 export function neonCookie(header: string | undefined): string {
