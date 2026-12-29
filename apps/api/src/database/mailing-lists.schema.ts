@@ -49,6 +49,38 @@ export const MAILING_LISTS_SCHEMA: readonly string[] = [
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "UQ_mailing_list_preferences"
     ON public.mailing_list_delivery_preferences(list_id, volunteer_id)`,
+  `CREATE TABLE IF NOT EXISTS public.mailing_list_archives (
+    id serial PRIMARY KEY,
+    list_id integer NOT NULL,
+    message_id varchar(255) NOT NULL,
+    thread_id varchar(255) NOT NULL,
+    in_reply_to varchar(255),
+    subject text NOT NULL,
+    from_address varchar(320) NOT NULL,
+    from_name varchar(200),
+    sent_at timestamptz NOT NULL,
+    body text NOT NULL,
+    attachment_names text[] NOT NULL DEFAULT '{}',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT "FK_mailing_list_archives_list" FOREIGN KEY (list_id)
+      REFERENCES public.mailing_lists(id) ON DELETE CASCADE
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "UQ_mailing_list_archives_message"
+    ON public.mailing_list_archives(list_id, message_id)`,
+  `CREATE INDEX IF NOT EXISTS "IX_mailing_list_archives_thread"
+    ON public.mailing_list_archives(list_id, thread_id, sent_at)`,
+  `CREATE TABLE IF NOT EXISTS public.mailing_list_unsubscriptions (
+    id serial PRIMARY KEY,
+    list_id integer NOT NULL,
+    volunteer_id integer NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT "FK_mailing_list_unsubscriptions_list" FOREIGN KEY (list_id)
+      REFERENCES public.mailing_lists(id) ON DELETE CASCADE,
+    CONSTRAINT "FK_mailing_list_unsubscriptions_volunteer" FOREIGN KEY (volunteer_id)
+      REFERENCES public.volunteers(id) ON DELETE CASCADE
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "UQ_mailing_list_unsubscriptions"
+    ON public.mailing_list_unsubscriptions(list_id, volunteer_id)`,
   `CREATE TABLE IF NOT EXISTS public.mailing_list_sync_state (
     list_id integer PRIMARY KEY,
     requested bigint NOT NULL DEFAULT 0,

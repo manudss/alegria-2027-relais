@@ -102,6 +102,32 @@ export interface MailingListMember {
   email: string;
   name: string | null;
   role: 'member' | 'owner' | 'moderator';
+  /** `plaintext_digests` : le membre recoit le recapitulatif quotidien. */
+  delivery: string | null;
+}
+
+/** Un membre qui a quitte la liste : absent du roster, present ici avec son choix. */
+export interface MailingListLeftMember {
+  volunteerId: number;
+  email: string | null;
+  name: string | null;
+}
+
+/** Le choix d'un membre pour une liste : immediat, recapitulatif quotidien, ou parti. */
+export type MailingListChoice = 'immediate' | 'digest' | 'left';
+
+export interface MyMailingList {
+  id: number;
+  teamName: string;
+  address: string | null;
+  role: 'team' | 'broadcast';
+  state: MailingListChoice;
+}
+
+export interface MyMailingLists {
+  /** Faux quand le compte connecte n'est rattache a aucun benevole. */
+  volunteer: boolean;
+  lists: MyMailingList[];
 }
 
 export interface MailingListMembers {
@@ -113,8 +139,15 @@ export interface MailingListMembers {
   /** Pourquoi la lecture n'a pas abouti, quand `available` est faux. */
   reason: string | null;
   members: MailingListMember[];
+  /** Membres qui ont quitte la liste : le roster ne les porte plus, l'intranet si. */
+  unsubscribed: MailingListLeftMember[];
   /** Vrai quand la liste renvoyee est tronquee a la borne de lecture. */
   truncated: boolean;
+}
+
+export class SetMailingListChoiceDto {
+  @ApiProperty({ enum: ['immediate', 'digest', 'left'], example: 'digest' })
+  state!: MailingListChoice;
 }
 
 /** Une liste telle que l'annuaire des commissions la publie : adresse et état, rien d'autre. */
@@ -137,4 +170,52 @@ export interface MailingListDirectory {
   ready: boolean;
   domain: string | null;
   nodes: MailingListDirectoryNode[];
+}
+
+/** Ce que l'archiveur de Mailman pousse pour un message accepté par une liste. */
+export class ArchiveMessageDto {
+  @ApiProperty({ example: 'alegria-logistique', description: 'Liste, partie locale ou adresse' })
+  list!: string;
+
+  @ApiProperty({ example: '<abc@listes.example>' })
+  messageId!: string;
+
+  @ApiPropertyOptional({ example: '<def@listes.example>' })
+  inReplyTo?: string;
+
+  @ApiProperty({ example: 'Rangement du matériel' })
+  subject!: string;
+
+  @ApiProperty({ example: 'benevole@example.test' })
+  from!: string;
+
+  @ApiPropertyOptional({ example: 'Camille Martin' })
+  fromName?: string;
+
+  @ApiProperty({ example: '2026-12-29T09:00:00Z' })
+  date!: string;
+
+  @ApiProperty({ description: 'Corps texte du message, sans pièce jointe' })
+  body!: string;
+
+  @ApiPropertyOptional({ type: [String], example: ['plan.pdf'] })
+  attachments?: string[];
+}
+
+export interface MailingListArchiveThread {
+  threadId: string;
+  subject: string;
+  lastAt: string;
+  count: number;
+  lastFrom: string;
+}
+
+export interface MailingListArchiveMessage {
+  messageId: string;
+  from: string;
+  fromName: string | null;
+  subject: string;
+  sentAt: string;
+  body: string;
+  attachments: string[];
 }

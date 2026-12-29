@@ -7,6 +7,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -17,8 +18,12 @@ import { MailingListsService } from './mailing-lists.service';
 import {
   CreateMailingListDto,
   SetMailingListActivationDto,
+  SetMailingListChoiceDto,
   UpdateMailingListDto,
 } from './mailing-lists.types';
+
+/** Compte connecte : l'identite vient du jeton, jamais du corps de la requete. */
+type UserRequest = { user: { id: number } };
 
 @ApiTags('MailingLists')
 @ApiCookieAuth('cookie')
@@ -26,6 +31,40 @@ import {
 @Controller()
 export class MailingListsController {
   constructor(private readonly mailingListsService: MailingListsService) {}
+
+  @ApiOperation({ summary: 'Archives d’une liste : ses fils, du plus récent au plus ancien' })
+  @Get('mailing-lists/:id/archives')
+  archiveThreads(@Req() req: UserRequest, @Param('id', ParseIntPipe) id: number) {
+    return this.mailingListsService.archiveThreads(req.user.id, id);
+  }
+
+  @ApiOperation({ summary: 'Messages d’un fil d’archive, dans l’ordre' })
+  @Get('mailing-lists/:id/archives/:threadId')
+  archiveThread(
+    @Req() req: UserRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('threadId') threadId: string,
+  ) {
+    return this.mailingListsService.archiveThread(req.user.id, id, threadId);
+  }
+
+  @ApiOperation({
+    summary: 'Mes listes et mon choix : immédiat, récapitulatif quotidien, ou parti',
+  })
+  @Get('mailing-lists/mine')
+  mine(@Req() req: UserRequest) {
+    return this.mailingListsService.myLists(req.user.id);
+  }
+
+  @ApiOperation({ summary: 'Choisir le récapitulatif quotidien, l’immédiat, ou quitter la liste' })
+  @Post('mailing-lists/:id/choice')
+  setChoice(
+    @Req() req: UserRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: SetMailingListChoiceDto,
+  ) {
+    return this.mailingListsService.setMyChoice(req.user.id, id, dto.state);
+  }
 
   @ApiOperation({
     summary: "Annuaire des commissions : adresses des listes par nœud, sans donnée personnelle",

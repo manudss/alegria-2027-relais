@@ -58,6 +58,11 @@ ne recevront rien. En revanche un gestionnaire sans adresse confirmée bloque la
 | --- | --- | --- |
 | `GET /api/mailing-lists` | `OPERATIONAL_TEAMS` (Voir) | Configuration, adresses, effectifs, blocages, état de synchronisation |
 | `GET /api/mailing-lists/directory` | Tout compte connecté | Annuaire des commissions : adresses des deux listes par nœud, état d'ouverture, aucun nom ni effectif |
+| `GET /api/mailing-lists/mine` | Tout compte connecté | Mes listes et mon choix : immédiat, récapitulatif quotidien, ou parti |
+| `POST /api/mailing-lists/archive` | Secret partagé (`x-alegria-archiver`) | Ingestion d'un message accepté par une liste, par l'archiveur de Mailman |
+| `GET /api/mailing-lists/:id/archives` | Membres de la liste | Fils d'archives, du plus récent au plus ancien |
+| `GET /api/mailing-lists/:id/archives/:threadId` | Membres de la liste | Messages d'un fil, dans l'ordre |
+| `POST /api/mailing-lists/:id/choice` | Tout compte connecté | Choisir immédiat, récapitulatif quotidien, ou quitter la liste ; l'identité vient du jeton |
 | `GET /api/mailing-lists/:id/members` | `ADMIN` | Inscription réelle d'une liste dans Mailman : noms et adresses, lus dans le noyau |
 | `POST /api/mailing-lists` | `ADMIN` (Gérer) | Créer une liste sur un nœud classé |
 | `POST /api/mailing-lists/reference` | `ADMIN` | Installer les listes de référence manquantes (idempotent) |
@@ -88,3 +93,26 @@ n'est pas ouverte explicitement.
 - Lot 3 : synchronisation Mailman Core et mode « tout recréer » rejouable, avec le worker et son
   verrou. L'inventaire du 27/12 montre qu'aucune instance ni DNS n'existe : la reconstruction
   partira d'une instance vide.
+
+## Récapitulatif et désabonnement
+
+Le récapitulatif est proposé sur toutes les listes, en quotidien : Mailman ne connaît qu'une
+fréquence par liste (`digest_volume_frequency`), le choix immédiat/récapitulatif reste celui du
+membre (`mailing_list_delivery_preferences`). Un membre qui quitte une liste est enregistré dans
+`mailing_list_unsubscriptions` : la projection l'écarte de cette seule liste, et le passage de
+synchronisation suivant le retire du roster Mailman. La ligne reste en base, donc le choix se
+défait par le même chemin, sans passer par Mailman.
+
+## Archives
+
+Mailman ne stocke aucun message : il délègue à un archiveur. Le nôtre pousse chaque message
+accepté vers `POST /api/mailing-lists/archive`, qui l'enregistre dans `mailing_list_archives`.
+La lecture est réservée aux membres de la liste — les destinataires calculés par la projection,
+responsables compris — et l'ingestion est fermée par défaut tant que
+`ALEGRIA_MAILMAN_ARCHIVER_SECRET` n'est pas posé.
+
+Contrat de l'archiveur : en-tête `x-alegria-archiver: <secret>` et corps JSON
+`{ list, messageId, inReplyTo?, subject, from, fromName?, date, body, attachments? }`, où `list`
+est la partie locale (`test-logistique`) ou l'adresse complète. L'envoi est idempotent sur
+`(list_id, message_id)` : une nouvelle tentative ne crée pas de doublon. L'archiveur ne doit
+jamais bloquer la file d'archivage de Mailman : en cas d'échec, il réessaie au passage suivant.

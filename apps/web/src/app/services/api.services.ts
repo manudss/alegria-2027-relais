@@ -1116,6 +1116,24 @@ export class MailingListsApiService {
     );
   }
 
+  /** Mes listes et mon choix : immediat, recapitulatif quotidien, ou parti. */
+  mine() {
+    return this.http.get<import('../models/models').MyMailingLists>('/api/mailing-lists/mine');
+  }
+
+  /** Fils d'archives d'une liste, puis messages d'un fil. Membres de la liste seulement. */
+  archiveThreads(id: number) {
+    return this.http.get<import('../models/models').MailingListArchiveThread[]>(
+      '/api/mailing-lists/' + id + '/archives',
+    );
+  }
+
+  archiveThread(id: number, threadId: string) {
+    return this.http.get<import('../models/models').MailingListArchiveMessage[]>(
+      '/api/mailing-lists/' + id + '/archives/' + encodeURIComponent(threadId),
+    );
+  }
+
   /** Annuaire des commissions : adresses des listes par noeud, sans donnee personnelle. */
   directory() {
     return this.http.get<import('../models/models').MailingListDirectory>(

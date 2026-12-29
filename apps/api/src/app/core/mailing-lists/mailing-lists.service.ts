@@ -1,4 +1,10 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { REFERENCE_MAILING_LISTS } from '../../../database/mailing-lists-reference.data';
 import {
@@ -26,12 +32,17 @@ import {
   readVolunteerListOrganization,
 } from './volunteer-list-source';
 import type {
+  ArchiveMessageDto,
   CreateMailingListDto,
+  MailingListArchiveMessage,
+  MailingListArchiveThread,
+  MailingListChoice,
   MailingListDirectory,
   MailingListMembers,
   MailingListOverview,
   MailingListOverviewEntry,
   MailingListSyncSummary,
+  MyMailingLists,
   UpdateMailingListDto,
 } from './mailing-lists.types';
 
@@ -222,6 +233,247 @@ export class MailingListsService {
   }
 
   /**
+   * Enregistre un message accepte par une liste. Idempotent : le meme identifiant de message
+   * n'entre qu'une fois, ce qui rend les nouvelles tentatives de l'archiveur sans effet.
+   */
+  async ingestArchive(dto: ArchiveMessageDto): Promise<{ stored: boolean }> {
+    const raw = (dto.list ?? '').trim().toLowerCase();
+    const localPart = raw.includes('@') ? raw.slice(0, raw.indexOf('@')) : raw;
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(localPart)) {
+      throw new BadRequestException('liste-inconnue');
+    }
+    const config = (await this.readConfigs()).find(
+      (row) => row.localPart.toLowerCase() === localPart,
+    );
+    if (!config) throw new NotFoundException('liste-inconnue');
+
+    const messageId = this.bounded(dto.messageId, 255, 'identifiant de message manquant');
+    const subject = this.bounded(dto.subject, 500, null) ?? '(sans sujet)';
+    const from = this.bounded(dto.from, 320, 'expediteur manquant') as string;
+    if (!from.includes('@')) throw new BadRequestException('expediteur-invalide');
+    const sentAt = new Date(dto.date);
+    if (Number.isNaN(sentAt.getTime())) throw new BadRequestException('date-invalide');
+    // Le corps est ce qui a ete ecrit : garde tel quel, borne pour ne pas absorber un envoi aberrant.
+    const body = typeof dto.body === 'string' ? dto.body.slice(0, 200_000) : '';
+    const inReplyTo = this.bounded(dto.inReplyTo, 255, null);
+    const fromName = this.bounded(dto.fromName, 200, null);
+    const attachments = (dto.attachments ?? [])
+      .filter((name): name is string => typeof name === 'string' && name.trim().length > 0)
+      .slice(0, 20)
+      .map((name) => name.trim().slice(0, 200));
+
+    let threadId = messageId as string;
+    if (inReplyTo) {
+      const parent = (await this.dataSource.query(
+        `SELECT thread_id AS "threadId" FROM public.mailing_list_archives
+          WHERE list_id = $1::int AND message_id = $2::varchar`,
+        [config.id, inReplyTo],
+      )) as { threadId: string }[];
+      if (parent[0]) threadId = parent[0].threadId;
+    }
+    const inserted = (await this.dataSource.query(
+      `INSERT INTO public.mailing_list_archives
+         (list_id, message_id, thread_id, in_reply_to, subject, from_address, from_name,
+          sent_at, body, attachment_names)
+       VALUES ($1::int, $2::varchar, $3::varchar, $4::varchar, $5::text, $6::varchar,
+               $7::varchar, $8::timestamptz, $9::text, $10::text[])
+       ON CONFLICT (list_id, message_id) DO NOTHING
+       RETURNING id`,
+      [
+        config.id,
+        messageId,
+        threadId,
+        inReplyTo,
+        subject,
+        from.toLowerCase(),
+        fromName,
+        sentAt.toISOString(),
+        body,
+        attachments,
+      ],
+    )) as { id: number }[];
+    return { stored: inserted.length > 0 };
+  }
+
+  /** Fils d'une liste, du plus recent au plus ancien. Reserve aux membres de cette liste. */
+  async archiveThreads(userId: number, listId: number): Promise<MailingListArchiveThread[]> {
+    await this.assertListMember(userId, listId);
+    return (await this.dataSource.query(
+      `SELECT thread_id AS "threadId",
+              (array_agg(subject ORDER BY sent_at))[1] AS subject,
+              max(sent_at) AS "lastAt",
+              count(*)::int AS count,
+              (array_agg(from_address ORDER BY sent_at DESC))[1] AS "lastFrom"
+         FROM public.mailing_list_archives
+        WHERE list_id = $1::int
+        GROUP BY thread_id
+        ORDER BY max(sent_at) DESC
+        LIMIT 100`,
+      [listId],
+    )) as MailingListArchiveThread[];
+  }
+
+  /** Messages d'un fil, dans l'ordre. Reserve aux membres de cette liste. */
+  async archiveThread(
+    userId: number,
+    listId: number,
+    threadId: string,
+  ): Promise<MailingListArchiveMessage[]> {
+    await this.assertListMember(userId, listId);
+    return (await this.dataSource.query(
+      `SELECT message_id AS "messageId", from_address AS "from", from_name AS "fromName",
+              subject, sent_at AS "sentAt", body, attachment_names AS attachments
+         FROM public.mailing_list_archives
+        WHERE list_id = $1::int AND thread_id = $2::varchar
+        ORDER BY sent_at ASC
+        LIMIT 500`,
+      [listId, threadId.slice(0, 255)],
+    )) as MailingListArchiveMessage[];
+  }
+
+  /** Un champ texte borne, ou la valeur par defaut si le champ est vide. */
+  private bounded(value: unknown, limit: number, fallback: string | null): string | null {
+    if (typeof value !== 'string' || !value.trim()) {
+      if (fallback === null) return null;
+      throw new BadRequestException(fallback);
+    }
+    return value.trim().slice(0, limit);
+  }
+
+  /** Membres et responsables d'une liste seulement : les archives ne sont pas publiques. */
+  private async assertListMember(userId: number, listId: number): Promise<void> {
+    const volunteerId = await this.volunteerOfUser(userId);
+    if (volunteerId === null) throw new ForbiddenException('compte-sans-benevole');
+    await this.readConfig(listId);
+    const projection = await this.project();
+    const email = (await this.readVerifiedAddresses()).get(volunteerId) ?? null;
+    if (!this.isRecipient(projection.specs.get(listId), email)) {
+      throw new ForbiddenException('hors-audience');
+    }
+  }
+
+  /**
+   * Mes listes : celles ou le benevole connecte est destinataire, avec son choix. Un membre
+   * qui a quitte une liste la voit encore, pour pouvoir y revenir : c'est la seule facon de
+   * defaire un desabonnement sans passer par Mailman.
+   */
+  async myLists(userId: number): Promise<MyMailingLists> {
+    const volunteerId = await this.volunteerOfUser(userId);
+    if (volunteerId === null) return { volunteer: false, lists: [] };
+    const projection = await this.project();
+    const email = (await this.readVerifiedAddresses()).get(volunteerId) ?? null;
+    const preferences = await this.readPreferences();
+    const left = new Set(
+      (await this.readUnsubscriptions())
+        .filter((row) => row.volunteerId === volunteerId)
+        .map((row) => row.listId),
+    );
+    const digest = new Set(
+      preferences
+        .filter((row) => row.volunteerId === volunteerId && row.delivery === 'plaintext_digests')
+        .map((row) => row.listId),
+    );
+    const lists = projection.entries
+      .filter(
+        (entry) => left.has(entry.id) || this.isRecipient(projection.specs.get(entry.id), email),
+      )
+      .map((entry) => ({
+        id: entry.id,
+        teamName: entry.teamName,
+        address: entry.address,
+        role: entry.role,
+        state: left.has(entry.id)
+          ? ('left' as const)
+          : digest.has(entry.id)
+            ? ('digest' as const)
+            : ('immediate' as const),
+      }));
+    return { volunteer: true, lists };
+  }
+
+  /**
+   * Le choix d'un membre pour une liste. Il ne peut toucher que son propre enregistrement :
+   * l'identite vient du compte connecte, jamais de la requete.
+   */
+  async setMyChoice(userId: number, listId: number, state: MailingListChoice): Promise<void> {
+    if (!['immediate', 'digest', 'left'].includes(state)) {
+      throw new BadRequestException('choix-invalide');
+    }
+    const volunteerId = await this.volunteerOfUser(userId);
+    if (volunteerId === null) throw new ForbiddenException('compte-sans-benevole');
+    await this.readConfig(listId);
+    const projection = await this.project();
+    const email = (await this.readVerifiedAddresses()).get(volunteerId) ?? null;
+    const member = this.isRecipient(projection.specs.get(listId), email);
+    const alreadyLeft = (await this.readUnsubscriptions()).some(
+      (row) => row.listId === listId && row.volunteerId === volunteerId,
+    );
+    if (!member && !alreadyLeft) throw new ConflictException('hors-audience');
+
+    if (state === 'left') {
+      await this.dataSource.query(
+        `INSERT INTO public.mailing_list_unsubscriptions (list_id, volunteer_id)
+         VALUES ($1::int, $2::int) ON CONFLICT (list_id, volunteer_id) DO NOTHING`,
+        [listId, volunteerId],
+      );
+    } else {
+      await this.dataSource.query(
+        `DELETE FROM public.mailing_list_unsubscriptions
+          WHERE list_id = $1::int AND volunteer_id = $2::int`,
+        [listId, volunteerId],
+      );
+      await this.dataSource.query(
+        `INSERT INTO public.mailing_list_delivery_preferences (list_id, volunteer_id, delivery)
+         VALUES ($1::int, $2::int, $3::varchar)
+         ON CONFLICT (list_id, volunteer_id)
+         DO UPDATE SET delivery = EXCLUDED.delivery, updated_at = now()`,
+        [listId, volunteerId, state === 'digest' ? 'plaintext_digests' : 'regular'],
+      );
+    }
+    // Le changement part au passage suivant : une demande explicite evite d'attendre la boucle.
+    if (process.env.ALEGRIA_MAILMAN_SYNC_ENABLED === 'true') {
+      try {
+        await this.syncWorker().request('sync');
+      } catch {
+        // Un executeur indisponible ne defait pas le choix : il sera applique plus tard.
+      }
+    }
+  }
+
+  /** Le benevole rattache au compte connecte, ou null. */
+  private async volunteerOfUser(userId: number): Promise<number | null> {
+    const rows = (await this.dataSource.query(
+      'SELECT id FROM public.volunteers WHERE user_id = $1::int LIMIT 1',
+      [userId],
+    )) as { id: number }[];
+    return rows[0] ? Number(rows[0].id) : null;
+  }
+
+  /** Destinataire ou responsable de la liste, d'apres la projection qui alimente Mailman. */
+  private isRecipient(spec: MailingListSpec | null | undefined, email: string | null): boolean {
+    if (!spec || !email) return false;
+    const address = email.trim().toLowerCase();
+    return (
+      spec.recipients.some((recipient) => recipient.email.trim().toLowerCase() === address) ||
+      spec.managers.some((manager) => manager.trim().toLowerCase() === address)
+    );
+  }
+
+  /** Membres qui ont quitte la liste : le roster Mailman ne les porte plus. */
+  private async leftMembers(listId: number) {
+    return (await this.dataSource.query(
+      `SELECT s.volunteer_id AS "volunteerId", lower(u.email) AS email,
+              NULLIF(TRIM(v."firstName" || ' ' || v."lastName"), '') AS name
+         FROM public.mailing_list_unsubscriptions s
+         JOIN public.volunteers v ON v.id = s.volunteer_id
+         LEFT JOIN public.users u ON u.id = v.user_id
+        WHERE s.list_id = $1::int
+        ORDER BY name NULLS LAST, email`,
+      [listId],
+    )) as { volunteerId: number; email: string | null; name: string | null }[];
+  }
+
+  /**
    * Annuaire des commissions : pour chaque noeud classe, ses listes (equipe et diffusion) avec
    * leur adresse et leur etat. Aucun nom, aucun effectif, aucun etat de synchronisation : la page
    * est lisible par tout benevole connecte, et les adresses personnelles restent en ADMIN.
@@ -257,6 +509,7 @@ export class MailingListsService {
    */
   async members(id: number): Promise<MailingListMembers> {
     const config = await this.readConfig(id);
+    const unsubscribed = await this.leftMembers(id);
     const namespace = resolveListNamespace();
     if (!namespace.ready) {
       return {
@@ -265,6 +518,7 @@ export class MailingListsService {
         available: false,
         reason: 'espace-adresses-indisponible',
         members: [],
+        unsubscribed,
         truncated: false,
       };
     }
@@ -277,6 +531,7 @@ export class MailingListsService {
         available: false,
         reason: 'noyau-non-configure',
         members: [],
+        unsubscribed,
         truncated: false,
       };
     }
@@ -289,6 +544,7 @@ export class MailingListsService {
           available: false,
           reason: 'liste-absente-du-noyau',
           members: [],
+          unsubscribed,
           truncated: false,
         };
       }
@@ -298,6 +554,7 @@ export class MailingListsService {
         available: true,
         reason: null,
         members: roster.slice(0, MEMBERS_LIMIT),
+        unsubscribed,
         truncated: roster.length > MEMBERS_LIMIT,
       };
     } catch {
@@ -307,6 +564,7 @@ export class MailingListsService {
         available: false,
         reason: 'noyau-injoignable',
         members: [],
+        unsubscribed,
         truncated: false,
       };
     }
@@ -357,6 +615,7 @@ export class MailingListsService {
     const namespace = resolveListNamespace();
     const configs = await this.readConfigs();
     const preferences = await this.readPreferences();
+    const unsubscriptions = await this.readUnsubscriptions();
     const syncRows = await this.readSyncState();
     const teams = await this.readTeams();
     const verified = await this.readVerifiedAddresses();
@@ -400,6 +659,12 @@ export class MailingListsService {
         volunteerId: row.volunteerId,
         delivery: row.delivery as 'regular' | 'plaintext_digests',
       })),
+      unsubscribed: unsubscriptions
+        .filter((row) => addressByList.has(row.listId))
+        .map((row) => ({
+          address: addressByList.get(row.listId) as string,
+          volunteerId: row.volunteerId,
+        })),
     };
     let projected: ReturnType<typeof projectVolunteerLists>;
     try {
@@ -770,6 +1035,13 @@ export class MailingListsService {
       `SELECT list_id AS "listId", volunteer_id AS "volunteerId", delivery
          FROM public.mailing_list_delivery_preferences`,
     )) as PreferenceRow[];
+  }
+
+  private async readUnsubscriptions(): Promise<{ listId: number; volunteerId: number }[]> {
+    return (await this.dataSource.query(
+      `SELECT list_id AS "listId", volunteer_id AS "volunteerId"
+         FROM public.mailing_list_unsubscriptions`,
+    )) as { listId: number; volunteerId: number }[];
   }
 
   private async readSyncState(): Promise<SyncRow[]> {

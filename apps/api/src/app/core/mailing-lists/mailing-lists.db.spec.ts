@@ -1,5 +1,9 @@
 import { PGlite } from '@electric-sql/pglite';
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DataSource, QueryRunner } from 'typeorm';
 import { MailingLists1792600000000 } from '../../../database/migrations/1792600000000-MailingLists';
@@ -301,6 +305,90 @@ describe('Création et réglage depuis l’intranet', () => {
       const payload = JSON.stringify(directory);
       expect(payload).not.toContain('responsable@example.test');
       expect(payload).not.toContain('recipients');
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('archive un message une seule fois et reconstruit le fil', async () => {
+    const { db, service } = await database();
+    try {
+      await db.exec(`${commissionList};${syncState};`);
+      const base = {
+        list: 'alegria-logistique',
+        from: 'benevole@example.test',
+        subject: 'Rangement du materiel',
+        body: 'Bonjour a tous',
+        date: '2026-12-29T09:00:00Z',
+      };
+      expect(await service.ingestArchive({ ...base, messageId: '<a@listes.example>' })).toEqual({
+        stored: true,
+      });
+      // Le meme message pousse deux fois n'entre qu'une fois.
+      expect(await service.ingestArchive({ ...base, messageId: '<a@listes.example>' })).toEqual({
+        stored: false,
+      });
+      await service.ingestArchive({
+        ...base,
+        messageId: '<b@listes.example>',
+        inReplyTo: '<a@listes.example>',
+        date: '2026-12-29T10:00:00Z',
+      });
+
+      const threads = await service.archiveThreads(101, 1);
+      expect(threads).toHaveLength(1);
+      expect(threads[0].count).toBe(2);
+      expect(threads[0].threadId).toBe('<a@listes.example>');
+      const messages = await service.archiveThread(101, 1, '<a@listes.example>');
+      expect(messages.map((message) => message.messageId)).toEqual([
+        '<a@listes.example>',
+        '<b@listes.example>',
+      ]);
+      expect(messages[0].attachments).toEqual([]);
+
+      // Un bénévole hors audience ne lit pas les archives de cette liste.
+      await expect(service.archiveThreads(103, 1)).rejects.toBeInstanceOf(ForbiddenException);
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('laisse un membre choisir le recapitulatif, puis quitter sa liste', async () => {
+    const { db, service } = await database();
+    try {
+      await db.exec(`${commissionList};${syncState};`);
+      const before = await service.myLists(101);
+      expect(before.volunteer).toBe(true);
+      expect(before.lists.map((list) => list.state)).toEqual(['immediate']);
+
+      await service.setMyChoice(101, 1, 'digest');
+      expect((await service.myLists(101)).lists[0].state).toBe('digest');
+
+      await service.setMyChoice(101, 1, 'left');
+      expect((await service.myLists(101)).lists[0].state).toBe('left');
+      // Le desabonne n'est plus destinataire de cette liste.
+      await db.query('UPDATE mailing_lists SET enabled = true WHERE id = 1');
+      const targets = await service.syncTargets();
+      expect(targets[0].spec?.recipients.map((recipient) => recipient.email)).not.toContain(
+        'responsable@example.test',
+      );
+
+      // Il peut revenir : le desabonnement se defait par le meme chemin.
+      await service.setMyChoice(101, 1, 'immediate');
+      expect((await service.myLists(101)).lists[0].state).toBe('immediate');
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('refuse un choix sur une liste dont on n est pas destinataire', async () => {
+    const { db, service } = await database();
+    try {
+      await db.exec(`${commissionList};${syncState};`);
+      await expect(service.setMyChoice(103, 1, 'digest')).rejects.toBeInstanceOf(ConflictException);
+      await expect(service.setMyChoice(999, 1, 'digest')).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
     } finally {
       await db.close();
     }

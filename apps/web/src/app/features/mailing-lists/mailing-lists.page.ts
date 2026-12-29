@@ -47,7 +47,7 @@ const groupByNode = (entries: readonly MailingListOverviewEntry[]): NodeGroup[] 
   return [...nodes.values()];
 };
 
-type Draft = { policy: string; audience: string; digest: boolean };
+type Draft = { policy: string; audience: string };
 
 const POLICIES: readonly { value: string; label: string }[] = [
   { value: 'team-discussion', label: "Discussion d'équipe" },
@@ -317,10 +317,7 @@ const REASONS: Record<string, string> = {
             } @else {
               destinataires indisponibles
             }
-            · {{ entry.managers }} responsable(s)
-            @if (entry.weeklyDigestEnabled) {
-              · récapitulatif hebdomadaire
-            }
+            · {{ entry.managers }} responsable(s) · récapitulatif quotidien proposé
           </p>
 
           @if (entry.excluded.length) {
@@ -384,12 +381,24 @@ const REASONS: Record<string, string> = {
                         @for (member of roster.members; track member.email) {
                           <li>
                             {{ member.name ?? 'sans nom' }} ·
-                            <code>{{ member.email }}</code> · {{ memberRoleLabel(member.role) }}
+                            <code>{{ member.email }}</code> · {{ memberRoleLabel(member.role) }} ·
+                            {{ deliveryLabel(member.delivery) }}
                           </li>
                         }
                       </ul>
                       @if (roster.truncated) {
                         <p class="facts">Affichage limité à 500 entrées.</p>
+                      }
+                      @if (roster.unsubscribed.length) {
+                        <p class="facts">Désabonnés (intranet, absents du roster) :</p>
+                        <ul class="roster">
+                          @for (left of roster.unsubscribed; track left.volunteerId) {
+                            <li>
+                              {{ left.name ?? 'sans nom' }} ·
+                              <code>{{ left.email ?? 'sans adresse confirmée' }}</code>
+                            </li>
+                          }
+                        </ul>
                       }
                     }
                   }
@@ -415,14 +424,6 @@ const REASONS: Record<string, string> = {
                     <option [value]="audience.value">{{ audience.label }}</option>
                   }
                 </select>
-              </label>
-              <label class="check">
-                <input
-                  type="checkbox"
-                  [checked]="draft().digest"
-                  (change)="setDraftDigest($event)"
-                />
-                Récapitulatif hebdomadaire
               </label>
               <div class="editor-actions">
                 <button tuiButton type="submit" size="s" [disabled]="busy()">Enregistrer</button>
@@ -604,7 +605,6 @@ export class MailingListsPage {
   protected readonly draft = signal<Draft>({
     policy: 'moderated-broadcast',
     audience: 'team-and-descendants',
-    digest: false,
   });
   protected readonly message = signal('');
   protected readonly candidate = signal<number | null>(null);
@@ -798,7 +798,6 @@ export class MailingListsPage {
     this.draft.set({
       policy: entry.policy,
       audience: entry.audience,
-      digest: entry.weeklyDigestEnabled,
     });
   }
 
@@ -811,11 +810,6 @@ export class MailingListsPage {
     this.draft.update((draft) => ({ ...draft, [field]: value }));
   }
 
-  protected setDraftDigest(event: Event) {
-    const checked = (event.target as HTMLInputElement).checked;
-    this.draft.update((draft) => ({ ...draft, digest: checked }));
-  }
-
   protected async save(event: Event, entry: MailingListOverviewEntry) {
     event.preventDefault();
     this.busy.set(true);
@@ -825,7 +819,6 @@ export class MailingListsPage {
         this.api.update(entry.id, {
           policy: this.draft().policy,
           audience: this.draft().audience,
-          weeklyDigestEnabled: this.draft().digest,
         }),
       );
       this.editing.set(null);
@@ -857,6 +850,7 @@ export class MailingListsPage {
         available: false,
         reason: 'lecture-refusee',
         members: [],
+        unsubscribed: [],
         truncated: false,
       });
     } finally {
@@ -872,6 +866,12 @@ export class MailingListsPage {
     return role === 'team'
       ? "Discussion du nœud : les membres reçoivent, et n'importe qui peut écrire, y compris depuis l'extérieur, sans modération."
       : 'Diffusion : seuls les responsables écrivent, le nœud et tout ce qui est rattaché reçoivent.';
+  }
+
+  /** `plaintext_digests` : le membre recoit le recapitulatif quotidien. */
+  protected deliveryLabel(delivery: string | null): string {
+    if (!delivery) return 'livraison inconnue';
+    return delivery === 'regular' ? 'immédiat' : 'récapitulatif';
   }
 
   protected memberRoleLabel(role: 'member' | 'owner' | 'moderator'): string {

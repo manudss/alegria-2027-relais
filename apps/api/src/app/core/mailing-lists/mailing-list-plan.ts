@@ -81,7 +81,7 @@ export function mailmanSettings(spec: MailingListSpec) {
     display_name: spec.displayName,
     advertised: false,
     allow_list_posts: true,
-    archive_policy: 'never',
+    archive_policy: 'private',
     member_roster_visibility: 'moderators',
     subscription_policy: 'moderate',
     // Partir ne demande plus l'accord d'un moderateur : le membre confirme par reponse au
@@ -95,9 +95,12 @@ export function mailmanSettings(spec: MailingListSpec) {
     send_goodbye_message: false,
     admin_notify_mchanges: false,
     admin_immed_notify: false,
-    digests_enabled: spec.weeklyDigestEnabled,
-    digest_send_periodic: spec.weeklyDigestEnabled,
+    // Le recapitulatif est propose sur toutes les listes, en quotidien : Mailman ne connait
+    // qu'une frequence par liste, et le choix immediat/recapitulatif reste celui du membre.
+    digests_enabled: true,
+    digest_send_periodic: true,
     digest_size_threshold: 0,
+    digest_volume_frequency: 'daily',
     default_member_action: spec.policy === 'team-discussion' ? 'defer' : copil ? 'reject' : 'hold',
     // Liste d'equipe : n'importe qui peut ecrire, y compris depuis l'exterieur, et le message
     // part directement. Les listes de diffusion restent fermees aux non-membres.
@@ -127,7 +130,7 @@ export function planRoster(spec: MailingListSpec, current: readonly MailmanMembe
     if (recipient.delivery !== 'regular' && recipient.delivery !== 'plaintext_digests') {
       throw new Error('Invalid delivery mode');
     }
-    const delivery = spec.weeklyDigestEnabled ? recipient.delivery : 'regular';
+    const delivery = recipient.delivery;
     if (
       targets.has(key('member', email)) &&
       targets.get(key('member', email))?.delivery !== delivery

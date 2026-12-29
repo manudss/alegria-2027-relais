@@ -8,6 +8,7 @@ import {
   MailingListSyncState,
   VolunteerTeam,
 } from '../entities';
+import { MailmanArchiveController } from './mailman-archive.controller';
 import { MailingListsController } from './mailing-lists.controller';
 import { MailingListSyncRunner } from './mailing-list-sync.runner';
 import { MailingListsService } from './mailing-lists.service';
@@ -23,7 +24,7 @@ import { MailingListsService } from './mailing-lists.service';
     ]),
     AuthModule,
   ],
-  controllers: [MailingListsController],
+  controllers: [MailingListsController, MailmanArchiveController],
   providers: [MailingListsService, MailingListSyncRunner],
   exports: [MailingListsService],
 })

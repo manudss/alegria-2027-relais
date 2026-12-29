@@ -40,6 +40,8 @@ export interface MailmanSubscriber {
   role: (typeof ROLES)[number];
   email: string;
   name: string | null;
+  /** Mode de livraison tel que le noyau l'applique : `regular` ou un recapitulatif. */
+  delivery: string | null;
 }
 const VALID_ID = /^[a-f0-9]{32}$/i;
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -226,6 +228,7 @@ export class MailmanCore {
         entries.push({
           role,
           email: entry.email,
+          delivery: typeof entry.delivery_mode === 'string' ? entry.delivery_mode : null,
           name:
             typeof entry.display_name === 'string' && entry.display_name.trim()
               ? entry.display_name.trim()

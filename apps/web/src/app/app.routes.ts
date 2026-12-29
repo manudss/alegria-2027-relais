@@ -129,6 +129,12 @@ export const appRoutes: Route[] = [
           import('./features/volunteer-teams/volunteer-teams').then((m) => m.VolunteerTeamsPage),
       },
       {
+        path: 'archives',
+        title: 'Archives des listes',
+        loadComponent: () =>
+          import('./features/archives/archives.page').then((m) => m.ArchivesPage),
+      },
+      {
         path: 'commissions',
         title: 'Annuaire des commissions',
         loadComponent: () =>
