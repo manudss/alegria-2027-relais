@@ -1,6 +1,8 @@
 export interface RuntimeConfig {
   apiBaseUrl: string;
   organizationPreviewOrigin?: string;
+  jitsiOrigin?: string;
+  jitsiInvitations?: boolean;
 }
 
 declare global {
@@ -20,6 +22,16 @@ const normalizeApiBaseUrl = (value: unknown): string => {
   if (trimmed.endsWith('/api')) return trimmed.slice(0, -4);
   return trimmed;
 };
+
+function normalizeJitsiOrigin(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.origin === value && !url.port ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 const setRuntimeConfig = (config: RuntimeConfig): void => {
   window.__ALLEGRIA_RUNTIME_CONFIG__ = config;
@@ -45,6 +57,8 @@ export const loadRuntimeConfig = async (): Promise<void> => {
         typeof payload.organizationPreviewOrigin === 'string'
           ? payload.organizationPreviewOrigin
           : undefined,
+      jitsiOrigin: normalizeJitsiOrigin(payload.jitsiOrigin),
+      jitsiInvitations: payload.jitsiInvitations === true,
     });
   } catch (error) {
     console.error('Failed to load runtime config.', error);
@@ -64,3 +78,6 @@ export const isApiRequest = (url: string): boolean => {
   const { apiBaseUrl } = currentRuntimeConfig();
   return url.startsWith('/api') || (apiBaseUrl.length > 0 && url.startsWith(`${apiBaseUrl}/api`));
 };
+
+export const configuredJitsiOrigin = (): string | undefined => normalizeJitsiOrigin(currentRuntimeConfig().jitsiOrigin);
+export const hasJitsiInvitations = (): boolean => currentRuntimeConfig().jitsiInvitations === true;
