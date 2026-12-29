@@ -73,7 +73,7 @@ describe('Désiré Mailman', () => {
     }
   });
 
-  it('protège la diffusion générale et laisse son mode récap configurable', () => {
+  it('propose le récapitulatif quotidien partout et applique le choix du membre', () => {
     const general: MailingListSpec = {
       ...spec,
       policy: 'copil-broadcast',
@@ -81,11 +81,13 @@ describe('Désiré Mailman', () => {
     };
     expect(mailmanSettings(general)).toMatchObject({
       default_member_action: 'reject',
-      digest_send_periodic: false,
+      digests_enabled: true,
+      digest_send_periodic: true,
+      digest_volume_frequency: 'daily',
     });
     expect(planRoster(general, [])[0]).toMatchObject({
       email: reader,
-      delivery: 'regular',
+      delivery: 'plaintext_digests',
       posting: '',
     });
   });

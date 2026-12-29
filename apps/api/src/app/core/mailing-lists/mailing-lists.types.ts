@@ -102,6 +102,32 @@ export interface MailingListMember {
   email: string;
   name: string | null;
   role: 'member' | 'owner' | 'moderator';
+  /** `plaintext_digests` : le membre recoit le recapitulatif quotidien. */
+  delivery: string | null;
+}
+
+/** Un membre qui a quitte la liste : absent du roster, present ici avec son choix. */
+export interface MailingListLeftMember {
+  volunteerId: number;
+  email: string | null;
+  name: string | null;
+}
+
+/** Le choix d'un membre pour une liste : immediat, recapitulatif quotidien, ou parti. */
+export type MailingListChoice = 'immediate' | 'digest' | 'left';
+
+export interface MyMailingList {
+  id: number;
+  teamName: string;
+  address: string | null;
+  role: 'team' | 'broadcast';
+  state: MailingListChoice;
+}
+
+export interface MyMailingLists {
+  /** Faux quand le compte connecte n'est rattache a aucun benevole. */
+  volunteer: boolean;
+  lists: MyMailingList[];
 }
 
 export interface MailingListMembers {
@@ -113,8 +139,15 @@ export interface MailingListMembers {
   /** Pourquoi la lecture n'a pas abouti, quand `available` est faux. */
   reason: string | null;
   members: MailingListMember[];
+  /** Membres qui ont quitte la liste : le roster ne les porte plus, l'intranet si. */
+  unsubscribed: MailingListLeftMember[];
   /** Vrai quand la liste renvoyee est tronquee a la borne de lecture. */
   truncated: boolean;
+}
+
+export class SetMailingListChoiceDto {
+  @ApiProperty({ enum: ['immediate', 'digest', 'left'], example: 'digest' })
+  state!: MailingListChoice;
 }
 
 /** Une liste telle que l'annuaire des commissions la publie : adresse et état, rien d'autre. */

@@ -1208,6 +1208,15 @@ export interface MailingListMember {
   email: string;
   name: string | null;
   role: 'member' | 'owner' | 'moderator';
+  /** `plaintext_digests` : le membre reçoit le récapitulatif quotidien. */
+  delivery: string | null;
+}
+
+/** Un membre qui a quitté la liste : absent du roster Mailman, présent dans l'intranet. */
+export interface MailingListLeftMember {
+  volunteerId: number;
+  email: string | null;
+  name: string | null;
 }
 
 export interface MailingListMembers {
@@ -1216,6 +1225,7 @@ export interface MailingListMembers {
   available: boolean;
   reason: string | null;
   members: readonly MailingListMember[];
+  unsubscribed: readonly MailingListLeftMember[];
   truncated: boolean;
 }
 
