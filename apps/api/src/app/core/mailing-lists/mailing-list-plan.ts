@@ -81,6 +81,7 @@ export function mailmanSettings(spec: MailingListSpec) {
     display_name: spec.displayName,
     advertised: false,
     allow_list_posts: true,
+    // Archive privee : les messages sont conserves, et lisibles par les membres de la liste.
     archive_policy: 'private',
     member_roster_visibility: 'moderators',
     subscription_policy: 'moderate',

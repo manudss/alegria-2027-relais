@@ -42,6 +42,18 @@
   no_log: true
   when: not ansible_check_mode
 
+# Le Compose monte ce script dans le noyau : il doit exister avant le demarrage, sinon le
+# montage refuse (create_host_path: false) et la pile ne demarre pas.
+- name: Poser le script de demarrage du noyau
+  ansible.builtin.copy:
+    src: mailman-config.sh
+    dest: '{{ alegria_mailman_root }}/mailman-config.sh'
+    mode: '0644'
+    owner: root
+    group: root
+  register: alegria_mailman_config_script
+  when: not ansible_check_mode
+
 - name: Copier le planificateur revu
   ansible.builtin.copy:
     src: '{{ playbook_dir }}/mailman_plan.py'
@@ -169,6 +181,16 @@
 # recree un service que si son empreinte de configuration a change depuis sa
 # creation. Le mapping reel se lit donc, et le seul noyau est recree quand il
 # manque, avant de conclure que le REST ne repond pas.
+# Le script est monte dans le conteneur : changer son contenu ne change pas le Compose,
+# donc Compose ne recree rien. Le noyau est redemarre pour qu'il reprenne le script.
+- name: Redemarrer le noyau quand son script de demarrage a change
+  ansible.builtin.command:
+    argv: ['/usr/bin/docker', 'compose', '-p', 'alegria-target-mailman', '-f', '{{ alegria_mailman_root }}/compose.yml',
+           'restart', 'core']
+  when:
+    - not ansible_check_mode
+    - alegria_mailman_config_script.changed | default(false)
+
 - name: Attendre que la base reponde
   ansible.builtin.command:
     argv:

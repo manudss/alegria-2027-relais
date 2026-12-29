@@ -40,6 +40,7 @@ jobs:
           ansible-playbook -i deploy/ansible/tests/inventory.ini --syntax-check deploy/ansible/preprod-served-switch.yml
           ansible-playbook -i deploy/ansible/tests/inventory.ini --syntax-check deploy/ansible/preprod-served-candidate-start.yml
           ansible-playbook -i deploy/ansible/tests/inventory.ini --syntax-check deploy/ansible/preprod-served-candidate.yml
+          ansible-playbook -i deploy/ansible/tests/inventory.ini --syntax-check deploy/ansible/preprod-mailman-archiver.yml
       - name: Apply the three operations on the throwaway runner
         run: bash deploy/ansible/tests/rehearse.sh
       - name: Require the independently pinned SSH key on a local fixture

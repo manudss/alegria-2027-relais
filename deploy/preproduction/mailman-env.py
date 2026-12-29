@@ -32,7 +32,14 @@ PREFIX = 'ALEGRIA_MAILMAN_'
 KEYS = ('ALEGRIA_MAILMAN_MODE', 'ALEGRIA_MAILMAN_LIST_DOMAIN', 'ALEGRIA_MAILMAN_STAGE_INSTANCE',
         'ALEGRIA_MAILMAN_CORE_URL', 'ALEGRIA_MAILMAN_CORE_USER', 'ALEGRIA_MAILMAN_CORE_PASSWORD',
         'ALEGRIA_MAILMAN_WRITE_ENABLED', 'ALEGRIA_MAILMAN_SYNC_ENABLED',
-        'ALEGRIA_MAILMAN_SYNC_INTERVAL_SECONDS')
+        'ALEGRIA_MAILMAN_SYNC_INTERVAL_SECONDS', 'ALEGRIA_MAILMAN_ARCHIVER',
+        'ALEGRIA_MAILMAN_ARCHIVER_SECRET')
+# Ces deux-la ne viennent pas de l'appelant : le nom de l'archiveur est une valeur de
+# l'installation, et le secret partage vit sur l'hote (pose par le role de la pompe).
+ARCHIVER_KEY = 'ALEGRIA_MAILMAN_ARCHIVER'
+ARCHIVER_SECRET_KEY = 'ALEGRIA_MAILMAN_ARCHIVER_SECRET'
+ARCHIVER_NAME = 'prototype'
+ARCHIVER_SECRET_FILE = Path('/etc/alegria-archiver/secret')
 PLACEHOLDERS = ('exemple', 'example', 'change', 'motdepasse', 'password', 'remplacer', 'todo', 'xxxx')
 ROOT = Path('/opt/alegria-preproduction')
 RUNTIME = ROOT / 'runtime.env'
@@ -102,6 +109,16 @@ def object_pairs(pairs):
     return out
 
 
+def host_archiver_secret():
+    """Secret partage de l'archiveur, lu sur l'hote ; absent, la variable n'est pas posee."""
+    if not ARCHIVER_SECRET_FILE.exists():
+        return ''
+    path = trusted_file(ARCHIVER_SECRET_FILE)
+    value = path.read_text(encoding='utf-8').strip()
+    need(len(value) >= 32, 'archiver secret too short on the host')
+    return value
+
+
 def check_mailman(block):
     """Memes valeurs figees que le contrat de l'executeur, pour la preprod de recette."""
     need(block['ALEGRIA_MAILMAN_MODE'] == 'preproduction', 'mailman mode is not preproduction')
@@ -120,6 +137,12 @@ def check_mailman(block):
     need(not (block['ALEGRIA_MAILMAN_WRITE_ENABLED'] == 'true'
               and block['ALEGRIA_MAILMAN_SYNC_ENABLED'] != 'true'),
          'mailman write requires the synchronization loop')
+    need(block[ARCHIVER_KEY] == ARCHIVER_NAME,
+         'archiver name is not the one the core enables site-wide')
+    # Le fichier du secret peut manquer (machine de CI, hote sans pompe) : la variable
+    # n'est alors pas posee, et la route d'ingestion reste fermee.
+    secret = block.get(ARCHIVER_SECRET_KEY, '')
+    need(secret == '' or len(secret) >= 32, 'archiver secret looks like a placeholder')
     interval = block['ALEGRIA_MAILMAN_SYNC_INTERVAL_SECONDS']
     need(re.fullmatch(r'[0-9]{1,4}', interval) and 15 <= int(interval) <= 3600,
          'invalid mailman synchronization interval')
@@ -134,11 +157,14 @@ def request(record):
     if action == 'off':
         return 'off', {}
     sent = record['mailman']
-    need(isinstance(sent, dict) and set(sent) == set(KEYS) - {CORE_PASSWORD},
+    need(isinstance(sent, dict) and set(sent) == set(KEYS) - {CORE_PASSWORD, ARCHIVER_KEY, ARCHIVER_SECRET_KEY},
          'mailman block must be complete and must not carry the REST password')
     need(all(isinstance(value, str) and value for value in sent.values()),
          'mailman block must carry text values')
-    block = {**sent, CORE_PASSWORD: host_rest_password()}
+    block = {**sent, CORE_PASSWORD: host_rest_password(), ARCHIVER_KEY: ARCHIVER_NAME}
+    secret = host_archiver_secret()
+    if secret:
+        block[ARCHIVER_SECRET_KEY] = secret
     check_mailman(block)
     return 'on', block
 
@@ -166,7 +192,9 @@ def read_runtime():
             values[key] = value
             kept.append(line)
     need(DATABASE_KEY in values, 'runtime.env does not carry the database URL')
-    need(not block or set(block) == set(KEYS), 'existing mailman block is incomplete')
+    # Un bloc ecrit avant l'ajout des variables d'archiveur n'a pas ces cles : il reste
+    # lisible, et la prochaine ecriture le complete.
+    need(not block or set(block) <= set(KEYS), 'existing mailman block carries an unexpected key')
     return kept, block, values
 
 

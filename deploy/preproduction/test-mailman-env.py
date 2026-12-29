@@ -24,7 +24,9 @@ SENT = {
     'ALEGRIA_MAILMAN_SYNC_ENABLED': 'true',
     'ALEGRIA_MAILMAN_SYNC_INTERVAL_SECONDS': '60',
 }
-BLOCK = {**SENT, 'ALEGRIA_MAILMAN_CORE_PASSWORD': PASSWORD}
+BLOCK = {**SENT, 'ALEGRIA_MAILMAN_CORE_PASSWORD': PASSWORD,
+         'ALEGRIA_MAILMAN_ARCHIVER': 'prototype'}
+SECRET = uuid.uuid4().hex + '-secret-archives'
 BASE = ('# environnement de la preprod servie\n'
         'DATABASE_URL=postgresql://preprod:secret@ep-exemple.neon.tech/neondb?sslmode=verify-full\n'
         'NEON_AUTH_DURABLE_CANARY=true\n')
@@ -40,8 +42,11 @@ def refused(call, label):
 
 def main():
     real = m.host_rest_password
+    real_secret = m.host_archiver_secret
     # 1. Le contrat : bloc complet sans mot de passe accepte, tout le reste refuse.
     m.host_rest_password = lambda: PASSWORD
+    # Le secret de l'archiveur vit sur l'hote : absent, la variable n'est pas posee.
+    m.host_archiver_secret = lambda: ''
     action, block = m.request({'action': 'on', 'mailman': dict(SENT)})
     assert action == 'on' and block == BLOCK
     assert m.request({'action': 'off'}) == ('off', {})
@@ -58,6 +63,13 @@ def main():
     refused(lambda: m.request({'action': 'off', 'mailman': dict(SENT)}), 'bloc avec off')
     refused(lambda: m.request({'action': 'peut-etre'}), 'action inconnue')
     refused(lambda: m.request(['action']), 'enregistrement non objet')
+    refused(lambda: m.request({'action': 'on', 'mailman': {**SENT, 'ALEGRIA_MAILMAN_ARCHIVER': 'autre'}}),
+            'nom d archiveur fourni par l appelant')
+    m.host_archiver_secret = lambda: SECRET
+    action, block = m.request({'action': 'on', 'mailman': dict(SENT)})
+    assert block['ALEGRIA_MAILMAN_ARCHIVER_SECRET'] == SECRET
+    assert set(block) == set(m.KEYS)
+    m.host_archiver_secret = lambda: ''
 
     # 2. L'ecriture dans le vrai fichier, dans un repertoire de test.
     work = Path(tempfile.mkdtemp())
@@ -104,9 +116,14 @@ def main():
     assert runtime.read_bytes() == before, 'restauration absente'
     m.read_runtime = original
 
-    # 4. Un bloc existant incomplet est refuse plutot que repare en silence.
+    # 4. Un bloc ecrit avant l'ajout des variables d'archiveur reste lisible et se complete
+    # a l'ecriture suivante ; un bloc portant une cle inconnue est refuse.
     runtime.write_text(BASE + 'ALEGRIA_MAILMAN_MODE=preproduction\n')
-    refused(lambda: m.apply('on', BLOCK), 'bloc existant incomplet')
+    older = m.apply('on', BLOCK)
+    assert older['result'] == 'mailman-env-applied'
+    assert 'ALEGRIA_MAILMAN_ARCHIVER=prototype\n' in runtime.read_text()
+    runtime.write_text(BASE + 'ALEGRIA_MAILMAN_INCONNUE=x\n')
+    refused(lambda: m.apply('on', BLOCK), 'bloc existant avec une cle inconnue')
     runtime.write_text(BASE)
 
     # 5. La lecture du mot de passe sur l'hote. Les valeurs sont tirees au hasard dans un
@@ -123,6 +140,13 @@ def main():
     refused(lambda: real(), 'mot de passe duplique sur l hote')
     core.write_text(f'MAILMAN_REST_USER=mailman-rest\n{entry}={fixture}\n')
     assert real() == fixture
+    # Le secret de l'archiveur se lit de la meme facon : absent, vide ; present, rendu tel quel.
+    m.ARCHIVER_SECRET_FILE = work / 'absent'
+    assert real_secret() == ''
+    secret_file = work / 'secret'
+    secret_file.write_text(uuid.uuid4().hex + uuid.uuid4().hex + '\n')
+    m.ARCHIVER_SECRET_FILE = secret_file
+    assert real_secret() == secret_file.read_text().strip()
 
     # 6. L'entree : un seul enregistrement borne, sans donnee apres.
     record = json.dumps({'action': 'off'}).encode() + b'\n'
