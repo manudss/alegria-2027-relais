@@ -139,7 +139,9 @@ def check_mailman(block):
          'mailman write requires the synchronization loop')
     need(block[ARCHIVER_KEY] == ARCHIVER_NAME,
          'archiver name is not the one the core enables site-wide')
-    secret = block[ARCHIVER_SECRET_KEY]
+    # Le fichier du secret peut manquer (machine de CI, hote sans pompe) : la variable
+    # n'est alors pas posee, et la route d'ingestion reste fermee.
+    secret = block.get(ARCHIVER_SECRET_KEY, '')
     need(secret == '' or len(secret) >= 32, 'archiver secret looks like a placeholder')
     interval = block['ALEGRIA_MAILMAN_SYNC_INTERVAL_SECONDS']
     need(re.fullmatch(r'[0-9]{1,4}', interval) and 15 <= int(interval) <= 3600,
