@@ -335,6 +335,7 @@ test('issue_comment is the sole deployment entry, privileged job checks out trus
   // Le suivi de recette : une annonce des l'autorisation, mise a jour avec les liens, annotee si le run casse.
   const authorize = w.split('\n  authorize:')[1].split('\n  build:')[0];
   assert.match(authorize, /issues: write/);
+  assert.match(authorize, /pull-requests: write/);
   assert.match(authorize, /comment: \$\{\{ steps\.target\.outputs\.comment \}\}/);
   assert.match(deploy, /PREVIEW2_COMMENT: \$\{\{ needs\.authorize\.outputs\.comment \}\}/);
   assert.match(w, /\n  failure-note:\n[\s\S]*needs: \[authorize, build, deploy\][\s\S]*if: failure\(\) \|\| cancelled\(\)[\s\S]*issues: write[\s\S]*alegria-preview2\.mjs comment-failed/);
