@@ -4,6 +4,9 @@ import { join } from 'node:path';
 const [arg, target] = process.argv.slice(2);
 const read = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const banned = new Set(['vite', '@angular-devkit/build-angular', '@angular/build', 'piscina', 'shell-quote', 'websocket-driver']);
+// Paquets dont seul le front a besoin : ils vivent dans les dependances du manifeste
+// racine du monorepo, mais n'ont rien a faire dans l'inventaire d'execution de l'API.
+const webOnly = new Set(['@fontsource-variable/fraunces', '@fontsource/caveat']);
 if (arg === '--verify') {
   const tree = read(target);
   const packages = new Set();
@@ -26,10 +29,15 @@ if (arg === '--verify') {
   const locked = read(join(target, 'package-lock.json'));
   // TypeORM loads its PostgreSQL driver dynamically; Nx does not list it as a direct import.
   const expected = { ...generated.dependencies, pg: generatedLock.packages['node_modules/pg']?.version };
+  const runtimeManifest = Object.fromEntries(
+    Object.entries(manifest.dependencies ?? {}).filter(([name]) => !webOnly.has(name)),
+  );
+  const unexpected = Object.keys(runtimeManifest).filter((name) => !(name in expected));
   const installedNames = Object.keys(locked.packages);
   if (!/^\d+\.\d+\.\d+$/.test(expected.pg ?? '') || !expected['@nestjs/core'] || !expected.typeorm ||
-      Object.keys(expected).length !== Object.keys(manifest.dependencies).length ||
-      !Object.entries(expected).every(([name,version]) => manifest.dependencies[name] === version) ||
+      Object.keys(expected).length !== Object.keys(runtimeManifest).length ||
+      unexpected.length !== 0 ||
+      !Object.entries(expected).every(([name,version]) => runtimeManifest[name] === version) ||
       installedNames.some(path => [...banned].some(name => path.endsWith(`/node_modules/${name}`) || path === `node_modules/${name}`))) {
     throw new Error('The locked VPS runtime dependencies no longer match the compiled API or contain build-only packages.');
   }
