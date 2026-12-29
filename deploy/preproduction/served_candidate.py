@@ -48,6 +48,9 @@ CONTRACT = {
     'ALEGRIA_MAILMAN_WRITE_ENABLED': 'true',
     'ALEGRIA_MAILMAN_SYNC_ENABLED': 'true',
     'ALEGRIA_MAILMAN_SYNC_INTERVAL_SECONDS': '60',
+    # Nom de l'archiveur du noyau, active au niveau du site par le role d'installation :
+    # c'est ce nom que la synchronisation pose sur chaque liste.
+    'ALEGRIA_MAILMAN_ARCHIVER': 'prototype',
 }
 PLACEHOLDER = re.compile(r'__[A-Z_]+__')
 
