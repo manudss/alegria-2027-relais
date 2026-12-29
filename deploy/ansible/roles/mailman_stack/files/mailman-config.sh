@@ -15,9 +15,15 @@ set -eu
 target=/opt/mailman/var/etc/mailman.cfg
 mkdir -p /opt/mailman/var/etc
 cp /etc/mailman.cfg "$target"
-if ! grep -q '^\[archiver\.prototype\]' "$target"; then
-    printf '\n[archiver.prototype]\nenable: yes\n' >> "$target"
-fi
+# Le fichier est recopie a chaque demarrage : la section est toujours reecrite, jamais
+# heritee d'un demarrage precedent.
+cat >> "$target" <<'CONFIG'
+
+[archiver.prototype]
+enable: yes
+clobber_date: maybe
+clobber_skew: 1d
+CONFIG
 MAILMAN_CONFIG_FILE="$target"
 export MAILMAN_CONFIG_FILE
 exec master --force
