@@ -49,6 +49,8 @@ async function bootstrap() {
       exclude: [{ path: 'health', method: RequestMethod.GET }],
     });
 
+    // Le harnais de production lance l'API avec ALEGRIA_DISABLE_SWAGGER=true : la
+    // documentation d'API ne doit pas etre servie sur l'instance de production.
     const swaggerConfig = new DocumentBuilder()
       .setTitle('MEJ Alegria 2027 API')
       .setDescription(
@@ -57,10 +59,12 @@ async function bootstrap() {
       .setVersion('1.0.0')
       .addCookieAuth('__Secure-neon-auth.session_token', { type: 'apiKey', in: 'cookie' }, 'cookie')
       .build();
-    const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
-    SwaggerModule.setup(`${globalPrefix}/docs`, app, swaggerDocument, {
-      swaggerOptions: { persistAuthorization: true },
-    });
+    if (process.env.ALEGRIA_DISABLE_SWAGGER !== 'true') {
+      const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
+      SwaggerModule.setup(`${globalPrefix}/docs`, app, swaggerDocument, {
+        swaggerOptions: { persistAuthorization: true },
+      });
+    }
 
     configureFamilyPortal(app);
     const webStaticDir = resolveWebStaticDir(configService.get<string>('WEB_STATIC_DIR'));
