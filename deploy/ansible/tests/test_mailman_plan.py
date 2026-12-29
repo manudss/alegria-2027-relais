@@ -86,8 +86,9 @@ class TestMailmanPlan(unittest.TestCase):
         core = plan(spec())['compose']['services']['core']
         # La configuration qui porte l'archiveur doit vivre sur le volume, pas dans l'image :
         # /etc/mailman.cfg est regenere a chaque demarrage.
-        self.assertEqual(core['environment'],
-                         {'MAILMAN_CONFIG_FILE': '/opt/mailman/var/etc/mailman.cfg'})
+        # La variable n'est pas posee dans le Compose : l'entree du conteneur lance
+        # `mailman aliases` avant notre script, et ce pas lit /etc/mailman.cfg.
+        self.assertNotIn('environment', core)
         self.assertEqual(core['command'],
                          ['/bin/sh', '/usr/local/bin/alegria-mailman-config.sh'])
         binds = [volume for volume in core['volumes'] if isinstance(volume, dict)]

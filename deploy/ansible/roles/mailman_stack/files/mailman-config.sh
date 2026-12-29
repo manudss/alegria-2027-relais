@@ -4,8 +4,8 @@
 # L'image regenere /etc/mailman.cfg a chaque demarrage et ne permet pas d'y ajouter une
 # section : ce script recopie le fichier genere dans le volume persistant, y ajoute la
 # section de l'archiveur, puis demarre le maitre sur cette copie. La variable
-# MAILMAN_CONFIG_FILE, posee par le Compose du role, designe la copie au maitre comme a
-# ses processus fils.
+# MAILMAN_CONFIG_FILE n'est posee qu'ici, pas dans le Compose : l'entree du conteneur lance
+# `mailman aliases` avant ce script, et ce pas a besoin du fichier genere a /etc/mailman.cfg.
 #
 # L'archiveur « prototype » du noyau ecrit chaque message accepte dans une Maildir par
 # liste, sous /opt/mailman/var/archives/prototype : la pompe de l'hote (pump.py) la vide
@@ -18,4 +18,6 @@ cp /etc/mailman.cfg "$target"
 if ! grep -q '^\[archiver\.prototype\]' "$target"; then
     printf '\n[archiver.prototype]\nenable: yes\n' >> "$target"
 fi
+MAILMAN_CONFIG_FILE="$target"
+export MAILMAN_CONFIG_FILE
 exec master --force

@@ -109,10 +109,11 @@ def mailman(images, port, root):
     # L'image regenere /etc/mailman.cfg a chaque demarrage et n'offre aucun point d'extension :
     # le demarrage passe donc par un script du role, qui recopie ce fichier dans le volume
     # persistant, y ajoute la section de l'archiveur et demarre le maitre sur cette copie.
-    # MAILMAN_CONFIG_FILE designe la copie au maitre comme a ses processus fils.
+    # La variable n'est PAS posee ici : l'entree du conteneur lance `mailman aliases` avant
+    # notre script, et ce pas a besoin du fichier genere. C'est le script qui exporte
+    # MAILMAN_CONFIG_FILE pour le maitre et ses processus fils.
     core = {**base(images['core']),
             'env_file': [{'path': f'{root}/core.env', 'format': 'raw'}],
-            'environment': {'MAILMAN_CONFIG_FILE': f'{MAILMAN_VAR}/etc/mailman.cfg'},
             'command': ['/bin/sh', '/usr/local/bin/alegria-mailman-config.sh'],
             'depends_on': ['database'],
             'volumes': [f'core-var:{MAILMAN_VAR}',
