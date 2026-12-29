@@ -57,6 +57,8 @@ export interface VolunteerListSnapshot {
   /** Only explicitly configured lists have a rule; a node's insertion configures none. */
   rules: readonly VolunteerListRule[];
   preferences: readonly { address: string; volunteerId: number; delivery: DeliveryMode }[];
+  /** Membres qui ont quitté une liste : ils ne sont plus destinataires de celle-là seulement. */
+  unsubscribed?: readonly { address: string; volunteerId: number }[];
 }
 
 type BlockReason =
@@ -206,6 +208,20 @@ export function projectVolunteerLists(input: VolunteerListSnapshot): ProjectionR
     preference.set(key, pref.delivery);
   }
 
+  const unsubscribed = new Set<string>();
+  for (const row of input.unsubscribed ?? []) {
+    const address = managedListAddress(row.address);
+    const key = `${address}:${row.volunteerId}`;
+    if (
+      !configuredAddresses.has(address) ||
+      !volunteers.has(row.volunteerId) ||
+      unsubscribed.has(key)
+    ) {
+      throw new Error('Invalid or duplicated unsubscription');
+    }
+    unsubscribed.add(key);
+  }
+
   const allVerified = new Map<number, string>();
   const claims = new Map<string, number>();
   for (const volunteer of volunteers.values()) {
@@ -336,10 +352,12 @@ export function projectVolunteerLists(input: VolunteerListSnapshot): ProjectionR
         )[rule.audience] ?? team.name,
       policy: rule.policy,
       weeklyDigestEnabled: rule.weeklyDigestEnabled,
-      recipients: [...scoped].map(([id, email]) => ({
-        email,
-        delivery: preference.get(`${address}:${id}`) ?? 'regular',
-      })),
+      recipients: [...scoped]
+        .filter(([id]) => !unsubscribed.has(`${address}:${id}`))
+        .map(([id, email]) => ({
+          email,
+          delivery: preference.get(`${address}:${id}`) ?? 'regular',
+        })),
       managers: [...managers].map((id) => {
         const email = scoped.get(id);
         if (!email) throw new Error('Manager did not resolve while preparing list');

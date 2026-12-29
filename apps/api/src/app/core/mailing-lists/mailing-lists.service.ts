@@ -357,6 +357,7 @@ export class MailingListsService {
     const namespace = resolveListNamespace();
     const configs = await this.readConfigs();
     const preferences = await this.readPreferences();
+    const unsubscriptions = await this.readUnsubscriptions();
     const syncRows = await this.readSyncState();
     const teams = await this.readTeams();
     const verified = await this.readVerifiedAddresses();
@@ -400,6 +401,12 @@ export class MailingListsService {
         volunteerId: row.volunteerId,
         delivery: row.delivery as 'regular' | 'plaintext_digests',
       })),
+      unsubscribed: unsubscriptions
+        .filter((row) => addressByList.has(row.listId))
+        .map((row) => ({
+          address: addressByList.get(row.listId) as string,
+          volunteerId: row.volunteerId,
+        })),
     };
     let projected: ReturnType<typeof projectVolunteerLists>;
     try {
@@ -770,6 +777,13 @@ export class MailingListsService {
       `SELECT list_id AS "listId", volunteer_id AS "volunteerId", delivery
          FROM public.mailing_list_delivery_preferences`,
     )) as PreferenceRow[];
+  }
+
+  private async readUnsubscriptions(): Promise<{ listId: number; volunteerId: number }[]> {
+    return (await this.dataSource.query(
+      `SELECT list_id AS "listId", volunteer_id AS "volunteerId"
+         FROM public.mailing_list_unsubscriptions`,
+    )) as { listId: number; volunteerId: number }[];
   }
 
   private async readSyncState(): Promise<SyncRow[]> {
