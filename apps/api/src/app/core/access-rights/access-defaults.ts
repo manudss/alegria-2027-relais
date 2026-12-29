@@ -26,6 +26,7 @@ const ROLE_GRANTS: Record<string, Grants> = {
     TRANSPORT: 'G',
     DOCUMENTS: 'G',
     AUDIT: 'G',
+    FEEDBACK: 'G',
     ADMIN: 'G',
   },
   COORDINATOR: {
