@@ -35,6 +35,7 @@ export const ROUTE_MODULES: Record<string, string> = {
   '/parametres-roles': 'ADMIN',
   '/donnees-exports': 'ADMIN',
   '/utilisateurs': 'ADMIN',
+  '/suivi-signalements': 'FEEDBACK',
 };
 
 export const MODULE_LABELS: Record<string, string> = {
@@ -56,6 +57,7 @@ export const MODULE_LABELS: Record<string, string> = {
   TRANSPORT: 'Transports',
   DOCUMENTS: 'Consignes et documents',
   AUDIT: 'Journal et audit',
+  FEEDBACK: 'Signalements et suggestions',
   ADMIN: 'Utilisateurs, droits et exports',
 };
 

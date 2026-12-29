@@ -1,0 +1,170 @@
+<app-page-layout title="Suivi des signalements">
+  <p class="purpose">Traiter, répondre et classer les signalements.</p>
+
+  <div class="toolbar">
+    <div class="pills" role="group" aria-label="Filtrer par état">
+      @for (item of filters; track item.code) {
+      <button
+        type="button"
+        class="pill"
+        [class.pill--on]="filter() === item.code"
+        [attr.aria-pressed]="filter() === item.code"
+        (click)="setFilter(item.code)"
+      >
+        {{ item.label }}
+      </button>
+      }
+    </div>
+    <label class="search">
+      <span class="visually-hidden">Rechercher dans les messages</span>
+      <input
+        type="search"
+        placeholder="Rechercher…"
+        [value]="search()"
+        (input)="search.set($any($event.target).value)"
+        (keyup.enter)="load()"
+      />
+    </label>
+  </div>
+
+  @if (newCount() > 0) { <p class="count">{{ newCount() }} nouveau(x)</p> }
+  @if (notice()) { <p class="notice" role="status">{{ notice() }}</p> }
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  @if (purged() !== null) {
+  <p class="notice" role="status">{{ purged() }} signalement(s) effacé(s).</p>
+  }
+
+  @if (loading()) {
+  <p class="muted">Chargement…</p>
+  } @else if (rows().length === 0) {
+  <p class="empty">Aucun signalement pour ce filtre.</p>
+  } @else {
+  <div class="board" [class.board--detail]="detail()">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Message</th>
+          <th scope="col">Page</th>
+          <th scope="col">Auteur</th>
+          <th scope="col">Date</th>
+          <th scope="col">+1</th>
+          <th scope="col">État</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of rows(); track row.id) {
+        <tr
+          tabindex="0"
+          [class.row--on]="detail()?.id === row.id"
+          (click)="open(row)"
+          (keydown.enter)="open(row)"
+        >
+          <td class="cell-body">{{ row.body }}</td>
+          <td>{{ row.pagePath || '—' }}</td>
+          <td>{{ row.reporterName || row.reporterEmail || '—' }}</td>
+          <td>{{ row.createdAt | date: 'dd/MM HH:mm' }}</td>
+          <td>{{ row.kind === 'SUGGESTION' ? row.voteCount : '—' }}</td>
+          <td>
+            <span class="status" [attr.data-status]="row.status">{{ row.statusLabel }}</span>
+          </td>
+        </tr>
+        }
+      </tbody>
+    </table>
+
+    @if (detail(); as current) {
+    <section class="detail" aria-label="Détail du signalement">
+      <header class="detail-head">
+        <span class="ref">{{ current.ref }}</span>
+        <span class="kind">{{ kindLabels[current.kind] }}</span>
+        <span class="status" [attr.data-status]="current.status">{{ current.statusLabel }}</span>
+        <button type="button" class="close" (click)="closeDetail()" aria-label="Fermer le détail">
+          ✕
+        </button>
+      </header>
+
+      <p class="detail-body">{{ current.body }}</p>
+      <p class="muted">
+        {{ current.pagePath || 'page inconnue' }} · {{ current.createdAt | date: 'dd/MM à HH:mm' }}
+        @if (current.reporterName || current.reporterEmail) { · créé par
+        {{ current.reporterName || current.reporterEmail }} }
+      </p>
+
+      @if (current.hasScreenshot) {
+      <p><a [href]="'/api/feedback/' + current.id + '/screenshot'" target="_blank" rel="noopener">Ouvrir la capture</a></p>
+      }
+
+      <details class="context">
+        <summary>Contexte technique</summary>
+        <p class="muted">
+          Page : {{ current.pagePath || '—' }}
+          @if (current.appVersion) { · version {{ current.appVersion }} }
+          @if (current.context.browser) { · {{ current.context.browser }} }
+          @if (current.context.platform) { · {{ current.context.platform }} }
+          @if (current.context.viewportWidth) { · {{ current.context.viewportWidth }} px }
+        </p>
+        @if (current.context.errors?.length) {
+        <ul class="errors">
+          @for (failure of current.context.errors; track failure.at) {
+          <li>Erreur {{ failure.status }} sur {{ failure.url }} ({{ failure.at | date: 'dd/MM HH:mm' }})</li>
+          }
+        </ul>
+        }
+      </details>
+
+      <details class="context">
+        <summary>Historique</summary>
+        <ol class="events">
+          @for (event of current.events; track event.at) {
+          <li>
+            {{ event.at | date: 'dd/MM HH:mm' }} · {{ event.type }}
+            @if (event.fromStatus && event.toStatus) { : {{ event.fromStatus }} → {{ event.toStatus }} }
+            @if (event.note) { · {{ event.note }} }
+            @if (event.actor) { · {{ event.actor }} }
+          </li>
+          }
+        </ol>
+      </details>
+
+      <label class="label" for="fb-reply">Répondre à la personne</label>
+      <textarea
+        id="fb-reply"
+        rows="3"
+        [value]="reply()"
+        (input)="reply.set($any($event.target).value)"
+      ></textarea>
+      <label class="label" for="fb-note">Note interne (facultatif)</label>
+      <input id="fb-note" type="text" [value]="note()" (input)="note.set($any($event.target).value)" />
+
+      <div class="detail-actions">
+        <button type="button" class="secondary" [disabled]="saving()" (click)="answer('REJECTED')">
+          Refuser
+        </button>
+        <button type="button" class="secondary" [disabled]="saving()" (click)="answer('IN_PROGRESS')">
+          Prendre en charge
+        </button>
+        <button type="button" class="primary" [disabled]="saving()" (click)="answer('FIXED')">
+          Répondre et corriger
+        </button>
+      </div>
+    </section>
+    }
+  </div>
+  }
+
+  <footer class="purge">
+    @if (confirmingPurge()) {
+    <p>Effacer les {{ total() }} signalements ? Cette action est définitive.</p>
+    <div class="detail-actions">
+      <button type="button" class="secondary" (click)="confirmingPurge.set(false)">Annuler</button>
+      <button type="button" class="danger" [disabled]="saving()" (click)="purge()">
+        Oui, tout effacer
+      </button>
+    </div>
+    } @else {
+    <button type="button" class="link-danger" (click)="confirmingPurge.set(true)">
+      Fin du rassemblement : effacer les {{ total() }} signalements
+    </button>
+    }
+  </footer>
+</app-page-layout>
