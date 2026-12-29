@@ -73,16 +73,17 @@
     </ul>
     }
     <div class="ajout">
-      <label class="field-block">
-        <span class="field-label">Chercher un bénévole</span>
+      <tui-textfield iconStart="@tui.search">
+        <label for="chercher-un-benevole" tuiLabel>Chercher un bénévole</label>
         <input
           tuiInput
+          id="chercher-un-benevole"
           placeholder="Nom ou adresse…"
           [value]="memberQuery()"
           (input)="memberQuery.set($any($event.target).value)"
           (focus)="openMemberPicker()"
         />
-      </label>
+      </tui-textfield>
       <label class="field-block">
         <span class="field-label">Personne</span>
         <select
