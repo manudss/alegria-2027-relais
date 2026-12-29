@@ -117,6 +117,11 @@ export class AccessRightsService {
     };
     for (const r of rules) add(r.module, r.level, r.scope, `${r.subject_kind}:${r.subject_key}`);
     for (const o of overrides) add(o.module, o.level, o.scope, `OVERRIDE:${o.id}`);
+    // Regle d'Emmanuel (27 dec.) : entrer dans une commission en tant que responsable donne ses
+    // droits, automatiquement et sans portee plus large que cette commission.
+    if ((await this.responsableTeamIds(userId)).length) {
+      add('OPERATIONAL_TEAMS', 'EDIT', 'OWN_TEAM', 'MEMBERSHIP:responsable');
+    }
 
     this.cache.set(key, { at: Date.now(), value: result });
     return result;
@@ -224,6 +229,26 @@ export class AccessRightsService {
   }
 
   /** Ids des groupes de rassemblement dont le compte est responsable (portée « ses groupes »). */
+  /**
+   * Equipes dont le compte est responsable aujourd'hui : c'est la portee « sa commission » du
+   * droit de modifier. Le role d'appartenance est un champ libre, d'ou la reconnaissance a
+   * l'intitule.
+   */
+  async responsableTeamIds(userId: number): Promise<number[]> {
+    const rows: { id: number }[] = await this.dataSource.query(
+      `SELECT DISTINCT vt.id
+         FROM volunteer_team_memberships m
+         JOIN volunteers v ON v.id = m.volunteer_id
+         JOIN volunteer_teams vt ON vt.id = m.volunteer_team_id AND vt."isActive" = true
+        WHERE v.user_id = $1
+          AND lower(COALESCE(m.role, '')) LIKE '%responsable%'
+          AND (m."startAt" IS NULL OR m."startAt" <= CURRENT_DATE)
+          AND (m."endAt" IS NULL OR m."endAt" >= CURRENT_DATE)`,
+      [userId],
+    );
+    return rows.map((row) => row.id).sort((a, b) => a - b);
+  }
+
   async gatheringGroupIdsForUser(userId: number): Promise<number[]> {
     const rows: { group_id: number }[] = await this.dataSource.query(
       `SELECT group_id FROM gathering_group_managers WHERE user_id = $1 ORDER BY group_id`,
