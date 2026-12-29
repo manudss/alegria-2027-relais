@@ -34,6 +34,9 @@ services:
       CORS_ORIGIN: https://test-intranet.alegria2027.fr
       ALEGRIA_PREPROD_STRICT_DB: 'true'
       NEON_AUTH_DURABLE_CANARY: 'true'
+      # Mode capture : le service ne retient que les adresses en @test.alegria2027.fr, et le
+      # courrier part vers la capture de recette, jamais vers un destinataire reel.
+      NEON_AUTH_EMAIL_LINKS_MODE: 'capture'
       NEON_AUTH_OVH_DEMO_SIGN_IN: seeded-preprod-v1
       OVH_MANAGED_VOLUNTEER_PROVISION: v1
       PREPROD_DISABLE_EXTERNAL_MAP_SERVICES: 'true'
