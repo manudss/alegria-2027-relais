@@ -13,12 +13,19 @@ import { GlobalAuthGuard } from './global-auth.guard';
 import { RoleGuard } from './role.guard';
 import { RolesController } from './roles.controller';
 import { RolesService } from './roles.service';
+import { ToolSsoController } from './tool-sso.controller';
+import { ToolSsoService } from './tool-sso.service';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([User, Role, UserRole]), ThrottlerModule.forRoot([{ name: 'auth-mail', ttl: 600000, limit: 8 }])],
-  controllers: [AuthController, UsersController, RolesController],
+  imports: [TypeOrmModule.forFeature([User, Role, UserRole]),
+    // Deux limites distinctes : le passage vers les outils, et les demandes de lien par courriel.
+    ThrottlerModule.forRoot([
+      { name: 'tool-sso', ttl: 600000, limit: 15 },
+      { name: 'auth-mail', ttl: 600000, limit: 8 },
+    ])],
+  controllers: [AuthController, UsersController, RolesController, ToolSsoController],
   providers: [
     NeonAuth,
     MagicMailAttempt,
@@ -28,6 +35,7 @@ import { UsersService } from './users.service';
     AuthTokenGuard,
     RoleGuard,
     AccessRightsService,
+    ToolSsoService,
     { provide: APP_GUARD, useClass: GlobalAuthGuard },
   ],
   exports: [
