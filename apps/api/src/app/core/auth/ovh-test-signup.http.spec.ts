@@ -170,7 +170,7 @@ describe('OVH test signup', () => {
     expect(login.headers.get('set-cookie')).toContain(`${cookie}; Path=/; HttpOnly; Secure; SameSite=Strict`);
     expect(login.headers.get('set-cookie')).not.toContain('Domain=');
     expect(await (await call(base, undefined, cookie)).text()).toContain('Connecté avec un compte de test vérifié');
-    expect(await (await call('/api/users/me', undefined, cookie)).json()).toEqual({ id: 42, email: mail, roles: [] });
+    expect(await (await call('/api/users/me', undefined, cookie)).json()).toEqual({ id: 42, email: mail, roles: [], emailVerified: true });
     const home = await call('/api/home', undefined, cookie);
     expect(home.status).toBe(200);
     expect(await home.json()).toMatchObject({ tasks: [], events: [], name: null, gathering: null });
@@ -273,7 +273,7 @@ describe('OVH test signup', () => {
       expect(login.status).toBe(200);
       expect(login.cookies).toEqual([`${issued[issued.length - 1]}; Path=/; HttpOnly; Secure; SameSite=Strict`]);
       jar.set(new URL(site).host, login.cookies[0].split(';')[0]);
-      expect((await http('/api/users/me', site)).body).toEqual({ id: 42, email: account, roles: ['ADMIN'] });
+      expect((await http('/api/users/me', site)).body).toEqual({ id: 42, email: account, roles: ['ADMIN'], emailVerified: true });
       expect((await http('/api/program/days/2027-10-31', site)).body).toEqual({ date: '2027-10-31', sequences: [{ id: 1 }] });
       expect((await http('/api/auth/test-account', site)).status).toBe(404);
     }

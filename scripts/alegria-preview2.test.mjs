@@ -293,11 +293,7 @@ test('only the exact relay change suppresses normal push deliveries, not a mixed
     assert.equal(fires([...onlyRelay, 'Dockerfile.preview']), true);
     assert.equal(fires(['apps/api/src/main.ts']), true);
   }
-  // La branche d'alignement prod porte l'operateur de production de prod a la place
-  // du declencheur de preprod : les deux contrats sont acceptes.
-  const preproduction = f('.github/workflows/preproduction-deploy.yml');
-  assert.ok(/workflow_run\.event == 'push'/.test(preproduction) ||
-    /alegria-production-release-operations/.test(preproduction), 'preproduction-deploy.yml : contrat preprod ou operateur de production');
+  assert.match(f('.github/workflows/preproduction-deploy.yml'), /workflow_run\.event == 'push'/);
   assert.doesNotMatch(f('.github/workflows/oracle-demo-deploy.yml'), /^  push:/m);
   assert.match(f('.github/workflows/oracle-demo-deploy.yml'), /^  workflow_dispatch:/m);
   const diff = spawnSync('git', ['diff', '--name-only', 'origin/main', 'HEAD'], { encoding: 'utf8' });

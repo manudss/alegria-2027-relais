@@ -24,6 +24,12 @@ import {
   DeleteResponse,
   EventPreparationTask,
   EventTaskCreatePayload,
+  FeedbackCreatePayload,
+  FeedbackCreated,
+  FeedbackDetail,
+  FeedbackListResult,
+  FeedbackRow,
+  FeedbackStatus,
   EventTaskUpdatePayload,
   Group,
   GroupPayload,
@@ -649,6 +655,64 @@ export class HealthApiService {
     return this.http.patch<ParticipantHealth>(`/api/participants/${id}/health`, payload);
   }
 }
+/** Signaler / Suggérer : tout compte connecté signale, l'administration traite. */
+@Injectable({ providedIn: 'root' })
+export class FeedbackApiService {
+  private readonly http = inject(HttpClient);
+
+  create(payload: FeedbackCreatePayload) {
+    return this.http.post<FeedbackCreated>('/api/feedback', payload);
+  }
+
+  /** Depuis la page de connexion : sans session, avec une adresse de réponse obligatoire. */
+  createPublic(payload: FeedbackCreatePayload) {
+    return this.http.post<FeedbackCreated>('/api/feedback/public', payload);
+  }
+
+  mine() {
+    return this.http.get<FeedbackRow[]>('/api/feedback/mine');
+  }
+
+  suggestions() {
+    return this.http.get<FeedbackRow[]>('/api/feedback/suggestions');
+  }
+
+  list(params: { status?: string; kind?: string; search?: string; page?: number; pageSize?: number } = {}) {
+    let query = new HttpParams();
+    for (const [key, value] of Object.entries(params))
+      if (value !== undefined && value !== null && value !== '') query = query.set(key, String(value));
+    return this.http.get<FeedbackListResult>('/api/feedback', { params: query });
+  }
+
+  detail(id: number) {
+    return this.http.get<FeedbackDetail>(`/api/feedback/${id}`);
+  }
+
+  update(id: number, patch: { status?: FeedbackStatus; reply?: string; note?: string }) {
+    return this.http.patch<{ id: number; status: FeedbackStatus; statusLabel: string; replied: boolean }>(
+      `/api/feedback/${id}`,
+      patch,
+    );
+  }
+
+  vote(id: number) {
+    return this.http.post<{ voted: boolean; voteCount: number }>(`/api/feedback/${id}/vote`, {});
+  }
+
+  newCount() {
+    return this.http.get<{ newCount: number }>('/api/feedback/count');
+  }
+
+  purge() {
+    return this.http.delete<{ deleted: number }>('/api/feedback');
+  }
+
+  /** La capture se demande avec le cookie de session : une balise img suffit. */
+  screenshotUrl(id: number): string {
+    return `/api/feedback/${id}/screenshot`;
+  }
+}
+
 @Injectable({ providedIn: 'root' })
 export class AuthApiService {
   private readonly http = inject(HttpClient);
@@ -665,6 +729,10 @@ export class AuthApiService {
 
   completePasswordReset(newPassword: string) {
     return this.http.post<void>('/api/auth/password-reset/complete', { newPassword });
+  }
+
+  resendVerification(surface: 'web' | 'mobile') {
+    return this.http.post<void>('/api/auth/resend-verification', { surface });
   }
 
   logout() {

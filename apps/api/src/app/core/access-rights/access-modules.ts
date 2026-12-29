@@ -47,6 +47,7 @@ export const ACCESS_MODULES = [
   { code: 'TRANSPORT', label: 'Transports' },
   { code: 'DOCUMENTS', label: 'Consignes et documents' },
   { code: 'AUDIT', label: 'Journal et audit' },
+  { code: 'FEEDBACK', label: 'Signalements et suggestions' },
   { code: 'ADMIN', label: 'Utilisateurs, droits et exports' },
 ] as const;
 

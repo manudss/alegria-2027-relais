@@ -29,6 +29,8 @@ import { AuthService } from './core/auth.service';
 import { MyAccessService } from './core/my-access.service';
 import { AppearanceToggle } from '@mej-allegria/appearance';
 import { LoadingSkeletonComponent } from './shared/loading-skeleton.component';
+import { FeedbackButton } from './features/feedback/feedback-button';
+import { FeedbackApiService } from './services/api.services';
 import { PAGE_HELP } from './shared/page-help';
 import { TuiNavigation } from '@taiga-ui/layout';
 import { NgTemplateOutlet } from "@angular/common";
@@ -39,6 +41,7 @@ import { TuiAvatar, TuiChevron, TuiFade } from "@taiga-ui/kit";
   standalone: true,
   imports: [
     AppearanceToggle,
+    FeedbackButton,
     NgTemplateOutlet,
     RouterLink,
     RouterLinkActive,
@@ -62,6 +65,7 @@ export class Layout {
   protected readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly myAccess = inject(MyAccessService);
+  private readonly feedbackApi = inject(FeedbackApiService);
   private readonly titleService = inject(Title);
 
   protected readonly currentPageTitle = toSignal(
@@ -100,6 +104,9 @@ export class Layout {
     ),
     { initialValue: '' },
   );
+
+  /** Pastille du menu : les nouveaux signalements, lus seulement si le compte peut les voir. */
+  protected readonly feedbackNew = signal(0);
 
   protected readonly expanded = signal(true);
   protected readonly isMobileMenuOpen = signal(false);
@@ -205,6 +212,15 @@ export class Layout {
 
   constructor() {
     this.myAccess.load();
+    // Le compteur n'est demandé qu'à un compte qui a le droit de lire le tableau de suivi :
+    // sinon la pastille ne veut rien dire et l'appel serait refusé.
+    this.myAccess.whenLoaded().subscribe((loaded) => {
+      if (!loaded || !this.myAccess.can('FEEDBACK', 'VIEW')) return;
+      this.feedbackApi.newCount().subscribe({
+        next: (result) => this.feedbackNew.set(result.newCount),
+        error: () => this.feedbackNew.set(0),
+      });
+    });
     effect(() => {
       const currentPageTitle = this.currentPageTitle();
 

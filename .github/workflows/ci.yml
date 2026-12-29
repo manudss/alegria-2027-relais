@@ -136,9 +136,8 @@ jobs:
             deploy/mailman/lab/interactive/verify-http.py
 
   # La protection de la branche prod exige le statut « API auth smoke test (fictitious
-  # data) », qui est le nom du job cote prod avant son renommage dans main. Ce relais
-  # reporte ce statut a partir du vrai test, sans le dupliquer : il ne peut etre vert
-  # que si api-auth-smoke a reussi.
+  # data) », nom du job cote prod. Ce relais reporte ce statut a partir du vrai test,
+  # sans le dupliquer : il ne peut etre vert que si api-auth-smoke a reussi.
   api-auth-smoke-contract:
     name: API auth smoke test (fictitious data)
     needs: api-auth-smoke

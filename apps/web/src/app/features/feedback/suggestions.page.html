@@ -1,0 +1,36 @@
+<app-page-layout title="Suggestions">
+  <p class="purpose">Les idées des bénévoles, classées par votes. Un +1 par personne.</p>
+
+  @if (loading()) {
+  <p class="muted">Chargement…</p>
+  } @else if (error()) {
+  <p class="error" role="alert">{{ error() }}</p>
+  } @else if (rows().length === 0) {
+  <p class="empty">Aucune suggestion pour l’instant.</p>
+  } @else {
+  <ul class="rows">
+    @for (row of rows(); track row.id) {
+    <li class="row">
+      <button
+        type="button"
+        class="vote"
+        [class.vote--on]="row.votedByMe"
+        [attr.aria-pressed]="row.votedByMe"
+        [attr.aria-label]="(row.votedByMe ? 'Retirer mon +1 : ' : 'Voter pour : ') + row.body"
+        (click)="vote(row)"
+      >
+        <span class="vote-count">{{ row.voteCount }}</span>
+        <span class="vote-label">+1</span>
+      </button>
+      <div class="text">
+        <p class="body">{{ row.body }}</p>
+        <p class="meta">
+          {{ row.pagePath || 'intranet' }} · proposé le {{ row.createdAt | date: 'dd/MM' }}
+        </p>
+      </div>
+      <span class="status" [attr.data-status]="row.status">{{ row.statusLabel }}</span>
+    </li>
+    }
+  </ul>
+  }
+</app-page-layout>

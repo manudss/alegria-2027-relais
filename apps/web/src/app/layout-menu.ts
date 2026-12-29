@@ -95,6 +95,9 @@ export const NAV_GROUPS: MenuGroup[] = [
     items: [
       { label: 'Accueil', path: '/accueil', icon: '@tui.house' },
       { label: 'Mon profil', path: '/mon-profil', icon: '@tui.user' },
+      { label: 'Mes signalements', path: '/mes-signalements', icon: '@tui.message-square' },
+      { label: 'Suggestions', path: '/suggestions', icon: '@tui.thumbs-up' },
+      { label: 'Suivi des signalements', path: '/suivi-signalements', icon: '@tui.triangle-alert' },
       { label: 'Tableau de bord Jour J', path: '/jour-j', icon: '@tui.activity' },
       { label: 'Incidents et demandes', path: '/incidents', icon: '@tui.triangle-alert' },
     ],

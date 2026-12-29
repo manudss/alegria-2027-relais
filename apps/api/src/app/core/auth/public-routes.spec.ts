@@ -16,6 +16,7 @@ import { RolesController } from './roles.controller';
 import { UsersController } from './users.controller';
 import { AuthController } from './auth.controller';
 import { MailmanArchiveController } from '../mailing-lists/mailman-archive.controller';
+import { FeedbackPublicController } from '../feedback/feedback-public.controller';
 import { GlobalAuthGuard } from './global-auth.guard';
 import { AuthTokenGuard } from './auth-token.guard';
 import { IS_PUBLIC_KEY } from './public.decorator';
@@ -54,6 +55,7 @@ const all: Ctor[] = [
   ProgramController,
   PublicProgramController,
   MailmanArchiveController,
+  FeedbackPublicController,
 ];
 
 describe('public routes allow-list', () => {
@@ -80,11 +82,16 @@ describe('public routes allow-list', () => {
         'POST /auth/password-reset/complete',
         'POST /auth/magic-link/request',
         'GET /auth/magic-link/callback/:surface',
+        'GET /auth/methods',
+        'POST /auth/social/start',
+        'GET /auth/social/callback/:surface',
+        'GET /auth/verify-email/callback/:surface',
         'POST /public/host-family-registrations',
         'POST /public/participant-registrations',
         'POST /public/volunteer-applications',
         'GET /public/program/:date',
         'POST /mailing-lists/archive',
+        'POST /feedback/public',
       ].sort(),
     );
   });

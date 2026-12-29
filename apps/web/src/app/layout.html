@@ -102,6 +102,9 @@
               (click)="onMenuItemSelect()"
             >
               {{ item.label }}
+              @if (item.path === '/suivi-signalements' && feedbackNew() > 0) {
+              <div appearance="accent" tuiBadge [attr.aria-label]="feedbackNew() + ' nouveaux signalements'">{{ feedbackNew() }}</div>
+              }
             </a>
             }
           </ng-template>
@@ -158,6 +161,10 @@
       </div>
     </main>
   </div>
+
+  <!-- Le point d'entrée du module Signaler / Suggérer : présent sur chaque page, sans être
+       ajouté page par page. Le panneau n'est chargé qu'au clic. -->
+  <app-feedback-button />
 </div>
 
 <ng-template #helpDialog let-observer>

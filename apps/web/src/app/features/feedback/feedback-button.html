@@ -1,0 +1,18 @@
+<button
+  #trigger
+  type="button"
+  class="fb-tab"
+  data-feedback-ui
+  [style]="buttonStyle()"
+  [attr.aria-expanded]="open()"
+  aria-label="Signaler un problème ou suggérer une idée"
+  title="Signaler · flèches pour déplacer, Origine pour revenir au bord droit"
+  (pointerdown)="startDrag($event)"
+  (pointermove)="moveDrag($event)"
+  (pointerup)="endDrag($event)"
+  (pointercancel)="endDrag($event)"
+  (keydown)="moveWithKeyboard($event)"
+  (click)="toggle()"
+>
+  <span class="fb-tab-text">Signaler</span>
+</button>

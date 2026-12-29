@@ -33,6 +33,7 @@ import { DocumentLibraryModule } from './document-library/document-library.modul
 import { DelegationsModule } from './delegations/delegations.module';
 import { GatheringTransportsModule } from './gathering-transports/gathering-transports.module';
 import { MailingListsModule } from './mailing-lists/mailing-lists.module';
+import { FeedbackModule } from './feedback/feedback.module';
 
 @Module({
   imports: [
@@ -70,6 +71,7 @@ import { MailingListsModule } from './mailing-lists/mailing-lists.module';
     DelegationsModule,
     GatheringTransportsModule,
     MailingListsModule,
+    FeedbackModule,
   ],
 })
 export class CoreModule {}

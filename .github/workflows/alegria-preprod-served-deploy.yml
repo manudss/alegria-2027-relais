@@ -2,7 +2,9 @@
 # Deploie une version de main sur la preprod reellement servie.
 #
 # Cinq modes, tous en lancement manuel, derriere la protection d'environnement :
-#   stage    : prepare un candidat sur un port libre et le demarre, sans rien changer a ce qui sert ;
+#   stage    : joue les migrations en attente, puis prepare un candidat sur un port libre et le
+#              demarre, sans rien changer a ce qui sert. L'image de migration est exigee : un
+#              deploiement qui sert du code neuf sans ses tables casse les pages qui en dependent ;
 #   switch   : bascule les trois amonts Caddy vers ce candidat, avec copie de retour ;
 #   rollback : restaure la derniere copie du Caddyfile ;
 #   verify   : controle les trois hotes et rapporte ce qui tourne ;
@@ -22,6 +24,11 @@ on:
         default: verify
       image:
         description: 'Image epinglee par digest : image de l API pour stage, image de migration pour migrate.'
+        required: false
+        default: ''
+        type: string
+      migration_image:
+        description: 'Image de migration epinglee par digest. Exigee pour stage, qui joue les migrations avant de demarrer le candidat.'
         required: false
         default: ''
         type: string
@@ -91,7 +98,7 @@ jobs:
           elif password:
               variables['ansible_password'] = password
               options += (' -o PreferredAuthentications=password -o PubkeyAuthentication=no'
-                          -o NumberOfPasswordPrompts=1')
+                          ' -o NumberOfPasswordPrompts=1')
           else:
               sys.exit('Aucun moyen de connexion : ni SSH_KEY ni SSH_PASSWORD.')
           if password:
@@ -115,12 +122,14 @@ jobs:
         env:
           MODE: ${{ inputs.mode }}
           IMAGE: ${{ inputs.image }}
+          MIGRATION_IMAGE: ${{ inputs.migration_image }}
           PROJECT: ${{ inputs.project }}
           PORT: ${{ inputs.port }}
         run: |
           set -euo pipefail
           if [ "$MODE" = stage ]; then
             printf '%s' "$IMAGE" | grep -Eq '^ghcr[.]io/manudss/intranet-allegria-2027-preproduction@sha256:[0-9a-f]{64}$'
+            printf '%s' "$MIGRATION_IMAGE" | grep -Eq '^ghcr[.]io/manudss/intranet-allegria-2027-preproduction@sha256:[0-9a-f]{64}$'
             printf '%s' "$PROJECT" | grep -Eq '^alegria-served-candidate-[0-9a-f]{8,40}$'
           fi
           if [ "$MODE" = migrate ]; then
@@ -130,6 +139,17 @@ jobs:
             printf '%s' "$PROJECT" | grep -Eq '^alegria-served-candidate-[0-9a-f]{8,40}$'
           fi
           printf '%s' "$PORT" | grep -Eq '^1809[3-9]$'
+
+      # Les tables d'abord : le candidat ne demarre qu'une fois le schema a jour.
+      - name: Appliquer les migrations en attente avant de demarrer le candidat
+        if: inputs.mode == 'stage'
+        env:
+          MIGRATION_IMAGE: ${{ inputs.migration_image }}
+        run: |
+          set -euo pipefail
+          ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" deploy/ansible/preprod-served-migrate.yml \
+            -e "alegria_migration_image=$MIGRATION_IMAGE" \
+            -e "alegria_migration_env=/opt/alegria-managed-neon-preprod/migration.env"
 
       - name: Preparer et demarrer le candidat, sans rien changer a ce qui sert
         if: inputs.mode == 'stage'
