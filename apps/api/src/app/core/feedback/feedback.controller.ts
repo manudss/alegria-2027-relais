@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseIntPipe,
@@ -11,6 +12,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { StreamableFile } from '@nestjs/common';
 import { AccessLevelRequired, AccessModule } from '../auth/access-module.decorator';
 import { AuthTokenGuard } from '../auth/auth-token.guard';
 import { RoleGuard } from '../auth/role.guard';
@@ -77,6 +79,27 @@ export class FeedbackController {
   @Get('feedback/:id')
   detail(@Req() req: UserRequest, @Param('id', ParseIntPipe) id: number) {
     return this.feedback.detail(req.user.id, req.user.roles, id);
+  }
+
+  @ApiOperation({ summary: 'La capture d’un signalement : auteur ou administration seulement' })
+  @Get('feedback/:id/screenshot')
+  async screenshot(
+    @Req() req: UserRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<StreamableFile> {
+    const file = await this.feedback.screenshot(req.user.id, req.user.roles, id);
+    return new StreamableFile(file.content, {
+      type: file.mimeType,
+      disposition: `inline; filename="${file.filename}"`,
+    });
+  }
+
+  @ApiOperation({ summary: 'Fin du rassemblement : effacer tous les signalements (droit FEEDBACK, niveau Gérer)' })
+  @AccessModule('FEEDBACK')
+  @AccessLevelRequired('MANAGE')
+  @Delete('feedback')
+  purge(@Req() req: UserRequest) {
+    return this.feedback.purgeAll(req.user);
   }
 
   @ApiOperation({ summary: 'Traiter : changer l’état, répondre, noter (droit FEEDBACK, niveau Modifier)' })
