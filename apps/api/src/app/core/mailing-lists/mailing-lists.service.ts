@@ -237,14 +237,24 @@ export class MailingListsService {
    * n'entre qu'une fois, ce qui rend les nouvelles tentatives de l'archiveur sans effet.
    */
   async ingestArchive(dto: ArchiveMessageDto): Promise<{ stored: boolean }> {
+    // L'archiveur envoie ce que le noyau connait : `test-logistique` en recette, l'adresse
+    // complete, ou l'identifiant pointe. La base garde le nom de reference (`alegria-logistique`)
+    // et le prefixe d'installation n'existe que dans l'adresse : on compare donc les deux formes.
     const raw = (dto.list ?? '').trim().toLowerCase();
-    const localPart = raw.includes('@') ? raw.slice(0, raw.indexOf('@')) : raw;
+    const withoutHost = raw.includes('@') ? raw.slice(0, raw.indexOf('@')) : raw;
+    const localPart = withoutHost.includes('.')
+      ? withoutHost.slice(0, withoutHost.indexOf('.'))
+      : withoutHost;
     if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(localPart)) {
       throw new BadRequestException('liste-inconnue');
     }
-    const config = (await this.readConfigs()).find(
-      (row) => row.localPart.toLowerCase() === localPart,
-    );
+    const namespace = resolveListNamespace();
+    const config = (await this.readConfigs()).find((row) => {
+      if (row.localPart.toLowerCase() === localPart) return true;
+      if (!namespace.ready) return false;
+      const address = listAddress(row.localPart, namespace).toLowerCase();
+      return address === raw || address.split('@')[0] === localPart;
+    });
     if (!config) throw new NotFoundException('liste-inconnue');
 
     const messageId = this.bounded(dto.messageId, 255, 'identifiant de message manquant');

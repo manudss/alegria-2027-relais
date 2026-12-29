@@ -353,6 +353,48 @@ describe('Création et réglage depuis l’intranet', () => {
     }
   });
 
+  it('reconnait la liste de recette envoyee par l archiveur', async () => {
+    const previousMode = process.env.ALEGRIA_MAILMAN_MODE;
+    const previousDomain = process.env.ALEGRIA_MAILMAN_LIST_DOMAIN;
+    const previousInstance = process.env.ALEGRIA_MAILMAN_STAGE_INSTANCE;
+    process.env.ALEGRIA_MAILMAN_MODE = 'preproduction';
+    process.env.ALEGRIA_MAILMAN_LIST_DOMAIN = 'test.liste.alegria2027.fr';
+    process.env.ALEGRIA_MAILMAN_STAGE_INSTANCE = 'test';
+    const { db, service } = await database();
+    try {
+      await db.exec(`${commissionList};${syncState};`);
+      // Le noyau connait `test-logistique`, la base garde `alegria-logistique`.
+      expect(
+        await service.ingestArchive({
+          list: 'test-logistique@test.liste.alegria2027.fr',
+          messageId: '<recette@listes.example>',
+          subject: 'Recette',
+          from: 'benevole@example.test',
+          date: '2026-12-29T09:00:00Z',
+          body: 'Bonjour',
+        }),
+      ).toEqual({ stored: true });
+      expect(
+        await service.ingestArchive({
+          list: 'test-logistique.test.liste.alegria2027.fr',
+          messageId: '<recette2@listes.example>',
+          subject: 'Recette 2',
+          from: 'benevole@example.test',
+          date: '2026-12-29T10:00:00Z',
+          body: 'Bonjour',
+        }),
+      ).toEqual({ stored: true });
+    } finally {
+      await db.close();
+      if (previousMode === undefined) delete process.env.ALEGRIA_MAILMAN_MODE;
+      else process.env.ALEGRIA_MAILMAN_MODE = previousMode;
+      if (previousDomain === undefined) delete process.env.ALEGRIA_MAILMAN_LIST_DOMAIN;
+      else process.env.ALEGRIA_MAILMAN_LIST_DOMAIN = previousDomain;
+      if (previousInstance === undefined) delete process.env.ALEGRIA_MAILMAN_STAGE_INSTANCE;
+      else process.env.ALEGRIA_MAILMAN_STAGE_INSTANCE = previousInstance;
+    }
+  });
+
   it('laisse un membre choisir le recapitulatif, puis quitter sa liste', async () => {
     const { db, service } = await database();
     try {
