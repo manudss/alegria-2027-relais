@@ -109,16 +109,29 @@
         return_content: false
         timeout: 10
 
+    # Le bloc porte les valeurs du contrat, le mot de passe REST, le nom de l'archiveur et,
+    # quand l'hote a sa pompe, le secret partage : dix ou onze entrees selon l'hote.
     - name: Exiger un bloc Mailman complet dans l environnement du candidat
       ansible.builtin.command:
         argv: ['grep', '-c', '^ALEGRIA_MAILMAN_', '{{ alegria_candidate_dir }}/mailman.env']
       register: alegria_mailman_lines
       changed_when: false
 
+    - name: Exiger le nom de l archiveur dans le bloc du candidat
+      ansible.builtin.command:
+        argv: ['grep', '-c', '^ALEGRIA_MAILMAN_ARCHIVER=', '{{ alegria_candidate_dir }}/mailman.env']
+      register: alegria_mailman_archiver
+      changed_when: false
+
     - name: Refuser un bloc Mailman incomplet
       ansible.builtin.assert:
-        that: alegria_mailman_lines.stdout | trim | int == 9
-        fail_msg: 'Refus : le bloc Mailman du candidat n a pas ses neuf entrees.'
+        that:
+          - alegria_mailman_lines.stdout | trim | int >= 10
+          - alegria_mailman_archiver.stdout | trim | int == 1
+        fail_msg: >-
+          Refus : le bloc Mailman du candidat est incomplet
+          ({{ alegria_mailman_lines.stdout | trim }} entrees, archiveur
+          {{ alegria_mailman_archiver.stdout | trim }}).
         quiet: true
 
     - name: Rapporter le demarrage
