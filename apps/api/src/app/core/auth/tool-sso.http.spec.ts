@@ -139,7 +139,7 @@ describe('OVH tools SSO HTTP (fictional session, provider and DB)', () => {
     const consent = await call('consent', post(form(mailpitQuery)));
     expect(consent.status).toBe(303);
     expect(consent.headers.get('location')).toBe(`${mailpitCallback}?code=fiction&state=mailpit-state`);
-    expect(db.query).toHaveBeenCalledWith(expect.any(String), [issuer, identity.subject, 'mailpit']);
+    expect(db.query).toHaveBeenCalledWith(expect.any(String), [identity.subject, 'mailpit']);
   });
 
   it('rejects crossed credentials for the Mailpit guard and applies a fresh decision on every call', async () => {
@@ -153,7 +153,7 @@ describe('OVH tools SSO HTTP (fictional session, provider and DB)', () => {
     expect(await (await call(path, { method: 'POST', headers, body })).json()).toEqual({ allowed: true });
     db.query.mockResolvedValueOnce([]);
     expect(await (await call(path, { method: 'POST', headers, body })).json()).toEqual({ allowed: false });
-    expect(db.query).toHaveBeenLastCalledWith(expect.any(String), [issuer, identity.subject, 'mailpit']);
+    expect(db.query).toHaveBeenLastCalledWith(expect.any(String), [identity.subject, 'mailpit']);
   });
 
   it('fails closed when the two tools share a registered client or when the durable canary is enabled', async () => {
@@ -161,8 +161,9 @@ describe('OVH tools SSO HTTP (fictional session, provider and DB)', () => {
     expect((await call(`login?${query}`)).status).toBe(503);
     vi.stubEnv('NEON_AUTH_DURABLE_CANARY', 'true');
     expect((await call(`login?${query}`)).status).toBe(404);
-    // The global guard rejects an unattested profile before the endpoint can issue a token.
-    expect((await call('jitsi/rooms', { method: 'POST', headers: { origin, cookie } })).status).toBe(401);
+    // Main's global guard refuses first: with the canary on and no complete endpoint pair,
+    // the managed identity configuration itself is invalid, so nothing is issued (503, not 401).
+    expect((await call('jitsi/rooms', { method: 'POST', headers: { origin, cookie } })).status).toBe(503);
     expect(db.query).not.toHaveBeenCalled();
   });
 
@@ -186,7 +187,7 @@ describe('OVH tools SSO HTTP (fictional session, provider and DB)', () => {
     expect(second.room).toBe(first.room);
     expect(JSON.parse(Buffer.from(second.jwt.split('.')[1], 'base64url').toString())).toMatchObject({ context: { user: { moderator: false } } });
     expect(second.invitation).toBeUndefined();
-    expect(db.query).toHaveBeenLastCalledWith(expect.any(String), [issuer, 'another-entitled-person', 'jitsi']);
+    expect(db.query).toHaveBeenLastCalledWith(expect.any(String), ['another-entitled-person', 'jitsi']);
     db.query.mockResolvedValueOnce([]);
     expect((await join(first.invitation)).status).toBe(403);
     vi.stubEnv('ALEGRIA_JITSI_INVITATION_SECRET', 'z'.repeat(48));
@@ -215,7 +216,7 @@ describe('OVH tools SSO HTTP (fictional session, provider and DB)', () => {
     expect(claims.exp - claims.iat).toBe(90);
     expect(result.room).toMatch(/^alegria-[a-f0-9]{24}$/);
     expect(signature).toBe(createHmac('sha256', jitsiKey).update(`${encodedHeader}.${encodedClaims}`).digest('base64url'));
-    expect(db.query).toHaveBeenCalledWith(expect.any(String), [issuer, identity.subject, 'jitsi']);
+    expect(db.query).toHaveBeenCalledWith(expect.any(String), [identity.subject, 'jitsi']);
     db.query.mockResolvedValueOnce([]);
     expect((await call(path, { method: 'POST', headers })).status).toBe(403);
   });
