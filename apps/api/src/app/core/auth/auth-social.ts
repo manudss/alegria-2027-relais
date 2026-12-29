@@ -17,8 +17,15 @@ function managedReady(env: NodeJS.ProcessEnv) {
   }
 }
 
+// Les deux noms sont lus pendant une version : la prod porte encore
+// ALEGRIA_PROD_AUTH_GOOGLE_* et ne doit pas perdre la connexion Google au
+// moment ou l'ancienne pile disparait. Le nouveau nom est celui a retenir.
+function googleFlag(env: NodeJS.ProcessEnv, suffix: 'ENABLED' | 'LINK_EMAIL'): boolean {
+  return env[`ALEGRIA_GOOGLE_${suffix}`] === 'true' || env[`ALEGRIA_PROD_AUTH_GOOGLE_${suffix}`] === 'true';
+}
+
 export function googleEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.ALEGRIA_GOOGLE_ENABLED === 'true' && managedReady(env);
+  return googleFlag(env, 'ENABLED') && managedReady(env);
 }
 
 /**
@@ -30,5 +37,5 @@ export function googleEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
  * l'inverse : une identite sans compte Alegria ne recoit aucun droit.
  */
 export function googleLinkVerifiedEmail(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.ALEGRIA_GOOGLE_LINK_EMAIL === 'true' && googleEnabled(env);
+  return googleFlag(env, 'LINK_EMAIL') && googleEnabled(env);
 }
