@@ -1,0 +1,41 @@
+<div class="am">
+  <p class="form-hint" id="am-hint">
+    Facultatif, mais précieux pour la coordination : situez votre adresse, puis déplacez le repère
+    sur l’entrée exacte du logement. Vous pouvez aussi toucher la carte pour le placer.
+  </p>
+  <div class="am__bar">
+    <button
+      type="button"
+      class="j-pill-btn j-pill-btn--ink am__btn"
+      aria-describedby="am-hint"
+      [disabled]="busy()"
+      (click)="locate()"
+    >
+      Situer l’adresse sur la carte
+    </button>
+    @if (point()) {
+    <button type="button" class="am__clear" (click)="clear()">Retirer le repère</button>
+    }
+  </div>
+
+  @if (candidates().length > 1) {
+  <div class="am__choices">
+    <p id="am-choices">Plusieurs adresses trouvées, choisissez la bonne :</p>
+    <ul aria-labelledby="am-choices">
+      @for (c of candidates(); track c.label) {
+      <li>
+        <button type="button" [attr.aria-pressed]="chosen() === c.label" (click)="choose(c)">
+          {{ c.label }}
+        </button>
+      </li>
+      }
+    </ul>
+  </div>
+  }
+
+  <div #mapHost class="am__map" role="group" aria-label="Carte de l’hébergement"></div>
+  <p class="am__status" role="status">{{ message() }}</p>
+  @if (point(); as p) {
+  <p class="am__coords">Point placé : {{ p.latitude }}, {{ p.longitude }}</p>
+  }
+</div>

@@ -35,8 +35,10 @@
           "node_modules/@fontsource-variable/fraunces/full.css",
           "node_modules/@fontsource-variable/fraunces/full-italic.css",
           "node_modules/@fontsource/caveat/latin-600.css",
+          "node_modules/leaflet/dist/leaflet.css",
           "apps/site/src/styles.scss"
         ],
+        "allowedCommonJsDependencies": ["leaflet"],
         "server": "apps/site/src/main.server.ts",
         "ssr": {
           "entry": "apps/site/src/server.ts"
@@ -137,8 +139,10 @@
           "node_modules/@fontsource-variable/fraunces/full.css",
           "node_modules/@fontsource-variable/fraunces/full-italic.css",
           "node_modules/@fontsource/caveat/latin-600.css",
+          "node_modules/leaflet/dist/leaflet.css",
           "apps/site/src/styles.scss"
         ],
+        "allowedCommonJsDependencies": ["leaflet"],
         "server": "apps/site/src/main.server.ts",
         "ssr": {
           "entry": "apps/site/src/server.ts"

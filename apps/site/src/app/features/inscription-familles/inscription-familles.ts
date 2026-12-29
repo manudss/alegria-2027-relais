@@ -31,7 +31,8 @@ import { RegistrationApiService } from '../../core/api/registration-api.service'
 import { faqCategories } from '../../core/content/faq.content';
 import { InsertHero } from '../../shared/components/insert-hero/insert-hero';
 import { RevealOnScroll } from '../../shared/directives/reveal-on-scroll';
-import { HostCapacity, HostPlan, mergeNotes } from './host-capacity';
+import { HostCapacity, HostPlan, mergeConstraints } from './host-capacity';
+import { AddressMap, MapPoint } from './address-map';
 
 /** Qui agit à chaque étape du chemin d'un accueil, et la couleur de sa pastille. */
 const PATH_ACTORS = [
@@ -45,13 +46,15 @@ const PATH_ACTORS = [
 @Component({
   selector: 'app-inscription-familles',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SHARED_IMPORTS, FormField, InsertHero, RevealOnScroll, HostCapacity],
+  imports: [SHARED_IMPORTS, FormField, InsertHero, RevealOnScroll, HostCapacity, AddressMap],
   templateUrl: './inscription-familles.html',
   styles: `
     .fam-art {
       display: block;
       width: 100%;
+      max-width: 44rem;
       height: auto;
+      margin: clamp(2rem, 4vw, 3rem) auto 0;
       border: 3px solid var(--j-ink);
       border-radius: 2rem;
       box-shadow: 10px 10px 0 var(--j-raspberry);
@@ -174,6 +177,9 @@ export class InscriptionFamilles implements OnInit {
     honeypot: '',
   });
 
+  /** Point exact de l'hébergement, placé sur la carte (facultatif). */
+  protected readonly point = signal<MapPoint | null>(null);
+
   protected readonly registrationForm = form(this.model, (p) => {
     for (const [path, limit] of [
       [p.familyName, 160],
@@ -286,6 +292,8 @@ export class InscriptionFamilles implements OnInit {
             parish: m.parish.trim() || undefined,
             constraints: this.constraintLines(m.constraints),
             notes: m.notes.trim() || undefined,
+            latitude: this.point()?.latitude,
+            longitude: this.point()?.longitude,
             honeypot: m.honeypot || undefined,
           }),
         );
@@ -312,7 +320,7 @@ export class InscriptionFamilles implements OnInit {
 
   /**
    * Reporte le plan de la maison : capacité totale, animateurs (au moins un, puis un pour trois
-   * jeunes), jeunes mineurs, et le détail des chambres dans les remarques.
+   * jeunes), jeunes mineurs, et le détail des chambres dans les contraintes d'accueil.
    */
   protected applyCapacity(plan: HostPlan): void {
     this.model.update((m) => ({
@@ -320,7 +328,7 @@ export class InscriptionFamilles implements OnInit {
       maxCapacity: plan.capacity,
       maxUnder18: plan.youths,
       maxAnimators: plan.animators,
-      notes: mergeNotes(m.notes, plan.details),
+      constraints: mergeConstraints(m.constraints, plan.lines),
     }));
   }
 }

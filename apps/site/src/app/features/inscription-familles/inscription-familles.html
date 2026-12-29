@@ -1,7 +1,6 @@
 <div class="joie">
   <app-insert-hero
     tone="pink"
-    [split]="true"
     eyebrow="Devenir famille d’accueil · Saint-Étienne et alentours"
     insert="d’accueillir des jeunes du MEJ dans"
   >
@@ -10,7 +9,7 @@
       <strong>Vous proposez, la coordination organise</strong> : vous n’avez aucun jeune à inscrire
       ni à choisir.
     </p>
-    <div class="jp-actions jp-actions--start">
+    <div class="jp-actions">
       <a class="j-pill-btn j-pill-btn--ink" [routerLink]="[]" fragment="proposer"
         >Je propose un accueil</a
       >
@@ -298,6 +297,15 @@
               </p>
               }
             </div>
+            <div class="form-field form-field--wide">
+              <p class="form-label">Emplacement exact (facultatif)</p>
+              <app-address-map
+                [address]="model().address"
+                [postalCode]="model().postalCode"
+                [city]="model().city"
+                [(point)]="point"
+              />
+            </div>
           </div>
         </fieldset>
         <fieldset class="form-fieldset">
@@ -393,7 +401,7 @@
               </p>
               }
             </div>
-            <div class="form-field">
+            <div class="form-field form-field--wide">
               <label class="form-label" for="famille-constraints"
                 >Contraintes d’accueil (facultatif)</label
               >
@@ -416,7 +424,7 @@
               </p>
               }
             </div>
-            <div class="form-field">
+            <div class="form-field form-field--wide">
               <label class="form-label" for="famille-notes">Remarques (facultatif)</label>
               <textarea
                 class="form-control"

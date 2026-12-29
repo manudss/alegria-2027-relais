@@ -178,7 +178,7 @@ describe('InscriptionFamilles', () => {
   it('remplit le formulaire depuis la maison : capacité, encadrement et détail des chambres', async () => {
     const fixture = await createFixture();
     const root = fixture.nativeElement as HTMLElement;
-    input(root, 'notes', 'Nous avons un chat.');
+    input(root, 'constraints', 'Sans ascenseur');
     await fixture.whenStable();
     (root.querySelector('button[aria-label="3 lits, chambre 1"]') as HTMLButtonElement).click();
     await fixture.whenStable();
@@ -191,8 +191,11 @@ describe('InscriptionFamilles', () => {
     expect(value('maxCapacity')).toBe('5');
     expect(value('maxAnimators')).toBe('2');
     expect(value('maxUnder18')).toBe('3');
-    expect(value('notes')).toContain('Nous avons un chat.');
-    expect(value('notes')).toContain('- Chambre 1 : 3 lits, 2 places au sol (4 m²)');
-    expect(value('notes').match(/Couchages proposés/g)?.length).toBe(1);
+    expect(value('constraints').split('\n')).toEqual([
+      'Sans ascenseur',
+      'Couchage chambre 1 : 3 lits, 2 places au sol (4 m²)',
+      'Couchages au total : 5 places, dont 2 animateurs et 3 jeunes',
+    ]);
+    expect(value('notes')).toBe('');
   });
 });

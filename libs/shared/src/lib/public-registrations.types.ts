@@ -88,7 +88,21 @@ export interface PublicHostFamilyRegistrationPayload {
   parish?: string;
   constraints?: string[];
   notes?: string;
+  /** Point exact de l'hébergement, placé par la famille sur la carte (les deux ou aucun). */
+  latitude?: number;
+  longitude?: number;
   honeypot?: string;
+}
+
+/** Adresse trouvée par POST /api/public/geocode. */
+export interface PublicGeocodeCandidate {
+  label: string;
+  latitude: number;
+  longitude: number;
+  address: string | null;
+  postalCode: string | null;
+  city: string | null;
+  country: string | null;
 }
 
 export interface PublicHostFamilyRegistrationResult {

@@ -6,7 +6,7 @@ import {
   animatorsFor,
   hostPlan,
   houseCapacity,
-  mergeNotes,
+  mergeConstraints,
   slotCount,
 } from './host-capacity';
 
@@ -38,29 +38,29 @@ describe('encadrement et détail des chambres', () => {
     expect(animatorsFor(11)).toBe(3);
   });
 
-  it('décrit chaque chambre et le total', () => {
+  it('décrit chaque chambre et le total, une contrainte par ligne', () => {
     const plan = hostPlan([
       { id: 1, beds: 2, floor: 0 },
       { id: 2, beds: 1, floor: 3 },
     ]);
     expect(plan).toMatchObject({ capacity: 6, animators: 2, youths: 4 });
-    expect(plan.details).toBe(
-      [
-        'Couchages proposés :',
-        '- Chambre 1 : 2 lits',
-        '- Chambre 2 : 1 lit, 3 places au sol (6 m²)',
-        'Total : 6 places, dont 2 animateurs et 4 jeunes.',
-      ].join('\n'),
-    );
+    expect(plan.lines).toEqual([
+      'Couchage chambre 1 : 2 lits',
+      'Couchage chambre 2 : 1 lit, 3 places au sol (6 m²)',
+      'Couchages au total : 6 places, dont 2 animateurs et 4 jeunes',
+    ]);
+    expect(plan.lines.every((line) => line.length <= 255)).toBe(true);
   });
 
-  it('ajoute le détail aux remarques, puis le remplace sans toucher au texte de la famille', () => {
-    const first = hostPlan([{ id: 1, beds: 1, floor: 0 }]).details;
-    const second = hostPlan([{ id: 1, beds: 2, floor: 1 }]).details;
-    expect(mergeNotes('', first)).toBe(first);
-    const notes = mergeNotes('Nous avons un chien.', first);
-    expect(notes).toBe(`Nous avons un chien.\n\n${first}`);
-    expect(mergeNotes(notes, second)).toBe(`Nous avons un chien.\n\n${second}`);
+  it('remplace ses lignes dans les contraintes sans toucher à celles de la famille', () => {
+    const first = hostPlan([{ id: 1, beds: 1, floor: 0 }]).lines;
+    const second = hostPlan([{ id: 1, beds: 2, floor: 1 }]).lines;
+    expect(mergeConstraints('', first)).toBe(first.join('\n'));
+    const once = mergeConstraints('Sans ascenseur\n\nUn chat', first);
+    expect(once).toBe(['Sans ascenseur', 'Un chat', ...first].join('\n'));
+    expect(mergeConstraints(once, second)).toBe(
+      ['Sans ascenseur', 'Un chat', ...second].join('\n'),
+    );
   });
 });
 

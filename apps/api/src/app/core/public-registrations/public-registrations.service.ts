@@ -48,8 +48,8 @@ export class PublicRegistrationsService {
       parish: dto.parish || null,
       constraints: dto.constraints?.length ? dto.constraints : null,
       notes: dto.notes || null,
-      latitude: null,
-      longitude: null,
+      latitude: dto.latitude ?? null,
+      longitude: dto.longitude ?? null,
       tags: null,
       status: HostFamilyStatus.DRAFT,
     });

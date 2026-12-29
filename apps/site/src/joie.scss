@@ -525,6 +525,12 @@
 
   .form {
     counter-reset: jp-step;
+    max-width: none;
+  }
+
+  /* Les champs longs (contraintes, remarques) prennent toute la largeur de l'étape. */
+  .form-field--wide {
+    grid-column: 1 / -1;
   }
 
   .form-fieldset {

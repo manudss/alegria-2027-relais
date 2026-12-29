@@ -59,6 +59,14 @@ describe('POST /api/public/host-family-registrations', () => {
     expect((await post({ ...payload, maxUnder18: 5 })).status).toBe(400);
     expect(service.createHostFamilyRegistration).not.toHaveBeenCalled();
   });
+  it('accepte le point exact placé sur la carte, mais pas une seule coordonnée ni hors bornes', async () => {
+    const point = { latitude: 45.4397, longitude: 4.3872 };
+    expect((await post({ ...payload, ...point })).status).toBe(201);
+    expect(service.createHostFamilyRegistration).toHaveBeenCalledWith({ ...payload, ...point });
+    expect((await post({ ...payload, latitude: 45.4397 })).status).toBe(400);
+    expect((await post({ ...payload, latitude: 95, longitude: 4.38 })).status).toBe(400);
+    expect(service.createHostFamilyRegistration).toHaveBeenCalledTimes(1);
+  });
   it('limite les requêtes à cinq par dix minutes', async () => {
     for (let i = 0; i < 5; i++) expect((await post(payload)).status).toBe(201);
     expect((await post(payload)).status).toBe(429);

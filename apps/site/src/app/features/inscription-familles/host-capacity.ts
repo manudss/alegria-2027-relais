@@ -51,41 +51,41 @@ export interface HostPlan {
   capacity: number;
   animators: number;
   youths: number;
-  /** Détail des chambres, pour le champ Remarques. */
-  details: string;
+  /** Une ligne par chambre puis le total, pour le champ Contraintes d'accueil. */
+  lines: string[];
 }
 
-/** Début du bloc écrit dans les remarques ; il est remplacé à chaque changement. */
-export const DETAILS_TITLE = 'Couchages proposés :';
+/** Lignes écrites par la maison dans les contraintes ; elles sont remplacées à chaque changement. */
+const PLAN_LINE = /^Couchages? (chambre \d+|au total) :/;
 
 export function describeRoom(room: HostRoom, number: number): string {
   const parts = [];
   if (room.beds) parts.push(plural(room.beds, 'lit'));
   if (room.floor)
     parts.push(`${plural(room.floor, 'place')} au sol (${room.floor * FLOOR_AREA_PER_YOUTH} m²)`);
-  return `- Chambre ${number} : ${parts.length ? parts.join(', ') : 'aucune place'}`;
+  return `Couchage chambre ${number} : ${parts.length ? parts.join(', ') : 'aucune place'}`;
 }
 
 export function hostPlan(rooms: HostRoom[]): HostPlan {
   const capacity = houseCapacity(rooms);
   const animators = animatorsFor(capacity);
   const youths = capacity - animators;
-  const details = [
-    DETAILS_TITLE,
+  const lines = [
     ...rooms.map((room, i) => describeRoom(room, i + 1)),
-    `Total : ${plural(capacity, 'place')}, dont ${plural(animators, 'animateur')} et ${plural(youths, 'jeune')}.`,
-  ].join('\n');
-  return { capacity, animators, youths, details };
+    `Couchages au total : ${plural(capacity, 'place')}, dont ${plural(animators, 'animateur')} et ${plural(youths, 'jeune')}`,
+  ];
+  return { capacity, animators, youths, lines };
 }
 
 /**
- * Remplace le bloc des couchages dans les remarques, ou l'ajoute à la fin,
- * sans toucher au texte écrit par la famille.
+ * Remplace les lignes de couchage dans les contraintes (une contrainte par ligne), sans toucher
+ * aux contraintes écrites par la famille, qui restent en tête.
  */
-export function mergeNotes(notes: string, details: string): string {
-  const block = new RegExp(`${DETAILS_TITLE}\\n[\\s\\S]*?\\nTotal :[^\\n]*`);
-  if (block.test(notes)) return notes.replace(block, details);
-  return notes.trim() ? `${notes.trimEnd()}\n\n${details}` : details;
+export function mergeConstraints(constraints: string, lines: string[]): string {
+  const own = constraints
+    .split(/\r?\n/)
+    .filter((line) => line.trim() && !PLAN_LINE.test(line.trim()));
+  return [...own, ...lines].join('\n');
 }
 
 /**
