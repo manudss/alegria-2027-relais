@@ -81,7 +81,7 @@ export function mailmanSettings(spec: MailingListSpec) {
     display_name: spec.displayName,
     advertised: false,
     allow_list_posts: true,
-    archive_policy: 'never',
+    archive_policy: 'private',
     member_roster_visibility: 'moderators',
     subscription_policy: 'moderate',
     // Partir ne demande plus l'accord d'un moderateur : le membre confirme par reponse au
