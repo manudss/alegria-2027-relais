@@ -49,10 +49,12 @@ export function directoryEntries(
     name: node.name,
     description: null,
     usefulInfo: null,
-    preparation: null,
+    // Les responsables passent par la carte « Préparation », les autres membres par la leur.
+    preparation: node.responsables.map((name) => ({ name, alsoInParent: false })),
     dayOfPeople: null,
     dayOfUnassignedCount: null,
     lists: node.lists.map((list) => listEntry(node.kind, list)),
+    members: node.members,
   }));
 }
 

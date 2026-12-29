@@ -169,6 +169,16 @@
         }
       </section>
       }
+      @if (entry.members?.length) {
+      <section class="panel detail-card" aria-label="Membres">
+        <h3>Membres</h3>
+        <ul class="people">
+          @for (person of entry.members; track $index) {
+          <li>{{ person }}</li>
+          }
+        </ul>
+      </section>
+      }
       <section class="panel detail-card" aria-label="Jour J">
         <h3>Jour J</h3>
         @if (entry.organizationKind === 'TEAM') {

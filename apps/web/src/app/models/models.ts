@@ -169,6 +169,9 @@ export interface VolunteerOrganizationEntry {
   dayOfPeople: readonly string[] | null;
   dayOfUnassignedCount: number | null;
   lists: readonly VolunteerOrganizationList[];
+  /** Responsables et membres du nœud, quand la page les publie (annuaire des commissions). */
+  responsables?: readonly string[];
+  members?: readonly string[];
 }
 /** Equipe lue par les ecrans, avec sa commission ou sous-commission de rattachement. */
 export interface VolunteerTeamOrganizationEntry {
@@ -1241,6 +1244,8 @@ export interface MailingListDirectoryNode {
   name: string;
   kind: 'COPIL' | 'COMMISSION' | 'SUB_COMMISSION';
   parentTeamId: number | null;
+  responsables: readonly string[];
+  members: readonly string[];
   lists: readonly MailingListDirectoryEntry[];
 }
 

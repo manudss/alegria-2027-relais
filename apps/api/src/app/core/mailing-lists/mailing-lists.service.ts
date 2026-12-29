@@ -450,6 +450,33 @@ export class MailingListsService {
     }
   }
 
+  /**
+   * Personnes rattachees a chaque noeud aujourd'hui, par leur nom. Le role est un champ libre :
+   * un responsable est reconnu a son intitule, les autres sont des membres.
+   */
+  private async readTeamPeople(
+    day: string,
+  ): Promise<Map<number, { name: string; responsable: boolean }[]>> {
+    const rows = (await this.dataSource.query(
+      `SELECT m.volunteer_team_id AS "teamId",
+              COALESCE(NULLIF(TRIM(v."firstName" || ' ' || v."lastName"), ''), 'Sans nom') AS name,
+              lower(COALESCE(m.role, '')) AS role
+         FROM public.volunteer_team_memberships m
+         JOIN public.volunteers v ON v.id = m.volunteer_id
+        WHERE (m."startAt" IS NULL OR m."startAt" <= $1::date)
+          AND (m."endAt" IS NULL OR m."endAt" >= $1::date)
+        ORDER BY name`,
+      [day],
+    )) as { teamId: number; name: string; role: string }[];
+    const people = new Map<number, { name: string; responsable: boolean }[]>();
+    for (const row of rows) {
+      const list = people.get(row.teamId) ?? [];
+      list.push({ name: row.name, responsable: row.role.includes('responsable') });
+      people.set(row.teamId, list);
+    }
+    return people;
+  }
+
   /** Le benevole rattache au compte connecte, ou null. */
   private async volunteerOfUser(userId: number): Promise<number | null> {
     const rows = (await this.dataSource.query(
@@ -492,6 +519,7 @@ export class MailingListsService {
     const namespace = resolveListNamespace();
     const configs = await this.readConfigs();
     const teams = await this.readTeams();
+    const people = await this.readTeamPeople(parisDate());
     const nodes = teams
       .filter((team) => team.organizationKind && MANAGER_KINDS.includes(team.organizationKind))
       .map((team) => ({
@@ -499,6 +527,12 @@ export class MailingListsService {
         name: team.name,
         kind: team.organizationKind as 'COPIL' | 'COMMISSION' | 'SUB_COMMISSION',
         parentTeamId: team.parentTeamId,
+        responsables: (people.get(team.id) ?? [])
+          .filter((person) => person.responsable)
+          .map((person) => person.name),
+        members: (people.get(team.id) ?? [])
+          .filter((person) => !person.responsable)
+          .map((person) => person.name),
         lists: configs
           .filter((config) => config.teamId === team.id)
           .map((config) => ({
