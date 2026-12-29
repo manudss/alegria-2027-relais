@@ -210,8 +210,8 @@ export class AuthController {
     if (!googleEnabled()) throw new NotFoundException();
     assertAuthOrigin(req);
     const surface = mailSurface(body?.surface);
-    const { url, cookie } = await this.authService.startSocialLogin(surface);
-    res.setHeader('Set-Cookie', cookie);
+    const { url, cookies } = await this.authService.startSocialLogin(surface);
+    res.setHeader('Set-Cookie', cookies);
     return { url };
   }
 

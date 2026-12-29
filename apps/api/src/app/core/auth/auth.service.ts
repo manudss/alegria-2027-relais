@@ -87,7 +87,7 @@ export class AuthService {
    * La preuve navigateur est posee avant la redirection : au retour, la meme
    * instance de navigateur doit la presenter, sinon aucune session n'est delivree.
    */
-  async startSocialLogin(surface: MailSurface): Promise<{ url: string; cookie: string }> {
+  async startSocialLogin(surface: MailSurface): Promise<{ url: string; cookies: string[] }> {
     if (!googleEnabled()) throw new ServiceUnavailableException('Connexion par fournisseur non configurée.');
     const { origin } = neonConfig();
     const attempt = newMagicAttempt();
@@ -96,7 +96,8 @@ export class AuthService {
     callback.searchParams.set('attempt', attempt.id);
     const url = await this.neon.startSocial('google', callback.href,
       `${origin}${surface === 'mobile' ? '/m/login' : '/login'}?auth=google-error`);
-    return { url, cookie: attempt.cookie };
+    // Meme forme que la demande de lien : le controleur pose les cookies tels quels.
+    return { url, cookies: [attempt.cookie] };
   }
 
   /**
