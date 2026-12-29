@@ -2,19 +2,26 @@ import { ChangeDetectionStrategy, Component, OnInit, inject } from '@angular/cor
 import { SHARED_IMPORTS } from '../../shared/shared-imports';
 import { SeoService } from '../../core/seo/seo.service';
 import { eventConfig, resolveRegistrationLink } from '../../core/config/event.config';
-import { volunteerMissions } from '../../core/content/volunteer-missions.content';
+import { volunteerJourneySteps, volunteerPromises } from '../../core/content/participation.content';
+import { InsertHero } from '../../shared/components/insert-hero/insert-hero';
+import { MissionFinder } from '../../shared/components/mission-finder/mission-finder';
+import { RevealOnScroll } from '../../shared/directives/reveal-on-scroll';
 
 @Component({
   selector: 'app-benevoles',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SHARED_IMPORTS],
+  imports: [SHARED_IMPORTS, InsertHero, MissionFinder, RevealOnScroll],
   templateUrl: './benevoles.html',
+  styleUrl: './benevoles.scss',
 })
 export class Benevoles implements OnInit {
   private readonly seo = inject(SeoService);
 
-  protected readonly missions = volunteerMissions;
-  protected readonly registrationLink = resolveRegistrationLink(eventConfig.registrationLinks.volunteers);
+  protected readonly journey = volunteerJourneySteps;
+  protected readonly promises = volunteerPromises;
+  protected readonly registrationLink = resolveRegistrationLink(
+    eventConfig.registrationLinks.volunteers,
+  );
 
   ngOnInit(): void {
     this.seo.apply({

@@ -1,0 +1,116 @@
+.ev-intro {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: clamp(1.5rem, 4vw, 3.5rem);
+  align-items: center;
+
+  .j-lead {
+    margin: 0 0 1rem;
+  }
+}
+
+.ev-values {
+  perspective: 1200px;
+}
+
+/* Chaque valeur se retourne à son tour quand la grille arrive à l'écran. */
+.ev-value {
+  padding: 1.5rem;
+  border: 3px solid var(--j-cream);
+  border-radius: 1.5rem;
+  background: var(--j-raspberry-deep);
+  color: #fff;
+  backface-visibility: hidden;
+
+  &[data-tone='1'] {
+    background: var(--j-amber);
+    color: var(--j-ink);
+  }
+
+  &[data-tone='2'] {
+    background: var(--j-cream);
+    color: var(--j-ink);
+  }
+
+  h3 {
+    margin: 0 0 0.5rem;
+    font-family: var(--j-font-display);
+    font-weight: 900;
+    font-size: 1.7rem;
+  }
+
+  p {
+    margin: 0;
+    line-height: 1.5;
+  }
+}
+
+.is-visible .ev-value {
+  animation: ev-flip 0.8s cubic-bezier(0.3, 1.3, 0.5, 1) calc(0.2s + var(--i) * 0.15s) backwards;
+}
+
+.reveal-pending:not(.is-visible) .ev-value {
+  opacity: 0;
+}
+
+@keyframes ev-flip {
+  from {
+    opacity: 0;
+    transform: rotateY(-100deg);
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+.ev-quote {
+  max-width: 52rem;
+  margin: 0 auto;
+  text-align: center;
+
+  blockquote {
+    margin: 0;
+  }
+
+  p {
+    margin: 0;
+    font-family: var(--j-font-display);
+    font-style: italic;
+    font-weight: 600;
+    font-size: clamp(1.5rem, 3.2vw, 2.3rem);
+    line-height: 1.3;
+  }
+
+  figcaption {
+    margin-top: 1.2rem;
+    font-family: var(--j-font-script);
+    font-size: 1.6rem;
+    color: var(--j-accent-text);
+  }
+}
+
+.ev-who {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1.75rem;
+  padding-top: 0;
+
+  a {
+    font-weight: 800;
+    text-decoration: underline;
+  }
+}
+
+.ev-h2 {
+  margin: 0 0 0.8rem;
+  font-family: var(--j-font-display);
+  font-weight: 900;
+  font-size: 1.6rem;
+}
+
+.ev-figure__value {
+  font-family: var(--j-font-display);
+  font-weight: 900;
+  font-size: 2rem;
+  color: var(--j-accent-text);
+}

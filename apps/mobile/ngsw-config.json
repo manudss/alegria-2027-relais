@@ -30,18 +30,6 @@
   ],
   "dataGroups": [
     {
-      "name": "api-program",
-      "urls": [
-        "**/api/program/**"
-      ],
-      "cacheConfig": {
-        "strategy": "freshness",
-        "maxSize": 50,
-        "maxAge": "12h",
-        "timeout": "5s"
-      }
-    },
-    {
       "name": "api-public-program",
       "urls": [
         "**/api/public/**"

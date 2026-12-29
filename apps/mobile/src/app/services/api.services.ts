@@ -2,7 +2,6 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import {
-  AuthMethods,
   LoginCredentials,
   LoginResponse,
   ProgramChangeLogEntry,
@@ -25,36 +24,24 @@ export class AuthApiService {
     return this.http.post<LoginResponse>('/api/auth/login', credentials);
   }
 
-  getCurrentUser() {
-    return this.http.get<User>('/api/users/me', { headers: { 'ngsw-bypass': 'true' } });
+  emailOptions() {
+    return this.http.get<{ enabled: boolean }>('/api/auth/email-options');
   }
 
-  logout() {
-    return this.http.post<void>('/api/auth/logout', {});
-  }
-
-  methods() {
-    return this.http.get<AuthMethods>('/api/auth/methods', { headers: { 'ngsw-bypass': 'true' } });
-  }
-
-  requestMagicLink(email: string) {
-    return this.http.post<void>('/api/auth/magic-link/request', { email, surface: 'mobile' });
-  }
-
-  requestPasswordReset(email: string) {
-    return this.http.post<void>('/api/auth/password-reset/request', { email, surface: 'mobile' });
+  requestAuthMail(kind: 'magic-link' | 'password-reset', email: string, surface: 'web' | 'mobile') {
+    return this.http.post<void>(`/api/auth/${kind}/request`, { email, surface });
   }
 
   completePasswordReset(newPassword: string) {
     return this.http.post<void>('/api/auth/password-reset/complete', { newPassword });
   }
 
-  startGoogle() {
-    return this.http.post<{ url: string }>('/api/auth/social/start', { surface: 'mobile' });
+  logout() {
+    return this.http.post<void>('/api/auth/logout', {});
   }
 
-  resendVerification() {
-    return this.http.post<void>('/api/auth/verify-email/resend', { surface: 'mobile' });
+  getCurrentUser() {
+    return this.http.get<User>('/api/users/me');
   }
 }
 

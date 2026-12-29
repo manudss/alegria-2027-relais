@@ -58,9 +58,6 @@
           <option [value]="'TEAM_TYPE:' + t.code">{{ t.label }}</option>
           }
         </optgroup>
-        @if (selectedNodeCodes().length) {
-        <option [value]="subject()" disabled>{{ subjectLabel() }}</option>
-        }
       </select>
     </label>
     <div class="actions">
@@ -72,15 +69,6 @@
       </button>
     </div>
   </div>
-
-  <fieldset class="org-picker">
-    <legend>Commissions et sous-commissions</legend>
-    <app-organization-node-tree
-      [nodes]="subjectOptions().nodes"
-      [selected]="selectedNodeCodes()"
-      (picked)="pickNode($event)"
-    />
-  </fieldset>
 
   <div class="table-wrap">
     <table>

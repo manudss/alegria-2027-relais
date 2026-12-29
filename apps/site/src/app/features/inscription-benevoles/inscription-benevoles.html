@@ -1,157 +1,161 @@
-<app-hero
-  [compact]="true"
-  eyebrow="Inscription bénévoles"
-  title="Candidater comme bénévole ou volontaire"
-/>
-
-<section class="container section">
-  <h2>Les étapes de la candidature</h2>
-  <ol>
-    <li>Je consulte les domaines de mission disponibles.</li>
-    <li>Je complète le formulaire de candidature avec mes disponibilités et compétences.</li>
-    <li>L’équipe d’organisation me recontacte pour préciser ma mission.</li>
-    <li>Je reçois les informations de formation et de préparation avant l’événement.</li>
-    <li>Je vis le rassemblement au sein de mon équipe de mission.</li>
-  </ol>
-</section>
-
-<section class="container section section--alt">
-  <h2>Informations à préparer</h2>
-  <ul>
-    <li>Vos coordonnées et votre âge</li>
-    <li>Vos disponibilités (dates, durée envisagée)</li>
-    <li>Vos compétences ou expériences utiles (premiers secours, logistique, animation...)</li>
-    <li>Vos éventuels besoins particuliers (accessibilité, alimentation...)</li>
-  </ul>
-</section>
-
-<section class="container section">
-  <h2>Domaines de mission</h2>
-  <div class="card-grid">
-    @for (mission of missions; track mission.id) {
-      <app-info-card [title]="mission.label">
-        <p>{{ mission.description }}</p>
-      </app-info-card>
-    }
-  </div>
-</section>
-
-<section class="container section section--alt">
-  <h2>Compétences utiles</h2>
-  <p>
-    Aucune compétence spécifique n’est exigée pour la plupart des missions : la motivation et la
-    disponibilité sont les qualités les plus recherchées. Certaines missions (santé, sécurité,
-    logistique lourde) bénéficient de compétences ou qualifications particulières.
-  </p>
-</section>
-
-<section class="container section">
-  <h2>Conditions d’encadrement</h2>
-  <p>
-    Chaque bénévole reçoit un accueil, une formation adaptée à sa mission et des consignes de
-    sécurité avant de commencer. Un.e responsable de mission reste disponible tout au long du
-    rassemblement.
-  </p>
-</section>
-
-<section class="container section section--alt">
-  <h2>Calendrier prévisionnel</h2>
-  <app-provisional-badge></app-provisional-badge>
-  <p>
-    Le calendrier précis (ouverture des candidatures, temps de préparation, dates de mission) sera
-    communiqué progressivement sur cette page.
-  </p>
-</section>
-
-<section class="container section">
-  <h2>Après l’inscription</h2>
-  <p>
-    Vous recevrez une confirmation puis, à l’approche de l’événement, toutes les informations
-    pratiques nécessaires à votre mission (lieu, horaires, contacts de votre équipe).
-  </p>
-</section>
-
-<section class="container section section--alt" aria-labelledby="cta-heading">
-  <h2 id="cta-heading">Je candidate</h2>
-  @if (registrationLink) {
-    <a class="btn btn-primary" [href]="registrationLink">Accéder au formulaire de candidature</a>
-  } @else if (submitted()) {
-    <p class="form-alert form-alert--success" role="status">
-      Merci pour votre candidature ! L’équipe d’organisation va l’examiner et reviendra vers vous
-      pour préciser votre mission.
-    </p>
-  } @else {
+<div class="joie">
+  <app-insert-hero
+    tone="ink"
+    eyebrow="Inscription bénévoles · je candidate"
+    insert="de donner leur temps dans"
+  >
     <p>
-      Ce formulaire envoie directement votre candidature à l’équipe d’organisation. Elle sera
-      examinée puis vous serez recontacté·e pour préciser votre mission.
+      Candidater comme bénévole ou volontaire prend quelques minutes : tes coordonnées, les missions
+      qui t’intéressent, tes disponibilités. L’équipe d’organisation te recontacte ensuite pour
+      préciser ta mission.
     </p>
-    <form class="form" novalidate (submit)="onSubmit($event)">
-      <fieldset class="form-fieldset">
-        <legend class="form-legend">Vos coordonnées</legend>
-        <div class="form-grid">
-          <div class="form-field">
-            <label class="form-label" for="benevole-firstName">Prénom</label>
-            <input
-              class="form-control"
-              id="benevole-firstName"
-              type="text"
-              autocomplete="given-name"
-              [formField]="applicationForm.firstName"
-              [attr.aria-invalid]="applicationForm.firstName().touched() && applicationForm.firstName().invalid()"
-            />
-            @if (applicationForm.firstName().touched() && applicationForm.firstName().invalid()) {
-              <p class="form-error">{{ applicationForm.firstName().errors()[0]?.message }}</p>
-            }
-          </div>
-          <div class="form-field">
-            <label class="form-label" for="benevole-lastName">Nom</label>
-            <input
-              class="form-control"
-              id="benevole-lastName"
-              type="text"
-              autocomplete="family-name"
-              [formField]="applicationForm.lastName"
-              [attr.aria-invalid]="applicationForm.lastName().touched() && applicationForm.lastName().invalid()"
-            />
-            @if (applicationForm.lastName().touched() && applicationForm.lastName().invalid()) {
-              <p class="form-error">{{ applicationForm.lastName().errors()[0]?.message }}</p>
-            }
-          </div>
-          <div class="form-field">
-            <label class="form-label" for="benevole-email">E-mail</label>
-            <input
-              class="form-control"
-              id="benevole-email"
-              type="email"
-              autocomplete="email"
-              [formField]="applicationForm.email"
-              [attr.aria-invalid]="applicationForm.email().touched() && applicationForm.email().invalid()"
-            />
-            @if (applicationForm.email().touched() && applicationForm.email().invalid()) {
-              <p class="form-error">{{ applicationForm.email().errors()[0]?.message }}</p>
-            }
-          </div>
-          <div class="form-field">
-            <label class="form-label" for="benevole-phone">Téléphone</label>
-            <input
-              class="form-control"
-              id="benevole-phone"
-              type="tel"
-              autocomplete="tel"
-              [formField]="applicationForm.phone"
-              [attr.aria-invalid]="applicationForm.phone().touched() && applicationForm.phone().invalid()"
-            />
-            @if (applicationForm.phone().touched() && applicationForm.phone().invalid()) {
-              <p class="form-error">{{ applicationForm.phone().errors()[0]?.message }}</p>
-            }
-          </div>
-        </div>
-      </fieldset>
+    <div class="jp-actions">
+      <a class="j-pill-btn j-pill-btn--amber" [routerLink]="[]" fragment="candidater"
+        >Je candidate</a
+      >
+      <a class="j-pill-btn j-pill-btn--cream" routerLink="/benevoles">Découvrir les missions</a>
+    </div>
+  </app-insert-hero>
 
-      <fieldset class="form-fieldset">
-        <legend class="form-legend">Domaines de mission qui vous intéressent (facultatif)</legend>
-        <div class="form-checkbox-group">
-          @for (mission of missions; track mission.id) {
+  <section class="j-section" appReveal aria-labelledby="steps-heading">
+    <div class="jp-head">
+      <h2 id="steps-heading" class="j-display">Les étapes de la candidature</h2>
+      <p class="j-lead">Le trait avance de la candidature au rassemblement.</p>
+    </div>
+    <div class="ib-path">
+      <span class="jp-path__line" aria-hidden="true"></span>
+      <ol class="jp-path">
+        @for (step of journey; track step.title; let i = $index) {
+        <li
+          [style.--i]="i"
+          [style.--jp-dot]="dots[i]"
+          [style.--jp-dot-fg]="i === 2 || i === 3 ? '#fff4e2' : '#1f1420'"
+        >
+          <span class="jp-path__dot" aria-hidden="true">{{ i + 1 }}</span>
+          <span class="jp-path__who">{{ step.when }}</span>
+          <p>{{ step.title }}</p>
+        </li>
+        }
+      </ol>
+    </div>
+  </section>
+
+  <section class="j-section ib-prep" appReveal aria-labelledby="prep-heading">
+    <div>
+      <p class="j-script">pas besoin d’être expert</p>
+      <h2 class="j-display ib-title">Ta motivation compte plus que ton CV</h2>
+      <p class="j-lead">
+        Aucune compétence spécifique n’est exigée pour la plupart des missions : la motivation et la
+        disponibilité sont les qualités les plus recherchées. Certaines missions (santé, sécurité,
+        logistique lourde) bénéficient de compétences ou qualifications particulières.
+      </p>
+      <p class="j-lead">
+        Chaque bénévole reçoit un accueil, une formation adaptée à sa mission et des consignes de
+        sécurité avant de commencer. Un ou une responsable de mission reste disponible tout au long
+        du rassemblement.
+      </p>
+    </div>
+    <div class="jp-card" style="--jp-shadow: var(--j-amber)">
+      <h2 id="prep-heading" class="ib-h3">Prépare ta candidature</h2>
+      <ul class="jp-check">
+        @for (item of checklist; track item; let i = $index) {
+        <li [style.--i]="i">
+          <svg aria-hidden="true" viewBox="0 0 28 28">
+            <rect x="2" y="2" width="24" height="24" rx="7" />
+            <path d="M8 14.5 L12.5 19 L20 9" />
+          </svg>
+          {{ item }}
+        </li>
+        }
+      </ul>
+    </div>
+  </section>
+
+  <section id="candidater" class="j-section" aria-labelledby="cta-heading">
+    <div class="jp-head">
+      <p class="j-script">trois étapes, cinq minutes</p>
+      <h2 id="cta-heading" class="j-display">Je candidate</h2>
+    </div>
+    <div class="jp-form" style="--jp-shadow: var(--j-amber)">
+      @if (registrationLink) {
+      <a class="btn btn-primary" [href]="registrationLink">Accéder au formulaire de candidature</a>
+      } @else if (submitted()) {
+      <p class="form-alert form-alert--success" role="status">
+        Merci pour votre candidature ! L’équipe d’organisation va l’examiner et reviendra vers vous
+        pour préciser votre mission.
+      </p>
+      } @else {
+      <p>
+        Ce formulaire envoie directement votre candidature à l’équipe d’organisation. Elle sera
+        examinée puis vous serez recontacté·e pour préciser votre mission.
+      </p>
+      <form class="form" novalidate (submit)="onSubmit($event)">
+        <fieldset class="form-fieldset">
+          <legend class="form-legend">Vos coordonnées</legend>
+          <div class="form-grid">
+            <div class="form-field">
+              <label class="form-label" for="benevole-firstName">Prénom</label>
+              <input
+                class="form-control"
+                id="benevole-firstName"
+                type="text"
+                autocomplete="given-name"
+                [formField]="applicationForm.firstName"
+                [attr.aria-invalid]="applicationForm.firstName().touched() && applicationForm.firstName().invalid()"
+              />
+              @if (applicationForm.firstName().touched() && applicationForm.firstName().invalid()) {
+              <p class="form-error">{{ applicationForm.firstName().errors()[0]?.message }}</p>
+              }
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="benevole-lastName">Nom</label>
+              <input
+                class="form-control"
+                id="benevole-lastName"
+                type="text"
+                autocomplete="family-name"
+                [formField]="applicationForm.lastName"
+                [attr.aria-invalid]="applicationForm.lastName().touched() && applicationForm.lastName().invalid()"
+              />
+              @if (applicationForm.lastName().touched() && applicationForm.lastName().invalid()) {
+              <p class="form-error">{{ applicationForm.lastName().errors()[0]?.message }}</p>
+              }
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="benevole-email">E-mail</label>
+              <input
+                class="form-control"
+                id="benevole-email"
+                type="email"
+                autocomplete="email"
+                [formField]="applicationForm.email"
+                [attr.aria-invalid]="applicationForm.email().touched() && applicationForm.email().invalid()"
+              />
+              @if (applicationForm.email().touched() && applicationForm.email().invalid()) {
+              <p class="form-error">{{ applicationForm.email().errors()[0]?.message }}</p>
+              }
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="benevole-phone">Téléphone</label>
+              <input
+                class="form-control"
+                id="benevole-phone"
+                type="tel"
+                autocomplete="tel"
+                [formField]="applicationForm.phone"
+                [attr.aria-invalid]="applicationForm.phone().touched() && applicationForm.phone().invalid()"
+              />
+              @if (applicationForm.phone().touched() && applicationForm.phone().invalid()) {
+              <p class="form-error">{{ applicationForm.phone().errors()[0]?.message }}</p>
+              }
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-fieldset">
+          <legend class="form-legend">Domaines de mission qui vous intéressent (facultatif)</legend>
+          <div class="form-checkbox-group">
+            @for (mission of missions; track mission.id) {
             <label class="form-checkbox-option">
               <input
                 type="checkbox"
@@ -160,75 +164,88 @@
               />
               {{ mission.label }}
             </label>
-          }
-        </div>
-      </fieldset>
+            }
+          </div>
+        </fieldset>
 
-      <fieldset class="form-fieldset">
-        <legend class="form-legend">Disponibilité et motivation (facultatif)</legend>
-        <div class="form-field">
-          <label class="form-label" for="benevole-availability">Vos disponibilités</label>
+        <fieldset class="form-fieldset">
+          <legend class="form-legend">Disponibilité et motivation (facultatif)</legend>
+          <div class="form-field">
+            <label class="form-label" for="benevole-availability">Vos disponibilités</label>
+            <input
+              class="form-control"
+              id="benevole-availability"
+              type="text"
+              placeholder="Ex. les 4 jours, week-end uniquement, montage/démontage..."
+              [formField]="applicationForm.availability"
+            />
+          </div>
+          <div class="form-field">
+            <label class="form-label" for="benevole-motivation">Votre message</label>
+            <textarea
+              class="form-control"
+              id="benevole-motivation"
+              rows="4"
+              [formField]="applicationForm.motivation"
+            ></textarea>
+          </div>
+        </fieldset>
+
+        <div class="form-field form-field--checkbox">
           <input
             class="form-control"
-            id="benevole-availability"
+            id="benevole-consent"
+            type="checkbox"
+            [formField]="applicationForm.consent"
+            [attr.aria-invalid]="applicationForm.consent().touched() && applicationForm.consent().invalid()"
+          />
+          <label class="form-label" for="benevole-consent">
+            J’ai pris connaissance de la
+            <a routerLink="/politique-confidentialite">politique de confidentialité</a>
+            et j’accepte que ces informations soient transmises à l’équipe d’organisation d’Alegria
+            2027.
+          </label>
+        </div>
+        @if (applicationForm.consent().touched() && applicationForm.consent().invalid()) {
+        <p class="form-error">{{ applicationForm.consent().errors()[0]?.message }}</p>
+        }
+
+        <div class="form-honeypot" aria-hidden="true">
+          <label for="benevole-honeypot">Ne pas remplir ce champ</label>
+          <input
+            id="benevole-honeypot"
             type="text"
-            placeholder="Ex. les 4 jours, week-end uniquement, montage/démontage..."
-            [formField]="applicationForm.availability"
+            tabindex="-1"
+            autocomplete="off"
+            [formField]="applicationForm.honeypot"
           />
         </div>
-        <div class="form-field">
-          <label class="form-label" for="benevole-motivation">Votre message</label>
-          <textarea
-            class="form-control"
-            id="benevole-motivation"
-            rows="4"
-            [formField]="applicationForm.motivation"
-          ></textarea>
-        </div>
-      </fieldset>
 
-      <div class="form-field form-field--checkbox">
-        <input
-          class="form-control"
-          id="benevole-consent"
-          type="checkbox"
-          [formField]="applicationForm.consent"
-          [attr.aria-invalid]="applicationForm.consent().touched() && applicationForm.consent().invalid()"
-        />
-        <label class="form-label" for="benevole-consent">
-          J’ai pris connaissance de la
-          <a routerLink="/politique-confidentialite">politique de confidentialité</a>
-          et j’accepte que ces informations soient transmises à l’équipe d’organisation d’Alegria 2027.
-        </label>
-      </div>
-      @if (applicationForm.consent().touched() && applicationForm.consent().invalid()) {
-        <p class="form-error">{{ applicationForm.consent().errors()[0]?.message }}</p>
-      }
-
-      <div class="form-honeypot" aria-hidden="true">
-        <label for="benevole-honeypot">Ne pas remplir ce champ</label>
-        <input
-          id="benevole-honeypot"
-          type="text"
-          tabindex="-1"
-          autocomplete="off"
-          [formField]="applicationForm.honeypot"
-        />
-      </div>
-
-      @if (submitError()) {
+        @if (submitError()) {
         <p class="form-alert form-alert--error" role="alert">{{ submitError() }}</p>
-      }
+        }
 
-      <div class="form-actions">
-        <button class="btn btn-primary" type="submit" [disabled]="submitting()">
-          {{ submitting() ? 'Envoi en cours…' : 'Envoyer ma candidature' }}
-        </button>
-        <span class="form-hint">Seuls les champs des coordonnées sont obligatoires.</span>
-      </div>
-    </form>
-  }
-  @if (contactEmail) {
-    <p>Une question ? Écrivez à l’équipe bénévoles : {{ contactEmail }}</p>
-  }
-</section>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit" [disabled]="submitting()">
+            {{ submitting() ? 'Envoi en cours…' : 'Envoyer ma candidature' }}
+          </button>
+          <span class="form-hint">Seuls les champs des coordonnées sont obligatoires.</span>
+        </div>
+      </form>
+      } @if (contactEmail) {
+      <p>Une question ? Écrivez à l’équipe bénévoles : {{ contactEmail }}</p>
+      }
+    </div>
+    <div class="ib-after">
+      <p>
+        <span class="jp-tbc">À venir</span> Le calendrier précis (ouverture des candidatures, temps
+        de préparation, dates de mission) sera communiqué progressivement sur cette page.
+      </p>
+      <p>
+        Après l’inscription, vous recevrez une confirmation puis, à l’approche de l’événement,
+        toutes les informations pratiques nécessaires à votre mission (lieu, horaires, contacts de
+        votre équipe).
+      </p>
+    </div>
+  </section>
+</div>

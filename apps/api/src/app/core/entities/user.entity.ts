@@ -19,15 +19,8 @@ export class User {
   @Column({ type: 'varchar', length: 255, unique: true })
   email!: string;
 
-  @Column({ type: 'varchar', length: 255 })
-  passwordHash!: string;
-
-  /** Identité managée Better Auth : appariement strict (issuer, subject), jamais par e-mail. */
-  @Column({ name: 'neon_auth_id', type: 'varchar', length: 128, nullable: true })
+  @Column({ name: 'neon_auth_id', type: 'varchar', length: 128, unique: true, nullable: true })
   neonAuthId!: string | null;
-
-  @Column({ name: 'neon_auth_issuer', type: 'text', nullable: true })
-  neonAuthIssuer!: string | null;
 
   @Column({ type: 'boolean', default: true })
   isActive!: boolean;

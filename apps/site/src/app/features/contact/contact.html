@@ -1,59 +1,114 @@
-<app-hero [compact]="true" eyebrow="Contact" title="Une question sur Alegria 2027 ?" />
+<div class="joie">
+  <app-insert-hero
+    tone="amber"
+    eyebrow="Contact · une question sur Alegria 2027 ?"
+    insert="de poser leurs questions dans"
+  >
+    <p>Dites-nous pourquoi vous écrivez : nous vous indiquons la bonne adresse.</p>
+  </app-insert-hero>
 
-<section class="container section">
-  <h2>Pour quel motif nous contacter ?</h2>
-  <ul>
-    <li>Question générale sur le rassemblement</li>
-    <li>Proposition d’hébergement ou question d’une famille d’accueil</li>
-    <li>Candidature ou question de bénévole/volontaire</li>
-    <li>Question d’un responsable diocésain ou d’un partenaire</li>
-  </ul>
-</section>
+  <section class="j-section" aria-labelledby="motif-heading">
+    <div class="jp-head">
+      <p class="j-script">la bonne personne, du premier coup</p>
+      <h2 id="motif-heading" class="j-display">Pour quel motif <em>nous contacter</em>&nbsp;?</h2>
+    </div>
+    <div class="ct-picker">
+      <fieldset class="ct-motifs">
+        <legend class="visually-hidden">Choisissez votre motif</legend>
+        @for (m of motifs; track m.id; let i = $index) {
+        <label class="ct-motif">
+          <input
+            type="radio"
+            name="ct-motif"
+            [checked]="motifId() === m.id"
+            (change)="motifId.set(m.id)"
+          />
+          <span class="ct-motif__num" aria-hidden="true">{{ i + 1 }}</span>
+          {{ m.label }}
+        </label>
+        }
+      </fieldset>
+      <div class="ct-answer" aria-live="polite">
+        @if (motif(); as m) {
+        <div class="ct-answer__card" [attr.data-motif]="m.id">
+          @if (email()) {
+          <p class="ct-answer__label">Écrivez à</p>
+          <p class="ct-answer__email"><a [href]="'mailto:' + email()">{{ email() }}</a></p>
+          } @else {
+          <p class="ct-answer__label">Adresse à venir</p>
+          <p>
+            L’adresse dédiée sera publiée ici prochainement. En attendant, la page ci-dessous répond
+            déjà à beaucoup de questions.
+          </p>
+          }
+          <a class="j-pill-btn j-pill-btn--ink" [routerLink]="m.page.link">{{ m.page.label }}</a>
+        </div>
+        } @else {
+        <p class="ct-answer__hint j-script">← choisissez un motif</p>
+        }
+      </div>
+    </div>
+  </section>
 
-<section class="container section section--alt">
-  <h2>Contacts officiels</h2>
-  @if (event.contacts.general) {
-  <p><strong>Contact général :</strong> {{ event.contacts.general }}</p>
-  } @else {
-  <app-alert-banner variant="info" title="Contact général à venir">
-    <p>L’adresse de contact générale sera publiée ici prochainement.</p>
-  </app-alert-banner>
-  } @if (event.contacts.families) {
-  <p><strong>Contact familles d’accueil :</strong> {{ event.contacts.families }}</p>
-  } @else {
-  <app-alert-banner variant="info" title="Contact familles d’accueil à venir">
-    <p>L’adresse dédiée aux familles d’accueil sera publiée ici prochainement.</p>
-  </app-alert-banner>
-  } @if (event.contacts.volunteers) {
-  <p><strong>Contact bénévoles :</strong> {{ event.contacts.volunteers }}</p>
-  } @else {
-  <app-alert-banner variant="info" title="Contact bénévoles à venir">
-    <p>L’adresse dédiée aux bénévoles sera publiée ici prochainement.</p>
-  </app-alert-banner>
+  <section class="j-section jp-band--pink" aria-labelledby="contacts-heading">
+    <div class="jp-head">
+      <h2 id="contacts-heading" class="j-display">Contacts officiels</h2>
+    </div>
+    <ul class="jp-grid" appReveal style="--jp-min: 16rem">
+      <li class="jp-card rv" style="--rv-delay: 0s">
+        <h3>Contact général</h3>
+        @if (event.contacts.general) {
+        <p><a [href]="'mailto:' + event.contacts.general">{{ event.contacts.general }}</a></p>
+        } @else {
+        <p><span class="jp-tbc">À venir</span></p>
+        <p>L’adresse de contact générale sera publiée ici prochainement.</p>
+        }
+      </li>
+      <li class="jp-card jp-card--amber rv" style="--rv-delay: 0.1s">
+        <h3>Contact familles d’accueil</h3>
+        @if (event.contacts.families) {
+        <p><a [href]="'mailto:' + event.contacts.families">{{ event.contacts.families }}</a></p>
+        } @else {
+        <p><span class="jp-tbc">À venir</span></p>
+        <p>L’adresse dédiée aux familles d’accueil sera publiée ici prochainement.</p>
+        }
+      </li>
+      <li class="jp-card rv" style="--rv-delay: 0.2s">
+        <h3>Contact bénévoles</h3>
+        @if (event.contacts.volunteers) {
+        <p><a [href]="'mailto:' + event.contacts.volunteers">{{ event.contacts.volunteers }}</a></p>
+        } @else {
+        <p><span class="jp-tbc">À venir</span></p>
+        <p>L’adresse dédiée aux bénévoles sera publiée ici prochainement.</p>
+        }
+      </li>
+    </ul>
+  </section>
+
+  @if (event.socialLinks.length > 0) {
+  <section class="j-section" aria-labelledby="social-heading">
+    <h2 id="social-heading" class="j-display">Réseaux sociaux</h2>
+    <ul class="ct-social">
+      @for (social of event.socialLinks; track social.url) {
+      <li>
+        <a [href]="social.url" target="_blank" rel="noopener"
+          >{{ social.label }} <span class="visually-hidden">(ouvre un nouvel onglet)</span></a
+        >
+      </li>
+      }
+    </ul>
+  </section>
   }
-</section>
 
-@if (event.socialLinks.length > 0) {
-<section class="container section">
-  <h2>Réseaux sociaux</h2>
-  <ul>
-    @for (social of event.socialLinks; track social.url) {
-    <li>
-      <a [href]="social.url" target="_blank" rel="noopener"
-        >{{ social.label }} <span class="visually-hidden">(ouvre un nouvel onglet)</span></a
-      >
-    </li>
-    }
-  </ul>
-</section>
-}
-
-<section class="container section section--alt">
-  <app-alert-banner variant="warning" title="Protection de vos données personnelles">
-    <p>
-      Le site public d’Alegria 2027 ne collecte pas de données personnelles via un formulaire de
-      contact. Merci d’utiliser les adresses e-mail ci-dessus. Pour en savoir plus, consultez notre
-      <a routerLink="/politique-confidentialite">politique de confidentialité</a>.
-    </p>
-  </app-alert-banner>
-</section>
+  <section class="j-section" aria-label="Protection des données">
+    <div class="jp-note ct-privacy">
+      <h2>Protection de vos données personnelles</h2>
+      <p>
+        Le site public d’Alegria 2027 ne collecte pas de données personnelles via un formulaire de
+        contact. Merci d’utiliser les adresses e-mail ci-dessus. Pour en savoir plus, consultez
+        notre
+        <a routerLink="/politique-confidentialite">politique de confidentialité</a>.
+      </p>
+    </div>
+  </section>
+</div>

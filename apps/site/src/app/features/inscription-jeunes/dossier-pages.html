@@ -1,0 +1,69 @@
+<div class="dp">
+  <div class="dp__intro">
+    <p class="j-script dp__kicker">dans ton espace famille</p>
+    <h2 id="dossier-heading" class="j-display dp__title">Le dossier, page par page</h2>
+    <p class="dp__lead">
+      Choisis une page pour voir ce qu’on te demande. Tu peux t’arrêter à tout moment : le dossier
+      reste sauvegardé jusqu’à l’envoi final.
+    </p>
+    <ol class="dp__list">
+      @for (p of pages; track p.title; let i = $index) {
+      <li>
+        <button
+          type="button"
+          class="dp__tab"
+          [class.dp__tab--done]="i < current()"
+          [attr.aria-current]="i === current() ? 'step' : null"
+          aria-controls="dossier-page"
+          (click)="select(i)"
+        >
+          <span class="dp__n" aria-hidden="true">{{ i + 1 }}</span>
+          {{ p.title }}
+        </button>
+      </li>
+      }
+    </ol>
+  </div>
+
+  <div class="dp__screen">
+    <div id="dossier-page" class="dp__page" aria-live="polite">
+      <div class="dp__bar" aria-hidden="true">
+        @for (p of pages; track p.title; let i = $index) {
+        <span [class.dp__seg--on]="i <= current()"></span>
+        }
+      </div>
+      @for (p of [page()]; track p.title) {
+      <div class="dp__body">
+        <p class="dp__count">Page {{ current() + 1 }} sur {{ pages.length }}</p>
+        <h3 class="dp__name">{{ p.title }}</h3>
+        <p>{{ p.description }}</p>
+        @if (p.note) {
+        <p class="dp__note">{{ p.note }}</p>
+        }
+        <span class="dp__saved">
+          <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 8.5 L6.5 12 L13 4.5" /></svg>
+          Enregistré
+        </span>
+      </div>
+      }
+    </div>
+    <div class="dp__nav">
+      <button
+        type="button"
+        class="dp__navbtn"
+        [disabled]="current() === 0"
+        (click)="select(current() - 1)"
+      >
+        ← Page précédente
+      </button>
+      <button
+        type="button"
+        class="dp__navbtn dp__navbtn--next"
+        [disabled]="current() === pages.length - 1"
+        (click)="select(current() + 1)"
+      >
+        Page suivante →
+      </button>
+    </div>
+  </div>
+</div>

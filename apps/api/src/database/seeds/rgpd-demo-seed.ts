@@ -1,3 +1,4 @@
+import { demoEmail } from './demo-email';
 import { DataSource } from 'typeorm';
 import {
   RgpdAlert,
@@ -28,7 +29,7 @@ type SeedEvent = {
  * soit vivante en preview. Utilisateurs fictifs du seed (admin, coordination, santé),
  * identifiants d'éléments sans lien avec une personne réelle, aucun contenu de données.
  */
-export async function seedRgpdAudit(dataSource: DataSource, users: User[]): Promise<number> {
+export async function seedRgpdAudit(dataSource: Pick<DataSource, 'getRepository' | 'query'>, users: User[]): Promise<number> {
   const userIdByEmail = new Map(users.map((user) => [user.email, user.id]));
   const userId = (email: string): number | null => userIdByEmail.get(email) ?? null;
 
@@ -45,7 +46,7 @@ export async function seedRgpdAudit(dataSource: DataSource, users: User[]): Prom
     [RgpdAuditAction.CREATE, RgpdDataCategory.AUTRE, 'places', 'Création'],
     [RgpdAuditAction.UPDATE, RgpdDataCategory.AUTRE, 'trajets', 'Champs modifiés : steps'],
   ];
-  const actorEmails = ['coordination@allegria.local', 'admin@allegria.local', 'sante@allegria.local'];
+  const actorEmails = [demoEmail('coordination'), demoEmail('admin'), demoEmail('sante')];
 
   // Activité régulière sur 60 jours, déterministe (pas de hasard : reproductible).
   for (let day = 60; day >= 0; day -= 1) {
@@ -70,7 +71,7 @@ export async function seedRgpdAudit(dataSource: DataSource, users: User[]): Prom
     events.push({
       daysAgo: 1,
       hourJitter: 0,
-      userEmail: 'sante@allegria.local',
+      userEmail: demoEmail('sante'),
       action: RgpdAuditAction.VIEW,
       category: RgpdDataCategory.SANTE,
       entityType: 'participant_health',
@@ -82,7 +83,7 @@ export async function seedRgpdAudit(dataSource: DataSource, users: User[]): Prom
   events.push({
     daysAgo: 2,
     hourJitter: 0,
-    userEmail: 'coordination@allegria.local',
+    userEmail: demoEmail('coordination'),
     action: RgpdAuditAction.EXPORT,
     category: RgpdDataCategory.SANTE,
     entityType: 'participant_health',
@@ -118,7 +119,7 @@ export async function seedRgpdAudit(dataSource: DataSource, users: User[]): Prom
       severity: RgpdAlertSeverity.CRITICAL,
       status: RgpdAlertStatus.OPEN,
       message: '11 consultations de dossiers santé en 10 minutes',
-      userId: userId('sante@allegria.local'),
+      userId: userId(demoEmail('sante')),
       eventId: burstEvent?.id ?? null,
       createdAt: new Date(now - DAY_MS - 7 * HOUR_MS),
     }),
@@ -127,7 +128,7 @@ export async function seedRgpdAudit(dataSource: DataSource, users: User[]): Prom
       severity: RgpdAlertSeverity.CRITICAL,
       status: RgpdAlertStatus.OPEN,
       message: 'Export de données santé',
-      userId: userId('coordination@allegria.local'),
+      userId: userId(demoEmail('coordination')),
       eventId: exportEvent?.id ?? null,
       createdAt: new Date(now - 2 * DAY_MS),
     }),
@@ -136,7 +137,7 @@ export async function seedRgpdAudit(dataSource: DataSource, users: User[]): Prom
       severity: RgpdAlertSeverity.WARNING,
       status: RgpdAlertStatus.RESOLVED,
       message: 'Accès à des données sensibles hors plage habituelle (23 h - 6 h)',
-      userId: userId('admin@allegria.local'),
+      userId: userId(demoEmail('admin')),
       eventId: null,
       createdAt: new Date(now - 5 * DAY_MS),
     }),

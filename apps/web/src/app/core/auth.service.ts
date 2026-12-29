@@ -1,7 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { catchError, finalize, map, of, switchMap, tap, throwError } from 'rxjs';
-import { AuthMethods, LoginCredentials, User } from '../models/models';
+import { catchError, finalize, map, of, tap } from 'rxjs';
+import { LoginCredentials, User } from '../models/models';
 import { AuthApiService } from '../services/api.services';
 
 @Injectable({ providedIn: 'root' })
@@ -13,48 +13,11 @@ export class AuthService {
   readonly currentUser = this.userState.asReadonly();
   readonly restored = this.restoredState.asReadonly();
   readonly isAuthenticated = computed(() => !!this.userState());
-  /** Méthodes confirmées par le serveur : l'écran n'affiche que celles qui marchent. */
-  readonly methods = signal<AuthMethods>({
-    password: true,
-    magicLink: false,
-    passwordReset: false,
-    google: false,
-    emailVerification: false,
-  });
-  loadMethods() {
-    return this.api.methods().pipe(
-      tap((methods) => this.methods.set(methods)),
-      catchError(() => of(null)),
-    );
-  }
-  requestMagicLink(email: string) {
-    return this.api.requestMagicLink(email);
-  }
-  requestPasswordReset(email: string) {
-    return this.api.requestPasswordReset(email);
-  }
-  completePasswordReset(newPassword: string) {
-    return this.api.completePasswordReset(newPassword);
-  }
-  startGoogle() {
-    return this.api.startGoogle();
-  }
-  resendVerification() {
-    return this.api.resendVerification();
-  }
   login(credentials: LoginCredentials) {
-    // La session est vérifiée auprès du serveur avant d'être considérée établie :
-    // une réponse de connexion sans cookie utilisable (API sans profil managé, ou
-    // version antérieure) ne doit pas laisser un écran « connecté » qui échoue ensuite.
     return this.api.login(credentials).pipe(
-      switchMap(() => this.api.getCurrentUser()),
-      tap((user) => {
+      tap(({ user }) => {
         this.setUser(user);
         this.restoredState.set(true);
-      }),
-      catchError((error) => {
-        this.clear();
-        return throwError(() => error);
       }),
     );
   }

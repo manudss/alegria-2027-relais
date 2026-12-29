@@ -1,22 +1,44 @@
-import { ConflictException, Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
-import { managedProfile, managedSessionCookie, managedSessionIdentity, type ManagedIdentity } from './prod-managed-auth';
-import { validMailValue } from './auth-mail';
+import {
+  ConflictException,
+  Injectable,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 
-/**
- * Client Better Auth de production, repris du client déjà éprouvé en préproduction.
- *
- * Ce module ne contient que ce qui sert à une session navigateur : configuration
- * attestée, connexion par mot de passe, lecture de session, déconnexion, et création
- * de comptes par un compte de service administrateur Neon Auth. Aucun e-mail n'est
- * envoyé : les parcours d'inscription et de liens de courriel restent hors de ce fichier.
- */
+import { assertIdentityWritesEnabled, durableDemoSignInTarget, durableEndpointPair, isDurableAuthCanary, durableSignupEnabled, isDurableSignupAddress } from './ovh-durable-auth';
 
 const SESSION = '__Secure-neon-auth.session_token';
 const COOKIE_NAME = /^__Secure-neon-auth\.(session_token|session_data|dont_remember)$/;
+const MAIL_VALUE = /^[A-Za-z0-9._~+%:/=-]{1,2048}$/;
+const PREVIEW_MAIL_ORIGIN = /^https:\/\/al-(?:na-[1-9][0-9]{0,23}|pr[1-9][0-9]{0,5}(?:-neon)?)-api(?:-[a-z0-9]+)?\.onrender\.com$/;
+// La preprod de recette de l'installation : la seule origine persistante autorisee, et
+// seulement en mode capture (voir authMailEnabled).
+const PREPROD_MAIL_ORIGIN = /^https:\/\/test-intranet\.alegria2027\.fr$/;
 
-export const neonCookie = managedSessionCookie;
+export function validMailValue(value: unknown): value is string {
+  return typeof value === 'string' && MAIL_VALUE.test(value);
+}
 
-/** Seuls les cookies du fournisseur sont réémis, sans le cache de session, en host-only strict. */
+export function authMailEnabled(env: NodeJS.ProcessEnv = process.env) {
+  const origin = env.NEON_AUTH_APP_ORIGIN ?? '';
+  const capture = env.NEON_AUTH_EMAIL_LINKS_MODE === 'capture';
+  // La preprod de recette accepte l'envoi en capture, meme quand le canari d'authentification
+  // durable est actif : le service ne retient que les adresses en @test.alegria2027.fr, et le
+  // courrier part vers la capture, jamais vers un destinataire reel. La production et les
+  // autres origines persistantes gardent leur refus.
+  if (PREPROD_MAIL_ORIGIN.test(origin)) return capture;
+  if (isDurableAuthCanary(env)) return false;
+  // No implicit sending on the production or persistent preproduction paths.
+  return env.PREVIEW_DEPLOYMENT === 'true' && capture && PREVIEW_MAIL_ORIGIN.test(origin);
+}
+
+export function neonCookie(header: string | undefined): string {
+  // Neither application cookies nor the provider's cached session_data are sent upstream.
+  const values = (header ?? '').split(';').map((piece) => piece.trim())
+    .filter((piece) => piece.startsWith(`${SESSION}=`));
+  return values.length === 1 && /^[\x21-\x7e]+$/.test(values[0]) ? values[0] : '';
+}
+
 export function browserCookies(headers: Headers): string[] {
   return headers.getSetCookie().flatMap((raw) => {
     const [cookie, ...attrs] = raw.split(';').map((x) => x.trim());
@@ -29,22 +51,35 @@ export function browserCookies(headers: Headers): string[] {
 }
 
 export function neonConfig(env: NodeJS.ProcessEnv = process.env) {
-  const profile = managedProfile(env);
-  if (!profile) throw new ServiceUnavailableException('Connexion managée non configurée.');
-  return { base: profile.issuer, origin: profile.origin, profile };
+  if (isDurableAuthCanary(env) && !durableEndpointPair(env, false)) {
+    throw new ServiceUnavailableException('Configuration de recette Neon invalide.');
+  }
+  const value = env.NEON_AUTH_BASE_URL;
+  const origin = env.NEON_AUTH_APP_ORIGIN;
+  if (!value || !origin) throw new ServiceUnavailableException('Connexion Neon non configurée.');
+  const url = new URL(value);
+  const app = new URL(origin);
+  const mock = env.NODE_ENV === 'test' && url.origin === 'http://127.0.0.1:18729';
+  if ((!mock && (url.protocol !== 'https:' || !/^ep-[a-z0-9-]+\.neonauth(?:\.c-[0-9]+)?\.[a-z0-9-]+\.[a-z0-9-]+\.neon\.tech$/.test(url.hostname) || !!url.port)) ||
+    !/^\/[A-Za-z0-9_-]+\/auth\/?$/.test(url.pathname) || url.username || url.password || url.search || url.hash ||
+    origin !== app.origin || (app.protocol !== 'https:' && (app.protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(app.hostname)))) {
+    throw new ServiceUnavailableException('Configuration de connexion Neon invalide.');
+  }
+  return { base: url.href.replace(/\/$/, ''), origin };
 }
 
-function identity(data: { user?: ManagedIdentity } | null): ManagedIdentity | null {
+export type NeonIdentity = { id: string; email: string; emailVerified?: boolean };
+interface SessionResponse { user?: NeonIdentity; session?: { userId?: string } }
+
+function identity(data: { user?: NeonIdentity } | null): NeonIdentity | null {
   const user = data?.user;
   return typeof user?.id === 'string' && user.id.length > 0 && user.id.length <= 128 &&
     typeof user.email === 'string' ? user : null;
 }
 
-type RequestOptions = { body?: Record<string, unknown>; cookie?: string; proxy?: boolean };
-
 @Injectable()
 export class NeonAuth {
-  private async request(path: string, options: RequestOptions = {}) {
+  private async request(path: string, options: { body?: Record<string, unknown>; cookie?: string; proxy?: boolean } = {}) {
     const { base, origin } = neonConfig();
     try {
       return await fetch(`${base}/${path}`, {
@@ -57,7 +92,6 @@ export class NeonAuth {
           accept: 'application/json',
           ...(options.body ? { 'content-type': 'application/json' } : {}),
           ...(options.cookie ? { cookie: options.cookie } : {}),
-          // Les parcours de courriel passent par la couche proxy du fournisseur.
           ...(options.proxy ? { 'x-neon-auth-middleware': 'true' } : {}),
         },
         body: options.body ? JSON.stringify(options.body) : undefined,
@@ -68,75 +102,78 @@ export class NeonAuth {
   }
 
   async signIn(email: string, password: string) {
+    if (!durableDemoSignInTarget()) assertIdentityWritesEnabled();
+    return this.passwordSession(email, password);
+  }
+
+  async beginTestSignup(email: string, password: string) {
+    this.assertTestAddress(email);
+    const { origin } = neonConfig();
+    const response = await this.request('sign-up/email', { body: {
+      email, password, name: 'Compte de recette', callbackURL: `${origin}/api/auth/test-account`,
+    } });
+    if (!response.ok) throw new UnauthorizedException('Inscription de recette non confirmée.');
+    // Never send a signup-time session to the browser, even on provider misconfiguration.
+    const cookie = neonCookie(response.headers.getSetCookie().map((x) => x.split(';')[0]).join('; '));
+    if (cookie) {
+      await this.signOut(cookie);
+      throw new ServiceUnavailableException('La vérification du compte de recette est mal configurée.');
+    }
+  }
+
+  async signInTestAccount(email: string, password: string) {
+    this.assertTestAddress(email);
+    const session = await this.passwordSession(email, password);
+    const verified = await this.getSession(session.cookie).catch(() => null);
+    if (!verified || verified.id !== session.user.id || verified.email !== email || verified.emailVerified !== true) {
+      await this.signOut(session.cookie);
+      throw new UnauthorizedException('Compte de recette non vérifié.');
+    }
+    return { user: verified, cookies: session.cookies, cookie: session.cookie };
+  }
+
+  private assertTestAddress(email: string) {
+    if (!durableSignupEnabled() || !isDurableSignupAddress(email)) {
+      throw new UnauthorizedException('Adresse de recette non autorisée.');
+    }
+  }
+
+  private async passwordSession(email: string, password: string) {
     const response = await this.request('sign-in/email', { body: { email, password } });
     if ([400, 401, 403].includes(response.status)) throw new UnauthorizedException('Email ou mot de passe invalide');
     const data = await response.json().catch(() => null);
     const user = identity(data);
     const cookies = browserCookies(response.headers);
     const cookie = neonCookie(cookies.find((part) => part.startsWith(`${SESSION}=`))?.split(';')[0]);
-    if (!response.ok || !user || !cookie) throw new ServiceUnavailableException('Connexion managée indisponible.');
+    if (!response.ok || !user || !cookie) throw new ServiceUnavailableException('Connexion Neon indisponible.');
     return { user, cookies, cookie };
   }
 
-  /** Demande d'envoi du lien de réinitialisation. Le fournisseur reste seul à envoyer. */
-  async requestPasswordReset(email: string, redirectTo: string): Promise<void> {
+  async requestPasswordReset(email: string, redirectTo: string) {
+    assertIdentityWritesEnabled();
     const response = await this.request('request-password-reset', { body: { email, redirectTo }, proxy: true });
     if (!response.ok) throw new ServiceUnavailableException('Envoi du lien indisponible.');
   }
 
-  /** Consomme le jeton de réinitialisation : faux si le fournisseur le refuse. */
   async resetPassword(token: string, newPassword: string): Promise<boolean> {
+    assertIdentityWritesEnabled();
     const response = await this.request('reset-password', { body: { token, newPassword }, proxy: true });
-    if ([400, 401, 403].includes(response.status)) return false;
+    if (response.status === 400 || response.status === 401 || response.status === 403) return false;
     if (!response.ok) throw new ServiceUnavailableException('Réinitialisation indisponible.');
     return true;
   }
 
-  /** Demande d'envoi du lien de connexion, à usage unique et de courte durée. */
-  async requestMagicLink(email: string, callbackURL: string, errorCallbackURL: string): Promise<void> {
+  async requestMagicLink(email: string, callbackURL: string, errorCallbackURL: string) {
+    assertIdentityWritesEnabled();
     const response = await this.request('sign-in/magic-link', { body: { email, callbackURL, errorCallbackURL }, proxy: true });
     if (!response.ok) throw new ServiceUnavailableException('Envoi du lien indisponible.');
   }
 
-  /**
-   * Démarre une connexion par fournisseur social et renvoie l'URL de redirection.
-   * Le fournisseur gère le consentement ; l'application ne voit aucun secret.
-   */
-  async startSocial(provider: 'google', callbackURL: string, errorCallbackURL: string): Promise<string> {
-    const response = await this.request('sign-in/social', {
-      body: { provider, callbackURL, errorCallbackURL },
-      proxy: true,
-    });
-    const data = await response.json().catch(() => null);
-    const url = typeof data?.url === 'string' && /^https:\/\/[^\s]+$/.test(data.url) ? data.url : null;
-    if (!response.ok || !url) throw new ServiceUnavailableException('Connexion par fournisseur indisponible.');
-    return url;
-  }
-
-  /** Demande l'envoi du lien de validation de l'adresse e-mail. */
-  async sendVerificationEmail(email: string, callbackURL: string): Promise<void> {
-    const response = await this.request('send-verification-email', { body: { email, callbackURL }, proxy: true });
-    if (!response.ok) throw new ServiceUnavailableException('Envoi du lien de validation indisponible.');
-  }
-
-  /**
-   * Échange le vérificateur renvoyé par le fournisseur contre une session.
-   *
-   * L'appelant doit d'abord consommer la preuve navigateur Alegria : sans elle,
-   * un lien intercepté ne suffirait pas. Le fournisseur valide ensuite son lien.
-   */
-  /** Marque l'adresse d'un compte comme validée, avec le compte de service. */
-  async markEmailVerified(subject: string): Promise<void> {
-    const admin = await this.administrator();
-    try {
-      await admin.setEmailVerified(subject);
-    } finally {
-      await admin.close();
-    }
-  }
-
-  async exchangeEmailVerifier(verifier: unknown) {
-    if (!validMailValue(verifier)) return null;
+  async exchangeMagicLink(verifier: string) {
+    // The provider's email-link verifier is distinct from the social OAuth challenge.
+    // Callers must consume the server-side Alegria browser proof before this exchange.
+    if (isDurableAuthCanary()) return null;
+    if (!validMailValue(verifier) || !verifier.startsWith('ml-')) return null;
     const query = new URLSearchParams({ neon_auth_session_verifier: verifier, disableCookieCache: 'true' });
     const response = await this.request(`get-session?${query}`, { proxy: true });
     if ([400, 401, 403].includes(response.status)) return null;
@@ -152,79 +189,63 @@ export class NeonAuth {
     return { user, cookies, cookie };
   }
 
-  getSession(cookie: string): Promise<ManagedIdentity | null> {
-    return managedSessionIdentity(neonConfig().profile, cookie);
-  }
-
-  /**
-   * Ouvre une session du compte de service pour une seule opération. Sans ses deux
-   * secrets, la création de compte reste fermée.
-   */
-  async administrator() {
-    const email = process.env.NEON_AUTH_SERVICE_EMAIL;
-    const password = process.env.NEON_AUTH_SERVICE_PASSWORD;
-    if (!email || !password) throw new ServiceUnavailableException('Création de compte managé non configurée.');
-    const { cookie } = await this.signIn(email, password).catch(() => {
-      throw new ServiceUnavailableException('Gestion des comptes indisponible.');
-    });
-    const remove = async (userId: string): Promise<void> => {
-      const response = await this.request('admin/remove-user', { body: { userId }, cookie });
-      if (!response.ok) throw new ServiceUnavailableException('Retrait du compte indisponible.');
-    };
-    return {
-      /** Compte créé avec l'e-mail déjà vérifié : la connexion l'exige. */
-      create: async (mail: string, secret: string): Promise<ManagedIdentity> => {
-        const response = await this.request('admin/create-user', {
-          cookie,
-          body: { email: mail, name: mail, password: secret, role: 'user', data: { emailVerified: true } },
-        });
-        const data = await response.json().catch(() => null);
-        if (response.status === 409 || String(data?.code ?? '').startsWith('USER_ALREADY_EXISTS')) {
-          throw new ConflictException('Un compte de connexion existe déjà pour cet email.');
-        }
-        const user = identity(data);
-        if (!response.ok || !user) throw new ServiceUnavailableException('Création du compte indisponible.');
-        if (user.email.toLowerCase() !== mail || user.emailVerified !== true) {
-          await remove(user.id);
-          throw new ServiceUnavailableException('Création du compte non conforme : rien n’a été conservé.');
-        }
-        return user;
-      },
-      remove,
-      /** Marque l'adresse validée : utilisé quand le lien reçu par courriel vient d'être consommé. */
-      setEmailVerified: async (userId: string): Promise<void> => {
-        const response = await this.request('admin/update-user', {
-          cookie,
-          body: { userId, data: { emailVerified: true } },
-        });
-        if (!response.ok) throw new ServiceUnavailableException('Validation d’adresse indisponible.');
-      },
-      close: async (): Promise<void> => { await this.signOut(cookie).catch(() => undefined); },
-    };
-  }
-
-  private async teamOAuth(path: 'oauth2/continue' | 'oauth2/consent', body: Record<string, unknown>, cookie: string) {
-    const res = await this.request(path, { body, cookie });
-    const data = res.ok ? await res.json().catch(() => null) : null;
-    if (data?.redirect !== true || typeof data.url !== 'string') throw new ServiceUnavailableException('Retour de connexion indisponible.');
-    return data.url as string;
-  }
-
-  continueTeamOAuth(query: string, cookie: string) {
-    return this.teamOAuth('oauth2/continue', { selected: true, oauth_query: query }, cookie);
-  }
-
-  consentTeamOAuth(query: string, cookie: string, accept: boolean) {
-    return this.teamOAuth('oauth2/consent', { accept, oauth_query: query }, cookie);
+  async getSession(cookie: string): Promise<NeonIdentity | null> {
+    if (!cookie) return null;
+    const response = await this.request('get-session?disableCookieCache=true', { cookie });
+    if ([401, 403].includes(response.status)) return null;
+    if (!response.ok) throw new ServiceUnavailableException('Session Neon indisponible.');
+    const data: SessionResponse | null = await response.json().catch(() => null);
+    const user = identity(data);
+    return user && data?.session?.userId === user.id ? user : null;
   }
 
   async signOut(cookie: string): Promise<string[]> {
     if (cookie) {
       const response = await this.request('sign-out', { body: {}, cookie });
       if (!response.ok && response.status !== 401) {
-        throw new ServiceUnavailableException('Déconnexion managée indisponible.');
+        throw new ServiceUnavailableException('Déconnexion Neon indisponible.');
       }
     }
     return [`${SESSION}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`];
+  }
+
+  async administrator() {
+    assertIdentityWritesEnabled();
+    const email = process.env.NEON_AUTH_SERVICE_EMAIL;
+    const password = process.env.NEON_AUTH_SERVICE_PASSWORD;
+    if (!email || !password) throw new ServiceUnavailableException('Gestion des comptes Neon non configurée.');
+    const { cookie } = await this.signIn(email, password).catch(() => {
+      throw new ServiceUnavailableException('Gestion des comptes Neon indisponible.');
+    });
+    return {
+      create: async (email: string, password: string): Promise<NeonIdentity> => {
+        const response = await this.request('admin/create-user', { cookie, body: { email, name: email, password, role: 'user' } });
+        const data = await response.json().catch(() => null);
+        if (response.status === 409 || data?.code === 'USER_ALREADY_EXISTS' || data?.code === 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL') {
+          throw new ConflictException('Un compte Better Auth existe déjà pour cet email.');
+        }
+        const user = identity(data);
+        if (!response.ok || !user || user.email.toLowerCase() !== email) {
+          throw new ServiceUnavailableException('Création du compte Neon indisponible.');
+        }
+        return user;
+      },
+      changePassword: async (id: string, password: string) => {
+        const response = await this.request('admin/set-user-password', { cookie, body: { userId: id, newPassword: password } });
+        if (!response.ok) throw new ServiceUnavailableException('Modification du mot de passe Neon indisponible.');
+        await this.revokeSessions(cookie, id);
+      },
+      setActive: async (id: string, active: boolean) => {
+        const response = await this.request(active ? 'admin/unban-user' : 'admin/ban-user', { cookie, body: { userId: id } });
+        if (!response.ok) throw new ServiceUnavailableException('Modification du compte Neon indisponible.');
+        if (!active) await this.revokeSessions(cookie, id);
+      },
+      close: async () => { await this.signOut(cookie); },
+    };
+  }
+
+  private async revokeSessions(cookie: string, id: string) {
+    const response = await this.request('admin/revoke-user-sessions', { cookie, body: { userId: id } });
+    if (!response.ok) throw new ServiceUnavailableException('Révocation des sessions Neon indisponible.');
   }
 }

@@ -1,6 +1,6 @@
-<app-page-layout title="Équipes opérationnelles" description="Équipes bénévoles et rattachements">
-  @if (canWrite()) {
-  <button actions tuiButton (click)="create()">Nouvelle équipe</button>
+<app-page-layout title="Équipes opérationnelles" description="Commissions, sous-commissions et équipes Jour J">
+  @if (canManage()) {
+  <button actions tuiButton (click)="create()">Nouvelle commission</button>
   }
   <tui-textfield iconStart="@tui.search">
     <label for="rechercher-une-equipe" tuiLabel>Rechercher une équipe</label>
@@ -21,14 +21,17 @@
 @if (opened()) {
 <tui-drawer direction="end">
   <header>
-    <h2>{{ mode() === 'create' ? 'Nouvelle équipe opérationnelle' : selected()?.name }}</h2>
+    <h2>{{ mode() === 'create' ? 'Nouvelle commission' : selected()?.name }}</h2>
   </header>
+  @if (formError()) {
+  <p class="error" role="alert">{{ formError() }}</p>
+  }
   @if (mode() === 'detail') {
   <dl>
     <dt>Code</dt>
     <dd>{{ selected()?.code }}</dd>
-    <dt>Commission</dt>
-    <dd>{{ commissionLabel(selected()?.id) }}</dd>
+    <dt>Organigramme</dt>
+    <dd>{{ organigrammeLabel(selected()) }}</dd>
     <dt>Description</dt>
     <dd>@if (selected()?.description) { <app-rich-text [text]="selected()?.description ?? ''" /> } @else { — }</dd>
     <dt>Statut</dt>
@@ -38,24 +41,127 @@
     <dt>Modifiée le</dt>
     <dd>{{ selected()?.updatedAt | date: 'dd/MM/yyyy HH:mm' }}</dd>
   </dl>
+  @if (canEdit()) {
+  <section class="membres">
+    <h3>Personnes rattachées</h3>
+    @if (membersError()) {
+    <p class="error" role="alert">{{ membersError() }}</p>
+    }
+    @if (!members().length) {
+    <p class="vide">Aucune personne rattachée pour le moment.</p>
+    } @else {
+    <ul class="liste-membres">
+      @for (member of members(); track member.membershipId) {
+      <li>
+        <span class="nom">
+          {{ member.name }}
+          @if (!member.isCurrent) { <em>(période terminée)</em> }
+        </span>
+        <select
+          class="role"
+          [value]="member.role ?? 'Membre'"
+          (change)="setMemberRole(member, $any($event.target).value)"
+          [attr.aria-label]="'Rôle de ' + member.name"
+        >
+          <option [value]="member.role ?? 'Membre'">{{ member.role ?? 'Membre' }}</option>
+          @if (!member.isResponsable) { <option value="Responsable">Responsable</option> }
+          @if (member.isResponsable) { <option value="Membre">Membre</option> }
+        </select>
+        <button tuiButton appearance="flat" size="xs" (click)="removeMember(member)">Retirer</button>
+      </li>
+      }
+    </ul>
+    }
+    <div class="ajout">
+      <tui-textfield iconStart="@tui.search">
+        <label for="chercher-un-benevole" tuiLabel>Chercher un bénévole</label>
+        <input
+          tuiInput
+          id="chercher-un-benevole"
+          placeholder="Nom ou adresse…"
+          [value]="memberQuery()"
+          (input)="memberQuery.set($any($event.target).value)"
+          (focus)="openMemberPicker()"
+        />
+      </tui-textfield>
+      <label class="field-block">
+        <span class="field-label">Personne</span>
+        <select
+          [value]="newMemberId() ?? ''"
+          (change)="newMemberId.set($any($event.target).value ? +$any($event.target).value : null)"
+        >
+          <option value="">Choisir…</option>
+          @for (volunteer of candidates(); track volunteer.id) {
+          <option [value]="volunteer.id">{{ volunteer.lastName }} {{ volunteer.firstName }}</option>
+          }
+        </select>
+      </label>
+      <label class="field-block">
+        <span class="field-label">Rôle</span>
+        <select [value]="newMemberRole()" (change)="newMemberRole.set($any($event.target).value)">
+          <option value="Membre">Membre</option>
+          <option value="Responsable">Responsable</option>
+        </select>
+      </label>
+      <button tuiButton [disabled]="!newMemberId()" (click)="addMember()">Ajouter</button>
+    </div>
+  </section>
+  }
   } @else {
   <form class="drawer-form">
     <tui-textfield iconStart="@tui.briefcase">
       <label for="nom-2" tuiLabel>Nom</label
       ><input tuiInput [formField]="teamForm.name" id="nom-2" />
     </tui-textfield>
+    @if (canManage()) {
     <tui-textfield iconStart="@tui.hash">
       <label for="code-2" tuiLabel>Code</label
       ><input tuiInput [formField]="teamForm.code" id="code-2" />
     </tui-textfield>
+    <label class="field-block">
+      <span class="field-label">Place dans l'organigramme</span>
+      <select
+        [value]="model().organizationKind ?? ''"
+        (change)="setKind($any($event.target).value)"
+        aria-label="Place dans l'organigramme"
+      >
+        <option value="">Hors organigramme</option>
+        <option value="COMMISSION">Commission</option>
+        <option value="SUB_COMMISSION">Sous-commission</option>
+        <option value="TEAM">Équipe Jour J</option>
+        <option value="COPIL">COPIL</option>
+      </select>
+    </label>
+    @if (needsParent()) {
+    <label class="field-block">
+      <span class="field-label">Commission de rattachement</span>
+      <select
+        [value]="model().parentTeamId ?? ''"
+        (change)="setParent($any($event.target).value)"
+        aria-label="Commission de rattachement"
+      >
+        <option value="">Choisir…</option>
+        @for (option of parentOptions(); track option.id) {
+        <option [value]="option.id">{{ option.name }}</option>
+        }
+      </select>
+    </label>
+    }
     <label class="check"> <input type="checkbox" [formField]="teamForm.isActive" /> Active </label>
+    } @else {
+    <p class="field-block">
+      <span class="field-label">Code</span>
+      <span>{{ model().code }}</span>
+    </p>
+    }
     <app-markdown-editor class="wide" label="Description" inputId="description-md" [rows]="4" [value]="model().description ?? ''" (valueChange)="setDescription($event)" />
   </form>
   }
   <footer>
     <button tuiButton appearance="flat" (click)="opened.set(false)">Fermer</button>
-    @if (mode() === 'detail') { @if (canWrite()) {
+    @if (mode() === 'detail') { @if (canEdit()) {
     <button tuiButton (click)="edit()">Modifier</button>
+    } @if (canManage()) {
     <button tuiButton appearance="secondary-destructive" (click)="remove()">Supprimer</button>
     } } @else {
     <button tuiButton (click)="save()">Enregistrer</button>

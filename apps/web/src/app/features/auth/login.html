@@ -1,122 +1,88 @@
 <main class="login">
     <section class="card">
       <img src="assets/logo-allegria.svg" alt="Alegria 2027" />
-      <h1>Connexion</h1>
+      <h1>{{ heading() }}</h1>
       <p>Intranet des bénévoles</p>
-
-      @if (notice()) {
-        <p class="notice" [class.notice-error]="noticeIsError()" role="status">{{ notice() }}</p>
-      }
-
-      @if (step() === 'password') {
-        <form novalidate (submit)="onSubmit($event)">
-          <tui-textfield [class.field-pristine]="!loginForm.email().touched()">
-            <label tuiLabel for="email">Adresse e-mail</label>
-            <input tuiInput type="email" autocomplete="username" [formField]="loginForm.email" id="email"
-              [attr.aria-invalid]="emailInvalid() ? 'true' : 'false'"
-              [attr.aria-describedby]="emailInvalid() ? 'email-error' : null" />
-          </tui-textfield>
-          <tui-error
-            id="email-error"
-            [error]="
-              loginForm.email().touched() && loginForm.email().invalid()
-                ? 'Adresse e-mail requise'
-                : null
-            "
+      @if (mailMode() === 'login') {
+      <form novalidate (submit)="onSubmit($event)">
+        <tui-textfield [class.field-pristine]="!loginForm.email().touched()">
+          <label tuiLabel for="email">Adresse e-mail</label>
+          <input tuiInput type="email" autocomplete="username" [formField]="loginForm.email" id="email"
+            [attr.aria-invalid]="emailInvalid() ? 'true' : 'false'"
+            [attr.aria-describedby]="emailInvalid() ? 'email-error' : null" />
+        </tui-textfield>
+        <tui-error
+          id="email-error"
+          [error]="
+            loginForm.email().touched() && loginForm.email().invalid()
+              ? 'Adresse e-mail requise'
+              : null
+          "
+        />
+        <tui-textfield [class.field-pristine]="!loginForm.password().touched()">
+          <label tuiLabel for="password">Mot de passe</label>
+          <input
+            tuiInput
+            type="password"
+            autocomplete="current-password"
+            [formField]="loginForm.password"
+            id="password"
+            [attr.aria-invalid]="passwordInvalid() ? 'true' : 'false'"
+            [attr.aria-describedby]="passwordInvalid() ? 'password-error' : null"
           />
-          <tui-textfield [class.field-pristine]="!loginForm.password().touched()">
-            <label tuiLabel for="password">Mot de passe</label>
-            <input
-              tuiInput
-              type="password"
-              autocomplete="current-password"
-              [formField]="loginForm.password"
-              id="password"
-              [attr.aria-invalid]="passwordInvalid() ? 'true' : 'false'"
-              [attr.aria-describedby]="passwordInvalid() ? 'password-error' : null"
-            />
-            <tui-icon tuiPassword />
-          </tui-textfield>
-          <tui-error
-            id="password-error"
-            [error]="
-              loginForm.password().touched() && loginForm.password().invalid()
-                ? 'Mot de passe requis'
-                : null
-            "
-          />
-          @if (error()) {
-            <p class="error" role="alert">{{ error() }}</p>
-          }
-          <button tuiButton appearance="primary" type="submit" [disabled]="loading()">
-            {{ loading() ? 'Connexion…' : 'Se connecter' }}
-          </button>
-        </form>
-
-        <div class="methods">
-          @if (methods().magicLink) {
-            <button tuiButton appearance="secondary" type="button" (click)="show('magic')">
-              Recevoir un lien de connexion par e-mail
-            </button>
-          }
-          @if (methods().passwordReset) {
-            <button tuiButton appearance="flat" type="button" (click)="show('reset')">
-              Mot de passe oublié ?
-            </button>
-          }
-          @if (methods().google) {
-            <button tuiButton appearance="secondary" type="button" (click)="startGoogle()">
-              Continuer avec Google
-            </button>
-          }
-        </div>
+          <tui-icon tuiPassword />
+        </tui-textfield>
+        <tui-error
+          id="password-error"
+          [error]="
+            loginForm.password().touched() && loginForm.password().invalid()
+              ? 'Mot de passe requis'
+              : null
+          "
+        />
+        @if (error()) {
+          <p class="error" role="alert">{{ error() }}</p>
+        }
+        <button tuiButton appearance="primary" type="submit" [disabled]="loading()">
+          {{ loading() ? 'Connexion…' : 'Se connecter' }}
+        </button>
+      </form>
+      @if (mailEnabled()) {
+        <nav class="auth-actions" aria-label="Options de connexion">
+          <button tuiButton size="s" appearance="flat" type="button" (click)="showMailMode('forgot')">Mot de passe oublié ?</button>
+          <button tuiButton size="s" appearance="flat" type="button" (click)="showMailMode('magic')">Se connecter par lien</button>
+        </nav>
       }
-
-      @if (step() === 'magic' || step() === 'reset') {
-        <form novalidate (submit)="onRequestLink($event)">
-          <p class="lead">
-            {{ step() === 'magic'
-              ? 'Saisissez votre adresse : nous vous envoyons un lien pour vous connecter sans mot de passe.'
-              : 'Saisissez votre adresse : nous vous envoyons un lien pour choisir un nouveau mot de passe.' }}
-          </p>
-          <tui-textfield [class.field-pristine]="!mailForm.email().touched()">
-            <label tuiLabel for="mail-email">Adresse e-mail</label>
-            <input tuiInput type="email" autocomplete="email" [formField]="mailForm.email" id="mail-email"
-              [attr.aria-invalid]="mailInvalid() ? 'true' : 'false'"
-              [attr.aria-describedby]="mailInvalid() ? 'mail-error' : null" />
-          </tui-textfield>
-          <tui-error id="mail-error" [error]="mailInvalid() ? 'Adresse e-mail valide requise' : null" />
-          <button tuiButton appearance="primary" type="submit" [disabled]="loading()">
-            {{ loading() ? 'Envoi…' : 'Envoyer le lien' }}
+      } @else {
+        <form novalidate (submit)="submitMail($event)">
+          @if (mailMode() === 'reset') {
+            <tui-textfield>
+              <label tuiLabel for="next-password">Nouveau mot de passe</label>
+              <input tuiInput id="next-password" type="password" autocomplete="new-password" maxlength="128"
+                [value]="nextPassword()" (input)="nextPassword.set($any($event.target).value)" />
+            </tui-textfield>
+            <tui-textfield>
+              <label tuiLabel for="confirm-password">Confirmer le mot de passe</label>
+              <input tuiInput id="confirm-password" type="password" autocomplete="new-password" maxlength="128"
+                [value]="confirmPassword()" (input)="confirmPassword.set($any($event.target).value)" />
+            </tui-textfield>
+          } @else {
+            <tui-textfield>
+              <label tuiLabel for="mail-email">Adresse e-mail</label>
+              <input tuiInput id="mail-email" type="email" autocomplete="email" maxlength="254"
+                [value]="mailEmail()" (input)="mailEmail.set($any($event.target).value)" />
+            </tui-textfield>
+            @if (mailMode() === 'magic') {
+              <p>Ouvrez le lien dans ce navigateur.</p>
+            }
+          }
+          <button tuiButton type="submit" appearance="primary" [disabled]="mailBusy()">
+            {{ mailBusy() ? 'Un instant…' : mailMode() === 'reset' ? 'Modifier le mot de passe' : 'Envoyer le lien' }}
           </button>
-          <button tuiButton appearance="flat" type="button" (click)="show('password')">Revenir à la connexion</button>
+          <button tuiButton size="s" type="button" appearance="flat" [disabled]="mailBusy()" (click)="showMailMode('login')">Retour à la connexion</button>
         </form>
       }
-
-      @if (step() === 'new-password') {
-        <form novalidate (submit)="onCompleteReset($event)">
-          <p class="lead">Choisissez votre nouveau mot de passe (12 caractères minimum).</p>
-          <tui-textfield>
-            <label tuiLabel for="new-password">Nouveau mot de passe</label>
-            <input tuiInput type="password" autocomplete="new-password" [formField]="resetForm.password" id="new-password" />
-            <tui-icon tuiPassword />
-          </tui-textfield>
-          <tui-textfield>
-            <label tuiLabel for="new-password-confirmation">Confirmer le mot de passe</label>
-            <input tuiInput type="password" autocomplete="new-password" [formField]="resetForm.confirmation" id="new-password-confirmation" />
-          </tui-textfield>
-          @if (resetMismatch()) {
-            <p class="error" role="alert">Les deux mots de passe ne correspondent pas.</p>
-          }
-          <button tuiButton appearance="primary" type="submit" [disabled]="loading() || resetMismatch()">
-            {{ loading() ? 'Enregistrement…' : 'Enregistrer le mot de passe' }}
-          </button>
-          <button tuiButton appearance="flat" type="button" (click)="show('password')">Revenir à la connexion</button>
-        </form>
-      }
-
-      <p class="hint">
-        Pas encore d’accès ? Votre responsable bénévole crée le compte depuis l’intranet.
-      </p>
+      @if (mailError()) { <p class="error" role="alert">{{ mailError() }}</p> }
+      @if (mailNotice()) { <p role="status">{{ mailNotice() }}</p> }
     </section>
   </main>

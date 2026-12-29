@@ -3,6 +3,21 @@ name: CI
 on:
   pull_request:
   push:
+    # Relay-only maintenance must not trigger existing deployments (see docs/alegria-preview2.md).
+    paths-ignore:
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/neon-db.yml'
+      - '.github/workflows/oracle-demo-deploy.yml'
+      - '.github/workflows/pr-previews.yml'
+      - '.github/workflows/prod-image.yml'
+      - '.github/workflows/alegria-preview2.yml'
+      - '.github/workflows/alegria-preview2-checks.yml'
+      - 'scripts/alegria-preview2.mjs'
+      - 'scripts/alegria-preview2.test.mjs'
+      - 'scripts/provision-neon-auth-preview.mjs'
+      - 'scripts/provision-neon-auth-preview.test.mjs'
+      - 'scripts/render-pr-previews.test.mjs'
+      - 'docs/alegria-preview2.md'
 
 permissions:
   contents: read
@@ -39,16 +54,105 @@ jobs:
       - name: Run tests
         run: npm test
 
-      - name: Test the Render orchestration scripts
-        run: node --test scripts/*.test.mjs
+      - name: Test delivery contracts without external credentials
+        run: |
+          node --test scripts/*.test.mjs .ci/alegria-release/*.test.mjs deploy/ovh/test-*.cjs
+          for test in deploy/ovh/test-*.py deploy/preproduction/test-*.py; do python3 -B -I "$test"; done
+
+      - name: Test persistent preproduction bootstrap and migrations on an isolated database
+        run: |
+          set -euo pipefail
+          instance="alegria-persistent-fixture-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          docker run -d --name "$instance" -p 127.0.0.1::5432 \
+            -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17 \
+            -c alegria.test_cluster=isolated-persistent-release-v1
+          trap 'docker rm -f "$instance"' EXIT
+          address=$(docker port "$instance" 5432/tcp)
+          [[ "$address" =~ ^127\.0\.0\.1:[1-9][0-9]{3,4}$ ]]
+          for wait in $(seq 1 30); do
+            if docker exec "$instance" pg_isready -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          OVH_TEST_LOCAL_POSTGRES="postgresql://postgres@$address/postgres" \
+            node --test scripts/ovh-persistent-release.test.mjs
 
       - name: Build public site and mobile PWA
         run: |
           npm run build:site
           npm run build:mobile
 
-  api-auth-smoke:
+  mailman-private-rehearsal:
+    name: Mailman install and restart (loopback fixtures)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.10'
+
+      - name: Install pinned lab dependencies
+        run: pip install -r deploy/mailman/lab/requirements.txt
+
+      - name: Prove fresh install and persistent-state restart
+        run: python deploy/mailman/lab/verify-service.py
+
+      - name: Set up Node.js for the intranet mutation rehearsal
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Exercise intranet mutations, durable repair and Core on loopback
+        run: bash deploy/mailman/lab/intranet/verify.sh
+
+  mailman-interactive-container:
+    name: Mailman interactive fixture container (no network)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Build the dedicated rehearsal image
+        run: docker build -f deploy/mailman/lab/interactive/Dockerfile -t alegria-mailman-fixture .
+
+      - name: Run one UI-triggered scenario in an isolated container
+        run: |
+          set -euo pipefail
+          docker run -d --name alegria-mailman-fixture --network none --cap-drop ALL \
+            --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,size=512m,mode=1777 \
+            -e ALEGRIA_REHEARSAL_CI_DIAGNOSTICS=1 alegria-mailman-fixture
+          trap 'docker logs alegria-mailman-fixture; docker rm -f alegria-mailman-fixture' EXIT
+          docker exec alegria-mailman-fixture /opt/rehearsal-python/bin/python \
+            deploy/mailman/lab/interactive/access-test.py
+          docker exec alegria-mailman-fixture /opt/rehearsal-python/bin/python \
+            deploy/mailman/lab/interactive/verify-http.py
+
+  # La protection de la branche prod exige le statut « API auth smoke test (fictitious
+  # data) », qui est le nom du job cote prod avant son renommage dans main. Ce relais
+  # reporte ce statut a partir du vrai test, sans le dupliquer : il ne peut etre vert
+  # que si api-auth-smoke a reussi.
+  api-auth-smoke-contract:
     name: API auth smoke test (fictitious data)
+    needs: api-auth-smoke
+    if: needs.api-auth-smoke.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - name: Report the required status from the real smoke test
+        run: 'echo "API auth contract smoke test (fixture provider) passed: ${{ needs.api-auth-smoke.result }}"'
+
+  api-auth-smoke:
+    name: API auth contract smoke test (fixture provider, fictitious data)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -66,7 +170,12 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      NODE_ENV: development
+      NODE_ENV: test
+      NEON_AUTH_BASE_URL: http://127.0.0.1:18729/allegria_auth_preview/auth
+      NEON_AUTH_APP_ORIGIN: http://localhost:3000
+      NEON_AUTH_SERVICE_EMAIL: ci-fixture@allegria.local
+      NEON_AUTH_SERVICE_PASSWORD: local-auth-fixture-only
+      NEON_AUTH_SEED_TARGET: ci-fixture
       DB_HOST: localhost
       DB_PORT: '5432'
       DB_NAME: mej_allegria
@@ -90,6 +199,16 @@ jobs:
 
       - name: Build API
         run: npm run build:api
+
+      - name: Start the loopback-only Neon Auth contract fixture
+        run: |
+          node scripts/neon-auth-fixture.mjs > auth-fixture.log 2>&1 &
+          for i in $(seq 1 15); do
+            if curl -sf http://127.0.0.1:18729/health; then exit 0; fi
+            sleep 1
+          done
+          cat auth-fixture.log
+          exit 1
 
       - name: Migrate and seed (fictitious data)
         run: |

@@ -1,0 +1,39 @@
+.db-wake {
+  display: grid;
+  place-items: center;
+  min-height: 60vh;
+  padding: 2rem 1rem;
+}
+
+.db-wake__card {
+  max-width: 34rem;
+  padding: 2rem;
+  border-radius: 1rem;
+  text-align: center;
+  background: var(--tui-background-elevation-1);
+  box-shadow: var(--tui-shadow-medium);
+}
+
+.db-wake__badge {
+  margin: 0 0 0.5rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+.db-wake h1 {
+  margin: 0 0 0.75rem;
+  font-size: 1.5rem;
+}
+
+.db-wake__text {
+  margin: 0 0 1rem;
+  line-height: 1.5;
+}
+
+.db-wake__hint {
+  margin: 0 0 1.25rem;
+  font-size: 0.9rem;
+  opacity: 0.75;
+}

@@ -1,0 +1,78 @@
+---
+# Arrete un projet candidat qui ne sert plus la preprod.
+#
+# Chaque candidat embarque sa propre boucle de synchronisation des listes : laissee en vie,
+# elle continue de traiter les demandes de la liste commune et peut appliquer une ancienne
+# configuration a la place du candidat servi. Ce playbook arrete un projet candidat nomme,
+# en refusant celui que Caddy sert encore.
+- name: Arreter un candidat de la preprod servie
+  hosts: alegria
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  serial: 1
+  vars:
+    alegria_preprod_root: /opt/alegria-managed-neon-preprod
+    alegria_caddyfile: /etc/caddy/Caddyfile
+    alegria_candidate_dir: '{{ alegria_preprod_root }}/{{ alegria_candidate_project }}'
+  tasks:
+    - name: Refuser un nom de projet inattendu
+      ansible.builtin.assert:
+        that:
+          - alegria_candidate_project is string
+          - alegria_candidate_project is search('^alegria-served-candidate-[0-9a-f]{8,40}$')
+        fail_msg: 'Refus : nom de projet candidat attendu.'
+        quiet: true
+
+    - name: Exiger la disposition du candidat
+      ansible.builtin.stat:
+        path: '{{ alegria_candidate_dir }}/compose.yml'
+      register: alegria_candidate_compose
+
+    - name: Refuser un candidat inconnu
+      ansible.builtin.assert:
+        that: alegria_candidate_compose.stat.exists
+        fail_msg: 'Refus : ce projet candidat n existe pas ; rien n a ete arrete.'
+        quiet: true
+
+    - name: Lire le port publie du candidat
+      ansible.builtin.command:
+        argv: ['docker', 'port', '{{ alegria_candidate_project }}-api-1', '3000/tcp']
+      register: alegria_candidate_port
+      changed_when: false
+      failed_when: false
+
+    - name: Relever les amonts servis par Caddy
+      ansible.builtin.command:
+        argv: ['grep', '-oE', 'reverse_proxy 127[.]0[.]0[.]1:[0-9]+', '{{ alegria_caddyfile }}']
+      register: alegria_served_upstream
+      changed_when: false
+
+    - name: Refuser d arreter un candidat encore servi
+      ansible.builtin.assert:
+        that: >-
+          alegria_candidate_port.rc != 0 or
+          (alegria_candidate_port.stdout | regex_replace('.*:', '')) not in alegria_served_upstream.stdout
+        fail_msg: 'Refus : ce candidat est encore servi par Caddy ; basculez d abord.'
+        quiet: true
+
+    - name: Arreter le projet du candidat
+      ansible.builtin.command:
+        argv:
+          - docker
+          - compose
+          - --project-directory
+          - '{{ alegria_candidate_dir }}'
+          - -f
+          - '{{ alegria_candidate_dir }}/compose.yml'
+          - down
+          - --remove-orphans
+          - --volumes
+      register: alegria_candidate_down
+      changed_when: true
+
+    - name: Rapporter l arret
+      ansible.builtin.debug:
+        msg: >-
+          {{ alegria_candidate_project }} arrete : plus aucune boucle de synchronisation
+          ne tourne dans ce projet.

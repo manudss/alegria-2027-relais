@@ -96,8 +96,6 @@ export interface User {
   id: number;
   email: string;
   roles: string[];
-  /** Adresse validée par le fournisseur : le bandeau la demande, l'accès n'en dépend pas. */
-  emailVerified?: boolean;
   isActive?: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -136,6 +134,9 @@ export type VolunteerTeamTypePayload = {
   sortOrder: number;
   isActive: boolean;
 };
+/** Place d'un nœud dans l'organigramme : du COPIL aux équipes Jour J. */
+export type VolunteerTeamKind = 'COPIL' | 'COMMISSION' | 'SUB_COMMISSION' | 'TEAM';
+
 export interface VolunteerTeam {
   id: number;
   /** @deprecated le type d'équipe disparaît : lire `commission`. */
@@ -144,6 +145,9 @@ export interface VolunteerTeam {
   type?: VolunteerTeamType | null;
   /** Commission (ou sous-commission) de rattachement, calculée par l'API. */
   commission?: VolunteerTeamOrganizationEntry['commission'];
+  /** Place du nœud dans l'organigramme, lue par l'API. */
+  organizationKind?: VolunteerTeamKind | null;
+  parentTeamId?: number | null;
   name: string;
   code: string;
   description: string | null;
@@ -152,7 +156,29 @@ export interface VolunteerTeam {
   updatedAt?: string;
   memberships?: VolunteerTeamMembership[];
 }
+export type VolunteerOrganizationList = (
+  { kind: 'responsables' | 'commissions' | 'benevoles' } | { kind: 'other'; label: string }
+) &
+  ({ state: 'inactive' } | { state: 'active'; postingAddress: string; postingRule: string });
 
+/** View-only, authorized directory projection. No personal contact details. */
+export interface VolunteerOrganizationEntry {
+  id: number;
+  parentTeamId: number | null;
+  organizationKind: 'COPIL' | 'COMMISSION' | 'SUB_COMMISSION' | 'TEAM';
+  name: string;
+  description: string | null;
+  usefulInfo: string | null;
+  /** Null means the viewer cannot read the people in preparation. */
+  preparation: readonly { name: string; alsoInParent: boolean }[] | null;
+  /** Null rosters are withheld or unavailable, not empty. */
+  dayOfPeople: readonly string[] | null;
+  dayOfUnassignedCount: number | null;
+  lists: readonly VolunteerOrganizationList[];
+  /** Responsables et membres du nœud, quand la page les publie (annuaire des commissions). */
+  responsables?: readonly string[];
+  members?: readonly string[];
+}
 /** Equipe lue par les ecrans, avec sa commission ou sous-commission de rattachement. */
 export interface VolunteerTeamOrganizationEntry {
   id: number;
@@ -168,6 +194,7 @@ export interface VolunteerTeamOrganizationEntry {
     kind: 'COMMISSION' | 'SUB_COMMISSION';
   } | null;
 }
+
 export interface VolunteerTeamMembership {
   id: number;
   volunteerId: number;
@@ -179,6 +206,18 @@ export interface VolunteerTeamMembership {
   role: string | null;
   createdAt: string;
   updatedAt: string;
+}
+/** Personne rattachée à un nœud, telle que l'écran de gestion la montre. */
+export interface VolunteerTeamMember {
+  membershipId: number;
+  volunteerId: number;
+  name: string;
+  email: string | null;
+  role: string | null;
+  isResponsable: boolean;
+  startAt: string | null;
+  endAt: string | null;
+  isCurrent: boolean;
 }
 export interface VolunteerSkill {
   id: number;
@@ -361,6 +400,9 @@ export type VolunteerPayload = Pick<Volunteer, 'firstName' | 'lastName' | 'isGro
 export type VolunteerTeamPayload = Pick<VolunteerTeam, 'name' | 'code' | 'isActive'> & {
   description: string;
   typeId: number | null;
+  /** Place dans l'organigramme : une sous-commission tient à une commission. */
+  organizationKind: VolunteerTeamKind | null;
+  parentTeamId: number | null;
 };
 export type VolunteerTeamMembershipPayload = {
   volunteerTeamId: number | null;
@@ -461,13 +503,6 @@ export interface ParticipantHealthPayload {
 export interface LoginCredentials {
   email: string;
   password: string;
-}
-export interface AuthMethods {
-  password: boolean;
-  magicLink: boolean;
-  passwordReset: boolean;
-  google: boolean;
-  emailVerification: boolean;
 }
 export interface LoginResponse {
   user: User;
@@ -1123,4 +1158,154 @@ export interface RegistrationDetail {
   contact: import('@mej-allegria/shared').FamilyContact;
   revision: number;
   youth: import('@mej-allegria/shared').YouthDossier;
+}
+
+export type MailingListPolicy = 'team-discussion' | 'moderated-broadcast' | 'copil-broadcast';
+export type MailingListAudience =
+  | 'only-team'
+  | 'team-and-descendants'
+  | 'preparation-instance'
+  | 'preparation-branch'
+  | 'operational-branch'
+  | 'all-volunteers';
+
+export interface MailingListReason {
+  reason: string;
+  count: number;
+}
+
+export interface MailingListSyncSummary {
+  requested: number;
+  processed: number;
+  pending: boolean;
+  lastResult: string | null;
+  lastSyncedAt: string | null;
+}
+
+/** Une liste telle que le serveur la calcule : aucune adresse personnelle, seulement des compteurs. */
+export interface MailingListOverviewEntry {
+  id: number;
+  teamId: number;
+  teamName: string;
+  teamKind: 'COPIL' | 'COMMISSION' | 'SUB_COMMISSION' | 'TEAM';
+  parentTeamId: number | null;
+  localPart: string;
+  /** `team` : discussion interne au nœud. `broadcast` : diffusion des responsables vers le dessous. */
+  role: 'team' | 'broadcast';
+  address: string | null;
+  policy: MailingListPolicy;
+  audience: MailingListAudience;
+  managerTeamId: number;
+  managerTeamName: string;
+  includeManagersInAudience: boolean;
+  weeklyDigestEnabled: boolean;
+  enabled: boolean;
+  ready: boolean;
+  recipients: number | null;
+  managers: number;
+  blocked: readonly MailingListReason[];
+  excluded: readonly MailingListReason[];
+  sync: MailingListSyncSummary;
+}
+
+export interface MailingListOverview {
+  namespace: {
+    ready: boolean;
+    mode: string | null;
+    domain: string | null;
+    instance: string | null;
+    error: string | null;
+  };
+  lists: readonly MailingListOverviewEntry[];
+  /** Nœuds classés de l'organigramme qui n'ont pas encore de liste. */
+  candidates: readonly {
+    teamId: number;
+    name: string;
+    kind: MailingListOverviewEntry['teamKind'];
+    parentTeamId: number | null;
+  }[];
+  totals: { configured: number; enabled: number; ready: number; blocked: number };
+}
+
+/** Une inscription telle que Mailman la connait : lue dans le noyau, jamais calculée ici. */
+export interface MailingListMember {
+  email: string;
+  name: string | null;
+  role: 'member' | 'owner' | 'moderator';
+  /** `plaintext_digests` : le membre reçoit le récapitulatif quotidien. */
+  delivery: string | null;
+}
+
+/** Un membre qui a quitté la liste : absent du roster Mailman, présent dans l'intranet. */
+export interface MailingListLeftMember {
+  volunteerId: number;
+  email: string | null;
+  name: string | null;
+}
+
+export interface MailingListMembers {
+  address: string;
+  source: 'mailman';
+  available: boolean;
+  reason: string | null;
+  members: readonly MailingListMember[];
+  unsubscribed: readonly MailingListLeftMember[];
+  truncated: boolean;
+}
+
+/** Une liste telle que l'annuaire des commissions la publie : adresse et état, rien d'autre. */
+export interface MailingListDirectoryEntry {
+  role: 'team' | 'broadcast';
+  address: string | null;
+  enabled: boolean;
+}
+
+export interface MailingListDirectoryNode {
+  teamId: number;
+  name: string;
+  kind: 'COPIL' | 'COMMISSION' | 'SUB_COMMISSION';
+  parentTeamId: number | null;
+  responsables: readonly string[];
+  members: readonly string[];
+  lists: readonly MailingListDirectoryEntry[];
+}
+
+export interface MailingListDirectory {
+  ready: boolean;
+  domain: string | null;
+  nodes: readonly MailingListDirectoryNode[];
+}
+
+/** Mes listes et mon choix, tels que le serveur les rend au bénévole connecté. */
+export type MailingListChoice = 'immediate' | 'digest' | 'left';
+
+export interface MyMailingList {
+  id: number;
+  teamName: string;
+  address: string | null;
+  role: 'team' | 'broadcast';
+  state: MailingListChoice;
+}
+
+export interface MyMailingLists {
+  volunteer: boolean;
+  lists: readonly MyMailingList[];
+}
+
+export interface MailingListArchiveThread {
+  threadId: string;
+  subject: string;
+  lastAt: string;
+  count: number;
+  lastFrom: string;
+}
+
+export interface MailingListArchiveMessage {
+  messageId: string;
+  from: string;
+  fromName: string | null;
+  subject: string;
+  sentAt: string;
+  body: string;
+  attachments: readonly string[];
 }

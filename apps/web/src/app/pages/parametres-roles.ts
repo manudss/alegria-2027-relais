@@ -2,7 +2,6 @@ import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { DatePipe } from '@angular/common';
 import { PersonPickerComponent, PersonSummary } from '../shared/person-picker.component';
-import { OrganizationNodeTreeComponent } from '../shared/organization-node-tree.component';
 
 type Opt = { code: string; label: string };
 type Catalog = {
@@ -11,7 +10,6 @@ type Catalog = {
   scopes: Opt[];
   roles: Opt[];
   teamTypes: (Opt & { isActive: boolean })[];
-  organizationNodes: (Opt & { kind: string; parentCode: string | null })[];
 };
 type Rule = {
   subjectKind: string;
@@ -64,7 +62,7 @@ const ACTION_LABELS: Record<string, string> = {
 @Component({
   selector: 'app-parametres-roles',
   standalone: true,
-  imports: [DatePipe, PersonPickerComponent, OrganizationNodeTreeComponent],
+  imports: [DatePipe, PersonPickerComponent],
   templateUrl: './parametres-roles.html',
   styleUrl: './parametres-roles.scss',
 })
@@ -104,23 +102,13 @@ export class ParametresRoles implements OnInit {
 
   protected readonly subjectOptions = computed(() => {
     const c = this.catalog();
-    if (!c) return { roles: [], types: [], nodes: [] };
-    return { roles: c.roles, types: c.teamTypes, nodes: c.organizationNodes ?? [] };
-  });
-  /** Noeud d'organigramme actuellement regle, pour la selection de l'arbre. */
-  protected readonly selectedNodeCodes = computed(() => {
-    const [kind, key] = this.subject().split(':');
-    return kind === 'ORG_NODE' ? [key] : [];
+    if (!c) return { roles: [], types: [] };
+    return { roles: c.roles, types: c.teamTypes };
   });
   protected readonly subjectLabel = computed(() => {
     const [kind, key] = this.subject().split(':');
     const c = this.catalog();
-    const list =
-      kind === 'ROLE'
-        ? c?.roles
-        : kind === 'ORG_NODE'
-          ? c?.organizationNodes
-          : c?.teamTypes;
+    const list = kind === 'ROLE' ? c?.roles : c?.teamTypes;
     return list?.find((x) => x.code === key)?.label ?? key;
   });
   protected readonly userOverrides = computed(() =>
@@ -198,11 +186,6 @@ export class ParametresRoles implements OnInit {
     this.subject.set(value);
     this.buildDraft();
     this.message.set(null);
-  }
-
-  /** Choix d'une commission dans l'arbre : meme sujet qu'une entree du selecteur. */
-  protected pickNode(code: string) {
-    this.pickSubject(`ORG_NODE:${code}`);
   }
 
   protected setCell(module: string, field: 'level' | 'scope', value: string) {

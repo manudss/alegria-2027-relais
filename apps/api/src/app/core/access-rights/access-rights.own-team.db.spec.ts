@@ -40,3 +40,45 @@ describe('volunteerIdsForScopes OWN_TEAM sur données', () => {
     }
   });
 });
+
+describe('droit de modifier sa commission', () => {
+  it('accorde modifier sur ses commissions a un responsable, et rien de plus', async () => {
+    const db = new PGlite();
+    try {
+      await db.exec(`
+        CREATE TABLE volunteers(id int PRIMARY KEY, user_id int);
+        CREATE TABLE volunteer_team_types(id int PRIMARY KEY, code text, "isActive" bool);
+        CREATE TABLE volunteer_teams(id int PRIMARY KEY, type_id int, "isActive" bool);
+        CREATE TABLE volunteer_team_memberships(volunteer_id int, volunteer_team_id int,
+          "startAt" date, "endAt" date, role text);
+        CREATE TABLE access_rules(subject_kind text, subject_key text, module text,
+          level text, scope text);
+        CREATE TABLE access_overrides(id int PRIMARY KEY, user_id int, module text,
+          level text, scope text, expires_at timestamptz);
+        INSERT INTO volunteers VALUES (1,100),(2,101),(3,102);
+        INSERT INTO volunteer_team_types VALUES (1,'A',true);
+        INSERT INTO volunteer_teams VALUES (10,1,true),(11,1,true);
+        -- 100 est responsable de la commission 10, simple membre de la 11.
+        -- 101 est responsable d une commission terminee : aucun droit.
+        -- 102 n a aucune appartenance.
+        INSERT INTO volunteer_team_memberships VALUES
+          (1,10,NULL,NULL,'Responsable de commission'),
+          (1,11,NULL,NULL,'Membre'),
+          (2,11,CURRENT_DATE - 30, CURRENT_DATE - 1,'Responsable');
+      `);
+      const svc = new (AccessRightsService as any)({
+        query: async (q: string, params: unknown[] = []) =>
+          (await db.query(q, params as never[])).rows,
+      }) as AccessRightsService;
+
+      const responsable = await svc.effective(100, ['VOLUNTEER']);
+      expect(responsable['OPERATIONAL_TEAMS']).toMatchObject({ level: 'EDIT', scope: 'OWN_TEAM' });
+      expect(await svc.responsableTeamIds(100)).toEqual([10]);
+
+      expect((await svc.effective(101, ['VOLUNTEER']))['OPERATIONAL_TEAMS']).toBeUndefined();
+      expect((await svc.effective(102, ['VOLUNTEER']))['OPERATIONAL_TEAMS']).toBeUndefined();
+    } finally {
+      await db.close();
+    }
+  });
+});

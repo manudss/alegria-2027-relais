@@ -1,0 +1,135 @@
+.ct-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: clamp(1rem, 3vw, 2.5rem);
+  align-items: start;
+  max-width: 64rem;
+  margin: 0 auto;
+
+  @media (max-width: 760px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ct-motifs {
+  display: grid;
+  gap: 0.7rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ct-motif {
+  position: relative;
+  display: flex;
+  gap: 0.9rem;
+  align-items: center;
+  min-height: 3.5rem;
+  padding: 0.7rem 1.1rem;
+  border: 3px solid var(--j-ink);
+  border-radius: 1.3rem;
+  background: var(--j-card);
+  color: var(--j-text);
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease;
+
+  input {
+    position: absolute;
+    opacity: 0;
+    inset: 0;
+    margin: 0;
+    cursor: pointer;
+  }
+
+  &__num {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 2.2rem;
+    height: 2.2rem;
+    border-radius: 50%;
+    background: var(--j-amber);
+    color: var(--j-ink);
+    font-family: var(--j-font-display);
+    font-weight: 900;
+  }
+
+  &:hover {
+    transform: translateX(4px);
+  }
+
+  &:has(input:checked) {
+    background: var(--j-ink);
+    color: var(--j-cream);
+    box-shadow: 8px 8px 0 var(--j-raspberry);
+  }
+
+  &:has(input:focus-visible) {
+    outline: 3px solid var(--j-raspberry-deep);
+    outline-offset: 3px;
+  }
+}
+
+:root[data-theme='dark'] .ct-motif {
+  border-color: var(--j-cream);
+
+  &:has(input:checked) {
+    background: var(--j-cream);
+    color: var(--j-ink);
+  }
+}
+
+.ct-answer {
+  &__card {
+    padding: clamp(1.25rem, 3vw, 2rem);
+    border: 3px solid var(--j-ink);
+    border-radius: 2rem;
+    background: var(--j-amber);
+    color: var(--j-ink);
+    animation: j-pop 0.45s ease backwards;
+
+    a:not(.j-pill-btn) {
+      color: var(--j-ink);
+    }
+  }
+
+  &__label {
+    margin: 0 0 0.3rem;
+    font-family: var(--j-font-display);
+    font-weight: 900;
+    font-size: 1.5rem;
+  }
+
+  &__email {
+    font-size: 1.2rem;
+    font-weight: 800;
+    word-break: break-all;
+  }
+
+  &__hint {
+    margin: 1rem 0 0;
+    font-size: 1.8rem;
+    color: var(--j-accent-text);
+  }
+}
+
+.ct-social {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.ct-privacy {
+  max-width: 48rem;
+  margin: 0 auto;
+
+  h2 {
+    margin-top: 0;
+    font-size: 1.3rem;
+  }
+}

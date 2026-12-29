@@ -1,0 +1,120 @@
+<div class="hc" appReveal>
+  <div class="hc__head">
+    <p class="j-script hc__kicker">essayez avant de remplir</p>
+    <h2 id="places-heading" class="j-display hc__title">Combien de places chez vous&nbsp;?</h2>
+    <p class="hc__lead">
+      Ajoutez vos chambres, puis touchez dans chacune les lits et les places au sol, comme des
+      étoiles. Une place au sol, c’est 2 m² pour un jeune en duvet.
+    </p>
+  </div>
+
+  <figure class="hc__house">
+    <svg class="hc__roof" aria-hidden="true" viewBox="0 0 400 120" preserveAspectRatio="none">
+      <path d="M4 118 L200 8 L396 118Z" />
+      <rect x="300" y="26" width="30" height="60" />
+      <path class="hc__window" d="M178 96 a22 22 0 0 1 44 0Z" />
+    </svg>
+    <div class="hc__inside">
+      <ul class="hc__rooms">
+        @for (room of rooms(); track room.id; let r = $index) {
+        <li class="hc__room">
+          <div class="hc__room-head">
+            <h3 class="hc__room-name">Chambre {{ r + 1 }}</h3>
+            <span class="hc__room-count">{{ room.beds + room.floor }}</span>
+            @if (rooms().length > 1) {
+            <button
+              type="button"
+              class="hc__remove"
+              [attr.aria-label]="'Retirer la chambre ' + (r + 1)"
+              (click)="removeRoom(room.id)"
+            >
+              ×
+            </button>
+            }
+          </div>
+
+          <div class="hc__row">
+            <span class="hc__row-label" [id]="'hc-beds-' + room.id">Lits</span>
+            <div class="hc__slots" role="group" [attr.aria-labelledby]="'hc-beds-' + room.id">
+              @for (i of slots; track i) {
+              <button
+                type="button"
+                class="hc__slot hc__slot--bed"
+                [class.is-on]="i < room.beds"
+                [attr.aria-pressed]="i < room.beds"
+                [attr.aria-label]="slotLabel('beds', i, r + 1)"
+                (click)="setSlots(room.id, 'beds', i)"
+              >
+                <svg viewBox="0 0 64 44" aria-hidden="true">
+                  <rect class="hc__frame" x="4" y="16" width="56" height="18" rx="4" />
+                  <rect class="hc__pillow" x="7" y="9" width="17" height="11" rx="3" />
+                  <path d="M4 34 V41 M60 34 V41" />
+                </svg>
+              </button>
+              }
+            </div>
+          </div>
+
+          <div class="hc__row">
+            <span class="hc__row-label" [id]="'hc-floor-' + room.id">Au sol</span>
+            <div class="hc__slots" role="group" [attr.aria-labelledby]="'hc-floor-' + room.id">
+              @for (i of slots; track i) {
+              <button
+                type="button"
+                class="hc__slot hc__slot--floor"
+                [class.is-on]="i < room.floor"
+                [attr.aria-pressed]="i < room.floor"
+                [attr.aria-label]="slotLabel('floor', i, r + 1)"
+                (click)="setSlots(room.id, 'floor', i)"
+              >
+                <svg viewBox="0 0 64 44" aria-hidden="true">
+                  <rect class="hc__frame" x="5" y="12" width="54" height="24" rx="12" />
+                  <circle class="hc__pillow" cx="16" cy="24" r="6" />
+                  <path d="M28 18 V30" />
+                </svg>
+              </button>
+              }
+            </div>
+          </div>
+        </li>
+        } @if (rooms().length < maxRooms) {
+        <li class="hc__room hc__room--add">
+          <button type="button" class="hc__add" (click)="addRoom()">
+            <span class="hc__add-plus" aria-hidden="true">+</span>
+            Ajouter une chambre
+          </button>
+        </li>
+        }
+      </ul>
+    </div>
+    <figcaption class="hc__summary">{{ summary() }}</figcaption>
+  </figure>
+
+  <p class="visually-hidden" role="status">{{ liveMessage() }}</p>
+
+  <div class="hc__foot">
+    <p class="hc__total">
+      Capacité totale&nbsp;: <strong>{{ capacity() }}</strong>
+      {{ capacity() > 1 ? 'places' : 'place' }}
+    </p>
+    @if (capacity() < 1) {
+    <p class="hc__error" role="alert">Ajoutez au moins un lit ou une place au sol.</p>
+    } @else {
+    <ul class="hc__split">
+      <li>
+        <strong>{{ plan().animators }}</strong>
+        {{ plan().animators > 1 ? 'animateurs' : 'animateur' }}
+      </li>
+      <li>
+        <strong>{{ plan().youths }}</strong>
+        {{ plan().youths > 1 ? 'jeunes' : 'jeune' }}
+      </li>
+    </ul>
+    }
+    <p class="hc__note">
+      Au moins un animateur, puis un animateur pour trois jeunes. Le formulaire se remplit tout seul
+      à chaque changement : capacité totale, mineurs et animateurs au maximum, et le détail des
+      chambres dans les contraintes d’accueil. Vous pourrez encore ajuster ces nombres.
+    </p>
+  </div>
+</div>

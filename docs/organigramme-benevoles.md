@@ -9,12 +9,6 @@ L'organigramme utilise les équipes opérationnelles (`volunteer_teams`), pas le
 - `typeId` et les règles de visibilité existantes restent inchangés. Le lien d'organisation n'accorde ni droit applicatif ni appartenance implicite. Ne pas déduire de responsable d'un prénom ou du champ libre `role` d'un rattachement.
 - L'API existante lit les deux attributs de structure mais n'accepte pas de changement de structure. Elle empêche le changement de code et la suppression d'une équipe classée. Une équipe préexistante portant le même code ou un nom équivalent doit être rapprochée explicitement avant l'import ; elle ne sera pas réutilisée sur une simple ressemblance.
 
-## Données de référence : dans les migrations
-
-Les types d'équipes et la structure de référence des commissions vivent dans des migrations idempotentes (`ReferenceCommissions`), au même titre que le référentiel des rôles. Elles se rejouent sans effet de bord et n'écrasent rien : une ligne existante portant le même code n'est ni renommée, ni convertie, ni supprimée ; un nœud déjà présent est laissé tel quel. La liste des nœuds est portée par `apps/api/src/database/reference-commissions.data.ts` et ne contient aucune donnée de démonstration.
-
-L'import par manifeste décrit ci-dessous reste réservé aux changements de structure décidés plus tard, sur une base déjà en service.
-
 ## Import privé après déploiement du schéma
 
 Ne commitez ni le manifeste réel ni les paramètres de connexion. Travaillez depuis un environnement privé, sans journal de commande partagé. Le manifeste et le fichier contenant l'URL doivent avoir le mode `0600`, appartenir à l'opérateur et ne pas être des liens symboliques. Utilisez un rôle approprié à l'opération, et un point de terminaison **direct** Neon avec `sslmode=verify-full`.

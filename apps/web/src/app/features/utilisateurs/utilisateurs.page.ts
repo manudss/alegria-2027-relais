@@ -1,23 +1,15 @@
-import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { TuiCheckbox, TuiNotification } from '@taiga-ui/core';
 import { TuiTabs } from '@taiga-ui/kit';
-import { switchMap, TimeoutError, timeout } from 'rxjs';
-
+import { switchMap } from 'rxjs';
 import { ConfirmDialogService } from '../../shared/confirm-dialog.service';
 import { TuiChip } from '@taiga-ui/kit';
 import { MODULE_LABELS } from '../../core/route-modules';
 import { DataTableAction, DataTableActionEvent, DataTableColumn } from '../../shared/data-table';
 import { SelectFieldComponent, SelectOption } from '../../shared/select-field.component';
-import { OrganizationNodeTreeComponent } from '../../shared/organization-node-tree.component';
-
-/** Durée d'affichage du mot de passe provisoire, en secondes. */
-const CREATED_VISIBLE_SECONDS = 120;
 import { SHARED_IMPORTS } from '../../shared/shared-imports';
-
-const VOLUNTEER_SAVE_TIMEOUT_MS = 40_000;
-const VOLUNTEER_UNCONFIRMED = 'Enregistrement non confirmé. Vérifiez la liste des bénévoles avant de réessayer.';
 
 type Person = {
   /** Identifiant de ligne du tableau (fiche bénévole, ou compte sans fiche en négatif). */
@@ -75,36 +67,17 @@ type AccessRequest = {
 @Component({
   selector: 'app-utilisateurs',
   standalone: true,
-  imports: [FormsModule, TuiChip, TuiTabs, TuiCheckbox, TuiNotification, SelectFieldComponent, OrganizationNodeTreeComponent, ...SHARED_IMPORTS],
+  imports: [FormsModule, TuiChip, TuiTabs, TuiCheckbox, TuiNotification, SelectFieldComponent, ...SHARED_IMPORTS],
   styleUrls: ['../../shared/crud.scss'],
   styles: `
     .toolbar { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; }
     .toolbar tui-textfield { flex: 1 1 18rem; max-width: 28rem; }
     .section { display: grid; gap: 1rem; }
     .roles-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .5rem 1rem; }
-    /* Cible tactile franche : un bouton plein, 44 px de haut, toute la ligne cliquable. */
-    .role-toggle { min-height: 44px; justify-content: flex-start; gap: .5rem; text-align: left; }
-    .role-check { display: inline-flex; width: 1.25rem; justify-content: center; font-weight: 700; }
     .group { display: grid; gap: .75rem; padding-block: .75rem; border-top: 1px solid var(--tui-border-normal, #ddd); }
     .group h3 { margin: 0; font-size: 1rem; }
     .row-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
     .muted { color: var(--tui-text-secondary, #666); font-size: .875rem; margin: 0; }
-    tui-drawer.volunteer-add .add-actions { display: grid; gap: .5rem; margin: 0; justify-content: stretch; }
-    .add-actions::before { display: none; }
-    .add-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
-    @media (max-width: 700px) {
-      tui-drawer.volunteer-add {
-        inset-inline: 0 auto;
-        inset-block-end: auto;
-        inline-size: 100vw;
-        max-inline-size: 100vw;
-        block-size: calc(100dvh - max(3rem, env(safe-area-inset-top)));
-        box-sizing: border-box;
-        padding: .5rem;
-      }
-    }
-    .add-feedback { margin: 0; overflow-wrap: anywhere; }
-    .add-feedback:not(.has-text) { position: absolute; }
     code { user-select: all; }
     @media (max-width: 767px) { .toolbar tui-textfield { max-width: none; } }
   `,
@@ -120,24 +93,13 @@ type AccessRequest = {
       }
 
       @if (created(); as c) {
-        <div tuiNotification appearance="positive" role="status" class="created">
+        <div tuiNotification appearance="positive" role="status">
           <h3 class="tui-notification-title">Compte créé pour {{ c.email }}</h3>
           @if (c.password) {
-            <p class="created-label">Mot de passe provisoire, à communiquer vous-même :</p>
-            <div class="created-password">
-              <code class="created-value">{{ c.password }}</code>
-              <button tuiButton size="s" appearance="secondary" type="button" (click)="copyPassword(c.password)">
-                {{ copied() ? 'Copié' : 'Copier' }}
-              </button>
-              <button tuiButton size="s" appearance="flat" type="button" (click)="hideCreated()">Masquer</button>
-            </div>
-            <p class="created-hint">
-              Affiché une seule fois. Ce message disparaît dans {{ secondsLeft() }} s.
-            </p>
+            Mot de passe provisoire, à communiquer vous-même, affiché une seule fois : <code>{{ c.password }}</code>. Rôle donné : Animateur.
           } @else {
-            <p>Cet e-mail avait déjà un compte : il a été lié, son mot de passe n’a pas changé.</p>
+            Cet e-mail avait déjà un compte : il a été lié, son mot de passe n’a pas changé. Rôle donné : Animateur.
           }
-          <p class="created-hint">Rôle donné : Animateur.</p>
         </div>
       }
 
@@ -207,18 +169,10 @@ type AccessRequest = {
             <h3>Rôles</h3>
             <div class="roles-grid">
               @for (r of roles(); track r.id) {
-                <button
-                  type="button"
-                  tuiButton
-                  class="role-toggle"
-                  [appearance]="p.roles.includes(r.code) ? 'primary' : 'secondary'"
-                  [disabled]="busy()"
-                  [attr.aria-pressed]="p.roles.includes(r.code)"
-                  (click)="setRole(p, r, !p.roles.includes(r.code))"
-                >
-                  <span class="role-check" aria-hidden="true">{{ p.roles.includes(r.code) ? '✓' : '+' }}</span>
+                <label class="check">
+                  <input type="checkbox" tuiCheckbox size="s" [checked]="p.roles.includes(r.code)" [disabled]="busy()" (change)="setRole(p, r, $any($event.target).checked)" />
                   {{ r.label }}
-                </button>
+                </label>
               }
             </div>
           </div>
@@ -240,12 +194,6 @@ type AccessRequest = {
           </div>
           <div class="group">
             <h3>Compte</h3>
-            @if (canSendLink()) {
-              <button tuiButton size="s" appearance="secondary" type="button" [disabled]="busy()" (click)="sendAccessLink(p)">
-                Envoyer un lien d’accès par e-mail
-              </button>
-              <p class="muted">Un seul courriel : le bénévole clique, entre, et son adresse est validée du même geste.</p>
-            }
             <button tuiButton type="button" [appearance]="p.isActive ? 'secondary-destructive' : 'secondary'" [disabled]="busy()" (click)="setActive(p, !p.isActive)">
               {{ p.isActive ? 'Désactiver le compte' : 'Réactiver le compte' }}
             </button>
@@ -273,9 +221,9 @@ type AccessRequest = {
     }
 
     @if (drawer() === 'add') {
-      <tui-drawer class="volunteer-add" direction="end">
+      <tui-drawer direction="end">
         <header><h2>Ajouter un bénévole</h2></header>
-        <form id="volunteer-add-form" class="drawer-form" (ngSubmit)="addVolunteer()">
+        <form class="drawer-form" (ngSubmit)="addVolunteer()">
           <tui-textfield iconStart="@tui.user">
             <label for="nv-prenom" tuiLabel>Prénom</label>
             <input tuiInput id="nv-prenom" name="fn" required [(ngModel)]="newFirst" />
@@ -292,77 +240,13 @@ type AccessRequest = {
             <label for="nv-tel" tuiLabel>Téléphone</label>
             <input tuiInput id="nv-tel" name="ph" [(ngModel)]="newPhone" />
           </tui-textfield>
-          <div class="group">
-            <h3>Équipes / commissions</h3>
-            <app-organization-node-tree
-              [nodes]="nodeOptions()"
-              [selected]="codesFor(newTeams())"
-              (picked)="toggleNewTeamByCode($event)"
-            />
-            @if (otherTeams().length) {
-              <div class="roles-grid">
-                @for (t of otherTeams(); track t.id) {
-                  <button
-                    type="button"
-                    tuiButton
-                    class="role-toggle"
-                    [appearance]="newTeams().includes(t.id) ? 'primary' : 'secondary'"
-                    [disabled]="addPending()"
-                    [attr.aria-pressed]="newTeams().includes(t.id)"
-                    (click)="toggleNewTeam(t.id)"
-                  >
-                    <span class="role-check" aria-hidden="true">{{ newTeams().includes(t.id) ? '✓' : '+' }}</span>
-                    {{ t.name }}
-                  </button>
-                }
-              </div>
-            }
-            @if (grantsFor(newTeams()); as grants) {
-              @if (grants.length) {
-                <p class="muted">
-                  Droits hérités de ces commissions :
-                  @for (g of grants; track g.module + g.level + g.scope) {
-                    {{ moduleLabel(g.module) }} ({{ levelLabel(g.level) }}, {{ scopeLabel(g.scope) }}){{ $last ? '' : ' · ' }}
-                  }
-                </p>
-              }
-            }
-          </div>
-          <label class="check"><input type="checkbox" tuiCheckbox size="s" name="acc" [(ngModel)]="newAccount" /> Créer aussi son compte (e-mail nécessaire)</label>
-          @if (newAccount) {
-            <div class="group">
-              <h3>Rôles du compte</h3>
-              <div class="roles-grid">
-                @for (r of roles(); track r.id) {
-                  <button
-                    type="button"
-                    tuiButton
-                    class="role-toggle"
-                    [appearance]="newRoles().includes(r.code) ? 'primary' : 'secondary'"
-                    [disabled]="addPending()"
-                    [attr.aria-pressed]="newRoles().includes(r.code)"
-                    (click)="toggleNewRole(r.code)"
-                  >
-                    <span class="role-check" aria-hidden="true">{{ newRoles().includes(r.code) ? '✓' : '+' }}</span>
-                    {{ r.label }}
-                  </button>
-                }
-              </div>
-              <p class="muted">Sans choix : rôle Animateur.</p>
-            </div>
-          }
+          <label class="check"><input type="checkbox" tuiCheckbox size="s" name="acc" [(ngModel)]="newAccount" /> Créer aussi son compte (rôle Animateur, e-mail nécessaire)</label>
           <p class="muted">Aucun e-mail n’est envoyé : le mot de passe provisoire s’affiche une fois.</p>
+          <footer>
+            <button tuiButton appearance="flat" type="button" (click)="closeDrawer()">Annuler</button>
+            <button tuiButton type="submit" [disabled]="busy()">Ajouter</button>
+          </footer>
         </form>
-        <footer class="add-actions">
-          <div role="status" class="add-feedback muted" [class.has-text]="addPending()">
-            @if (addPending()) { Enregistrement en cours… }
-          </div>
-          <div role="alert" class="add-feedback" [class.has-text]="!!addError()">{{ addError() }}</div>
-          <div class="add-buttons">
-            <button tuiButton appearance="flat" type="button" [disabled]="addPending()" (click)="closeDrawer()">Annuler</button>
-            <button tuiButton form="volunteer-add-form" type="submit" [disabled]="busy()">{{ addPending() ? 'Ajout en cours…' : 'Ajouter' }}</button>
-          </div>
-        </footer>
       </tui-drawer>
     }
 
@@ -373,66 +257,10 @@ type AccessRequest = {
         @if (a.missionsOfInterest?.length) { <p><strong>Missions :</strong> {{ a.missionsOfInterest!.join(', ') }}</p> }
         @if (a.availability) { <p><strong>Disponibilités :</strong> {{ a.availability }}</p> }
         @if (a.motivation) { <p><strong>Motivation :</strong> {{ a.motivation }}</p> }
-        <div class="group">
-          <h3>Rôles du compte</h3>
-          <div class="roles-grid">
-            @for (r of roles(); track r.id) {
-              <button
-                type="button"
-                tuiButton
-                class="role-toggle"
-                [appearance]="appRoles().includes(r.code) ? 'primary' : 'secondary'"
-                [disabled]="busy()"
-                [attr.aria-pressed]="appRoles().includes(r.code)"
-                (click)="toggleAppRole(r.code)"
-              >
-                <span class="role-check" aria-hidden="true">{{ appRoles().includes(r.code) ? '✓' : '+' }}</span>
-                {{ r.label }}
-              </button>
-            }
-          </div>
-          <p class="muted">Sans choix : rôle Animateur.</p>
-        </div>
-        <div class="group">
-          <h3>Équipes / commissions</h3>
-          <app-organization-node-tree
-            [nodes]="nodeOptions()"
-            [selected]="codesFor(appTeams())"
-            (picked)="toggleAppTeamByCode($event)"
-          />
-          @if (otherTeams().length) {
-            <div class="roles-grid">
-              @for (t of otherTeams(); track t.id) {
-                <button
-                  type="button"
-                  tuiButton
-                  class="role-toggle"
-                  [appearance]="appTeams().includes(t.id) ? 'primary' : 'secondary'"
-                  [disabled]="busy()"
-                  [attr.aria-pressed]="appTeams().includes(t.id)"
-                  (click)="toggleAppTeam(t.id)"
-                >
-                  <span class="role-check" aria-hidden="true">{{ appTeams().includes(t.id) ? '✓' : '+' }}</span>
-                  {{ t.name }}
-                </button>
-              }
-            </div>
-          }
-          @if (grantsFor(appTeams()); as grants) {
-            @if (grants.length) {
-              <p class="muted">
-                Droits hérités de ces commissions :
-                @for (g of grants; track g.module + g.level + g.scope) {
-                  {{ moduleLabel(g.module) }} ({{ levelLabel(g.level) }}, {{ scopeLabel(g.scope) }}){{ $last ? '' : ' · ' }}
-                }
-              </p>
-            }
-          }
-        </div>
         <footer>
           <button tuiButton appearance="flat" type="button" (click)="closeDrawer()">Fermer</button>
           <button tuiButton appearance="secondary-destructive" type="button" [disabled]="busy()" (click)="rejectApplication(a)">Refuser</button>
-          <button tuiButton type="button" [disabled]="busy()" (click)="approveApplication(a)">Valider (fiche, compte, rôles et équipes)</button>
+          <button tuiButton type="button" [disabled]="busy()" (click)="approveApplication(a)">Valider (fiche, compte, rôle Animateur)</button>
         </footer>
       </tui-drawer>
     }
@@ -458,11 +286,7 @@ type AccessRequest = {
     }
   `,
 })
-export class UtilisateursPage implements OnInit, OnDestroy {
-  ngOnDestroy(): void {
-    this.stopHideCountdown();
-  }
-
+export class UtilisateursPage implements OnInit {
   private readonly http = inject(HttpClient);
   protected readonly notice = signal<{ text: string; appearance: 'positive' | 'negative' } | null>(null);
   private readonly confirm = inject(ConfirmDialogService);
@@ -475,8 +299,6 @@ export class UtilisateursPage implements OnInit, OnDestroy {
   protected readonly query = signal('');
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
-  protected readonly addError = signal('');
-  protected readonly addPending = signal(false);
   protected readonly drawer = signal<'person' | 'add' | 'application' | 'request' | 'override' | null>(null);
   protected readonly overrides = signal<Override[]>([]);
   protected readonly editLevel = signal('');
@@ -486,11 +308,6 @@ export class UtilisateursPage implements OnInit, OnDestroy {
   protected readonly override = computed(() => this.overrides().find((o) => o.id === this.selectedKey()) ?? null);
   protected readonly request = computed(() => this.requests().find((r) => r.id === this.selectedKey()) ?? null);
   protected readonly created = signal<{ email: string; password: string | null } | null>(null);
-  protected readonly authMethods = signal<{ magicLink: boolean; passwordReset: boolean } | null>(null);
-  /** Mot de passe provisoire : copie et disparition automatique, il ne reste pas à l'écran. */
-  protected readonly copied = signal(false);
-  protected readonly secondsLeft = signal(CREATED_VISIBLE_SECONDS);
-  private hideTimer: ReturnType<typeof setInterval> | null = null;
   protected readonly accountEmail = signal('');
   protected readonly grantModule = signal('');
   protected readonly grantLevel = signal('VIEW');
@@ -505,22 +322,6 @@ export class UtilisateursPage implements OnInit, OnDestroy {
   protected newEmail = '';
   protected newPhone = '';
   protected newAccount = true;
-  protected readonly newRoles = signal<string[]>([]);
-  protected readonly newTeams = signal<number[]>([]);
-  protected readonly appRoles = signal<string[]>([]);
-  protected readonly appTeams = signal<number[]>([]);
-  protected readonly teams = signal<
-    { id: number; name: string; code: string; organizationKind: string | null }[]
-  >([]);
-  protected readonly accessRules = signal<
-    { subjectKind: string; subjectKey: string; module: string; level: string; scope: string }[]
-  >([]);
-  protected readonly accessCatalog = signal<{
-    modules: { code: string; label: string }[];
-    levels: { code: string; label: string }[];
-    scopes: { code: string; label: string }[];
-    organizationNodes?: { code: string; label: string; kind: string; parentCode: string | null }[];
-  } | null>(null);
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   protected readonly userColumns: readonly DataTableColumn<Person>[] = [
@@ -594,51 +395,13 @@ export class UtilisateursPage implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.reload();
     this.http.get<RoleOpt[]>('/api/roles').subscribe((r) => this.roles.set(r));
-    this.http
-      .get<{ id: number; name: string; code: string; organizationKind: string | null }[]>(
-        '/api/volunteer-teams',
-      )
-      .subscribe({
-        next: (t) =>
-          this.teams.set(
-            (t ?? []).map((x) => ({
-              id: x.id,
-              name: x.name,
-              code: x.code,
-              organizationKind: x.organizationKind ?? null,
-            })),
-          ),
-        error: () => this.teams.set([]),
-      });
-    this.http
-      .get<{ subjectKind: string; subjectKey: string; module: string; level: string; scope: string }[]>(
-        '/api/access/rules',
-      )
-      .subscribe({ next: (r) => this.accessRules.set(r ?? []), error: () => this.accessRules.set([]) });
-    this.http
-      .get<{
-        modules: { code: string; label: string }[];
-        levels: { code: string; label: string }[];
-        scopes: { code: string; label: string }[];
-        organizationNodes?: { code: string; label: string; kind: string; parentCode: string | null }[];
-      }>('/api/access/catalog')
-      .subscribe({ next: (c) => this.accessCatalog.set(c), error: () => this.accessCatalog.set(null) });
-    // L'envoi d'un lien n'apparaît que si le serveur confirme que l'e-mail est configuré.
-    this.http.get<{ magicLink: boolean; passwordReset: boolean }>('/api/auth/methods').subscribe({
-      next: (m) => this.authMethods.set(m),
-      error: () => this.authMethods.set(null),
-    });
   }
 
   protected moduleLabel(code: string): string {
-    return this.accessCatalog()?.modules.find((m) => m.code === code)?.label ?? MODULE_LABELS[code] ?? code;
+    return MODULE_LABELS[code] ?? code;
   }
   protected levelLabel(code: string): string {
-    return (
-      this.accessCatalog()?.levels.find((l) => l.code === code)?.label ??
-      this.levelOptions.find((l) => l.value === code)?.label ??
-      code
-    );
+    return this.levelOptions.find((l) => l.value === code)?.label ?? code;
   }
   protected overrideLabel(o: Override): string {
     return `${this.moduleLabel(o.module)} · ${this.levelLabel(o.level)}`;
@@ -699,12 +462,7 @@ export class UtilisateursPage implements OnInit, OnDestroy {
     this.created.set(null);
     request.subscribe({
       next: (r) => { this.busy.set(false); done?.(r); this.ok(success, closeDrawer); },
-      error: (e) => {
-        this.busy.set(false);
-        const message = e?.error?.message ? String(e.error.message) : error;
-        if (this.drawer() === 'add') this.addError.set(message);
-        else this.fail(message);
-      },
+      error: (e) => { this.busy.set(false); this.fail(e?.error?.message ? String(e.error.message) : error); },
     });
   }
 
@@ -716,8 +474,6 @@ export class UtilisateursPage implements OnInit, OnDestroy {
   }
   protected openApplication(a: Application): void {
     this.selectedKey.set(a.id);
-    this.appRoles.set([]);
-    this.appTeams.set([]);
     this.drawer.set('application');
   }
   protected openRequest(r: AccessRequest): void {
@@ -752,7 +508,6 @@ export class UtilisateursPage implements OnInit, OnDestroy {
     );
   }
   protected openAdd(): void {
-    this.addError.set('');
     this.drawer.set('add');
   }
   protected closeDrawer(): void {
@@ -764,196 +519,41 @@ export class UtilisateursPage implements OnInit, OnDestroy {
     else this.rejectApplication(event.row);
   }
 
-  /** Le mot de passe provisoire n'est affiché qu'un temps : il ne doit pas rester à l'écran. */
-  /** Méthodes d'authentification ouvertes côté serveur : le bouton n'apparaît que si l'envoi existe. */
-  protected readonly canSendLink = computed(() => this.authMethods()?.magicLink === true);
-
-  protected sendAccessLink(p: Person): void {
-    if (!p.userId) return;
-    this.run(
-      this.http.post(`/api/users/${p.userId}/send-access-link`, { surface: 'web' }),
-      'Lien envoyé à l’adresse du compte.',
-      'Envoi impossible.',
-    );
-  }
-
   private showCreated(email: string, r: Created): void {
     this.created.set({ email, password: r.provisionalPassword });
-    this.copied.set(false);
-    this.startHideCountdown();
-  }
-
-  private startHideCountdown(): void {
-    this.stopHideCountdown();
-    this.secondsLeft.set(CREATED_VISIBLE_SECONDS);
-    this.hideTimer = setInterval(() => {
-      const left = this.secondsLeft() - 1;
-      if (left <= 0) {
-        this.hideCreated();
-        return;
-      }
-      this.secondsLeft.set(left);
-    }, 1000);
-  }
-
-  private stopHideCountdown(): void {
-    if (this.hideTimer) clearInterval(this.hideTimer);
-    this.hideTimer = null;
-  }
-
-  protected hideCreated(): void {
-    this.stopHideCountdown();
-    this.created.set(null);
-  }
-
-  protected copyPassword(password: string): void {
-    const clipboard = globalThis.navigator?.clipboard;
-    if (!clipboard) return this.fail('Copie impossible : sélectionnez le mot de passe à la main.');
-    clipboard.writeText(password).then(
-      () => this.copied.set(true),
-      () => this.fail('Copie impossible : sélectionnez le mot de passe à la main.'),
-    );
-  }
-
-  /** Noeuds d'organigramme affiches en arbre dans les formulaires. */
-  protected readonly nodeOptions = computed(() => this.accessCatalog()?.organizationNodes ?? []);
-  /** Equipes sans commission : elles restent proposees a part de l'arbre. */
-  protected readonly otherTeams = computed(() => this.teams().filter((t) => !t.organizationKind));
-
-  /** Codes des equipes selectionnees, pour la selection de l'arbre. */
-  protected codesFor(ids: number[]): string[] {
-    return this.teams()
-      .filter((t) => ids.includes(t.id))
-      .map((t) => t.code);
-  }
-
-  private teamIdForCode(code: string): number | null {
-    return this.teams().find((t) => t.code === code)?.id ?? null;
-  }
-
-  protected toggleNewTeamByCode(code: string): void {
-    const id = this.teamIdForCode(code);
-    if (id !== null) this.toggleNewTeam(id);
-  }
-
-  protected toggleAppTeamByCode(code: string): void {
-    const id = this.teamIdForCode(code);
-    if (id !== null) this.toggleAppTeam(id);
-  }
-
-  /** Droits qu'apportent les commissions cochees : ce que la personne obtiendra sans role supplementaire. */
-  protected grantsFor(teamIds: number[]): { module: string; level: string; scope: string }[] {
-    const codes = new Set(
-      this.teams()
-        .filter((t) => teamIds.includes(t.id) && t.organizationKind)
-        .map((t) => t.code),
-    );
-    if (!codes.size) return [];
-    const seen = new Map<string, { module: string; level: string; scope: string }>();
-    for (const r of this.accessRules()) {
-      if (r.subjectKind !== 'ORG_NODE' || !codes.has(r.subjectKey)) continue;
-      const key = `${r.module}|${r.level}|${r.scope}`;
-      if (!seen.has(key)) seen.set(key, { module: r.module, level: r.level, scope: r.scope });
-    }
-    return [...seen.values()].sort((a, b) => this.moduleLabel(a.module).localeCompare(this.moduleLabel(b.module)));
-  }
-
-  protected scopeLabel(code: string): string {
-    return this.accessCatalog()?.scopes.find((s) => s.code === code)?.label ?? code;
-  }
-
-  protected toggleNewRole(code: string): void {
-    this.newRoles.update((list) => (list.includes(code) ? list.filter((c) => c !== code) : [...list, code]));
-  }
-
-  protected toggleNewTeam(id: number): void {
-    this.newTeams.update((list) => (list.includes(id) ? list.filter((t) => t !== id) : [...list, id]));
-  }
-
-  protected toggleAppRole(code: string): void {
-    this.appRoles.update((list) => (list.includes(code) ? list.filter((c) => c !== code) : [...list, code]));
-  }
-
-  protected toggleAppTeam(id: number): void {
-    this.appTeams.update((list) => (list.includes(id) ? list.filter((t) => t !== id) : [...list, id]));
   }
 
   protected addVolunteer(): void {
-    if (this.busy()) return;
-    this.addError.set('');
     const email = this.newEmail.trim();
-    if (!this.newFirst.trim() || !this.newLast.trim()) return this.addError.set('Prénom et nom obligatoires.');
-    if (this.newAccount && !email) return this.addError.set('Un e-mail est nécessaire pour créer le compte.');
-    this.addPending.set(true);
-    this.busy.set(true);
-    this.created.set(null);
-    this.http.post<Created>('/api/users/admin/volunteers', {
-      firstName: this.newFirst, lastName: this.newLast, email, phone: this.newPhone, createAccount: this.newAccount,
-      roleCodes: this.newRoles(), teamIds: this.newTeams(),
-    }).pipe(timeout({ first: VOLUNTEER_SAVE_TIMEOUT_MS })).subscribe({
-      next: (r) => {
-        this.addPending.set(false);
-        this.busy.set(false);
+    if (!this.newFirst.trim() || !this.newLast.trim()) return this.fail('Prénom et nom obligatoires.');
+    if (this.newAccount && !email) return this.fail('Un e-mail est nécessaire pour créer le compte.');
+    this.run(
+      this.http.post<Created>('/api/users/admin/volunteers', {
+        firstName: this.newFirst, lastName: this.newLast, email, phone: this.newPhone, createAccount: this.newAccount,
+      }),
+      'Bénévole ajouté.',
+      'Ajout impossible.',
+      (r) => {
         if (r.userId) this.showCreated(email, r);
         this.newFirst = this.newLast = this.newEmail = this.newPhone = '';
-        this.newRoles.set([]);
-        this.newTeams.set([]);
-        this.ok('Bénévole ajouté.', true);
       },
-      error: (e) => {
-        this.addPending.set(false);
-        this.busy.set(false);
-        this.addError.set(e instanceof TimeoutError || e?.status === 0 || e?.status === 504
-          ? VOLUNTEER_UNCONFIRMED
-          : e?.error?.message ? String(e.error.message) : 'Ajout impossible.');
-      },
-    });
+      true,
+    );
   }
 
   protected createAccount(p: Person): void {
     const email = (this.accountEmail() || p.email || '').trim();
     if (!p.volunteerId || !email) return this.fail('Un e-mail est nécessaire.');
-    this.run(this.http.post<Created>(`/api/users/admin/volunteers/${p.volunteerId}/account`, { email, roleCodes: p.roles }), 'Compte créé.', 'Création impossible.', (r) => this.showCreated(email, r), true);
+    this.run(this.http.post<Created>(`/api/users/admin/volunteers/${p.volunteerId}/account`, { email }), 'Compte créé.', 'Création impossible.', (r) => this.showCreated(email, r), true);
   }
 
   protected setActive(p: Person, isActive: boolean): void {
-    this.run(
-      this.http.patch(`/api/users/${p.userId}`, { isActive }),
-      isActive ? 'Compte réactivé.' : 'Compte désactivé.',
-      'Changement impossible.',
-      () => {
-        this.people.update((rows) => rows.map((row) => (row.id === p.id ? { ...row, isActive } : row)));
-        this.reload();
-      },
-    );
+    this.run(this.http.patch(`/api/users/${p.userId}`, { isActive }), isActive ? 'Compte réactivé.' : 'Compte désactivé.', 'Changement impossible.');
   }
 
-  /**
-   * Coche ou décoche un rôle. La liste locale est mise à jour tout de suite pour que
-   * la case suive le clic, puis la réponse du serveur confirme ou annule. Sans cela,
-   * la case reprenait sa valeur chargée et le clic semblait sans effet.
-   */
   protected setRole(p: Person, role: RoleOpt, checked: boolean): void {
-    if (!p.userId) return;
-    const previous = p.roles;
-    const roles = checked
-      ? [...new Set([...previous, role.code])]
-      : previous.filter((code) => code !== role.code);
-    this.people.update((rows) => rows.map((row) => (row.id === p.id ? { ...row, roles } : row)));
     const url = `/api/roles/users/${p.userId}/${role.id}`;
-    this.busy.set(true);
-    (checked ? this.http.post(url, {}) : this.http.delete(url)).subscribe({
-      next: () => {
-        this.busy.set(false);
-        this.ok(checked ? 'Rôle ajouté.' : 'Rôle retiré (appliqué à la prochaine connexion).');
-        this.reload();
-      },
-      error: (e) => {
-        this.busy.set(false);
-        this.people.update((rows) => rows.map((row) => (row.id === p.id ? { ...row, roles: previous } : row)));
-        this.fail(e?.error?.message ? String(e.error.message) : 'Changement de rôle impossible.');
-      },
-    });
+    this.run(checked ? this.http.post(url, {}) : this.http.delete(url), checked ? 'Rôle ajouté.' : 'Rôle retiré (appliqué à la prochaine connexion).', 'Changement de rôle impossible.');
   }
 
   protected grant(p: Person): void {
@@ -968,16 +568,7 @@ export class UtilisateursPage implements OnInit, OnDestroy {
   }
 
   protected approveApplication(a: Application): void {
-    this.run(
-      this.http.post<Created>(`/api/users/admin/applications/${a.id}/approve`, {
-        roleCodes: this.appRoles(),
-        teamIds: this.appTeams(),
-      }),
-      'Candidature validée.',
-      'Validation impossible.',
-      (r) => this.showCreated(a.email, r),
-      true,
-    );
+    this.run(this.http.post<Created>(`/api/users/admin/applications/${a.id}/approve`, {}), 'Candidature validée.', 'Validation impossible.', (r) => this.showCreated(a.email, r), true);
   }
   protected rejectApplication(a: Application): void {
     this.run(this.http.post(`/api/users/admin/applications/${a.id}/reject`, {}), 'Candidature refusée.', 'Action impossible.', undefined, true);

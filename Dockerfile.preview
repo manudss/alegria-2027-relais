@@ -5,10 +5,9 @@
 # et Render ne fait QUE tirer l'image GHCR et la demarrer : zero minute de build
 # sur les 500 minutes de pipeline gratuites partagees du workspace.
 #
-# Les migrations TypeORM ne sont PAS dans cette image ni dans son demarrage :
-# elles tournent dans le job "migrate" du workflow prod-deploy.yml AVANT le
-# declenchement du deploy Render. Un echec de migration bloque donc le deploy,
-# au lieu de faire tomber le service apres coup.
+# Le runtime ne contient pas le migrateur : le job de livraison produit une
+# seconde image depuis l'etape build. Le bootstrap valide la cible avant de
+# demarrer la nouvelle API ; l'image runtime ne migre jamais au demarrage.
 
 FROM node:24.15.0-bookworm-slim AS build
 WORKDIR /app
@@ -17,7 +16,8 @@ RUN npm ci
 COPY . .
 RUN npx nx build api --configuration production
 ENV WEB_API_URL=/api
-RUN npm run build:web
+ARG WEB_ORGANIZATION_PREVIEW_ORIGIN
+RUN WEB_ORGANIZATION_PREVIEW_ORIGIN="$WEB_ORGANIZATION_PREVIEW_ORIGIN" npm run build:web
 # Site public et appli mobile servis par la meme API sous /site/ et /m/ (un seul service Render gratuit).
 ENV SITE_API_URL=/api MOBILE_API_URL=/api
 RUN npm run build:site -- --base-href=/site/
@@ -33,6 +33,9 @@ COPY --from=build /app/dist/apps/family-portal ./dist/apps/family-portal
 COPY --from=build /app/dist/apps/web ./dist/apps/web
 COPY --from=build /app/dist/apps/site/browser ./dist/apps/site/browser
 COPY --from=build /app/dist/apps/mobile/browser ./dist/apps/mobile/browser
+# Les fichiers statiques sont lus par l'uid 1000 du conteneur : le build peut les produire
+# en 0600 selon l'umask de l'etape, ce qui rend app-config.json illisible (500 sur la page).
+RUN chmod -R a+rX /app/dist
 ENV WEB_STATIC_DIR=/app/dist/apps/web/browser
 ENV EXTRA_STATIC_MOUNTS=site=/app/dist/apps/site/browser,m=/app/dist/apps/mobile/browser
 # Render fournit PORT ; l'API ecoute dessus (defaut 3000 en local).

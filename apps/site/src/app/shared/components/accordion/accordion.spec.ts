@@ -1,3 +1,4 @@
+import { provideRouter } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
 import { Accordion } from './accordion';
 import { FaqItem } from '../../../core/models/content.models';
@@ -9,7 +10,10 @@ describe('Accordion', () => {
   ];
 
   async function createFixture() {
-    await TestBed.configureTestingModule({ imports: [Accordion] }).compileComponents();
+    await TestBed.configureTestingModule({
+      imports: [Accordion],
+      providers: [provideRouter([])],
+    }).compileComponents();
     const fixture = TestBed.createComponent(Accordion);
     fixture.componentRef.setInput('items', items);
     fixture.componentRef.setInput('idPrefix', 'test');
@@ -43,7 +47,10 @@ describe('Accordion', () => {
   });
 
   it('opens the item matching initialOpenId (deep-link via URL fragment)', async () => {
-    await TestBed.configureTestingModule({ imports: [Accordion] }).compileComponents();
+    await TestBed.configureTestingModule({
+      imports: [Accordion],
+      providers: [provideRouter([])],
+    }).compileComponents();
     const fixture = TestBed.createComponent(Accordion);
     fixture.componentRef.setInput('items', items);
     fixture.componentRef.setInput('idPrefix', 'test');

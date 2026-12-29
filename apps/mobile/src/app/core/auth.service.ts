@@ -1,7 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { catchError, finalize, map, of, switchMap, tap, throwError } from 'rxjs';
-import { AuthMethods, LoginCredentials, User } from '../models/models';
+import { catchError, finalize, map, of, tap } from 'rxjs';
+import { LoginCredentials, User } from '../models/models';
 import { AuthApiService } from '../services/api.services';
 
 /** Rôles ouvrant l'accès à « Mon espace » : miroir de READ_ROLES dans
@@ -12,58 +12,21 @@ export const MY_SPACE_ROLES = ['ADMIN', 'COORDINATOR', 'HEALTH', 'VOLUNTEERS', '
 export class AuthService {
   private readonly api = inject(AuthApiService);
   private readonly router = inject(Router);
-  private readonly tokenKey = 'allegria_access_token';
   private readonly userState = signal<User | null>(null);
   private readonly restoredState = signal(false);
   readonly currentUser = this.userState.asReadonly();
   readonly restored = this.restoredState.asReadonly();
   readonly isAuthenticated = computed(() => !!this.userState());
-  /** Méthodes confirmées par le serveur : l'écran n'affiche que celles qui marchent. */
-  readonly methods = signal<AuthMethods>({
-    password: true,
-    magicLink: false,
-    passwordReset: false,
-    google: false,
-    emailVerification: false,
-  });
-  loadMethods() {
-    return this.api.methods().pipe(
-      tap((methods) => this.methods.set(methods)),
-      catchError(() => of(null)),
-    );
-  }
-  requestMagicLink(email: string) {
-    return this.api.requestMagicLink(email);
-  }
-  requestPasswordReset(email: string) {
-    return this.api.requestPasswordReset(email);
-  }
-  completePasswordReset(newPassword: string) {
-    return this.api.completePasswordReset(newPassword);
-  }
-  startGoogle() {
-    return this.api.startGoogle();
-  }
-  resendVerification() {
-    return this.api.resendVerification();
-  }
   login(credentials: LoginCredentials) {
     return this.api.login(credentials).pipe(
-      switchMap(() => this.api.getCurrentUser()),
-      tap((user) => {
-        localStorage.removeItem(this.tokenKey);
+      tap(({ user }) => {
         this.setUser(user);
         this.restoredState.set(true);
-      }),
-      catchError((error) => {
-        this.clear();
-        return throwError(() => error);
       }),
     );
   }
   restoreSession() {
     if (this.restoredState()) return of(this.isAuthenticated());
-    localStorage.removeItem(this.tokenKey);
     return this.api.getCurrentUser().pipe(
       tap((user) => this.setUser(user)),
       map(() => true),
@@ -112,7 +75,6 @@ export class AuthService {
   }
 
   private clear() {
-    localStorage.removeItem(this.tokenKey);
     this.setUser(null);
   }
 }

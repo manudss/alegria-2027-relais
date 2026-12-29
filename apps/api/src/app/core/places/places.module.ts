@@ -10,6 +10,6 @@ import { PlacesService } from './places.service';
   imports: [AuthModule, TypeOrmModule.forFeature([Place, PlaceRoom, Volunteer, VolunteerTeam])],
   controllers: [PlacesController, PlaceOptionsController],
   providers: [PlacesService, GeocodingService],
-  exports: [PlacesService],
+  exports: [PlacesService, GeocodingService],
 })
 export class PlacesModule {}

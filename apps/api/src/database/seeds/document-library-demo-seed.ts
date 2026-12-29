@@ -1,3 +1,4 @@
+import { demoEmail } from './demo-email';
 import 'dotenv/config';
 import type { DataSource } from 'typeorm';
 import {
@@ -253,7 +254,7 @@ export const DEMO_DOCUMENT_LINKS: Array<{
  * sans reset).
  */
 export async function insertDocumentLibraryDemo(
-  dataSource: DataSource,
+  dataSource: Pick<DataSource, 'getRepository' | 'query'>,
 ): Promise<DocumentLibrarySeedResult> {
   const categoryRepository = dataSource.getRepository(DocumentCategory);
   const linkRepository = dataSource.getRepository(DocumentLink);
@@ -280,7 +281,7 @@ export async function insertDocumentLibraryDemo(
     }
   }
 
-  const admin = await userRepository.findOneBy({ email: 'admin@allegria.local' });
+  const admin = await userRepository.findOneBy({ email: demoEmail('admin') });
   const teamByCodePrefix = async (prefix: string): Promise<VolunteerTeam | null> =>
     (await teamRepository
       .createQueryBuilder('team')

@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { durableEndpointPair, isDurableAuthCanary } from '../app/core/auth/ovh-durable-auth';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModuleOptions } from '@nestjs/typeorm';
 import type { PostgresConnectionCredentialsOptions } from 'typeorm/driver/postgres/PostgresConnectionCredentialsOptions';
@@ -7,16 +8,12 @@ import { DataSource, DataSourceOptions } from 'typeorm';
 const numberFromEnvironment = (value: string | undefined, fallback: number): number =>
   value ? Number(value) : fallback;
 
-const strictDatabaseTls = (): boolean =>
-  process.env.ALEGRIA_PREPROD_STRICT_DB === 'true' ||
-  process.env.ALEGRIA_PRODUCTION_STRICT_DB === 'true';
-
 const sslFromEnvironment = (
   databaseUrl: string | undefined,
 ): PostgresConnectionCredentialsOptions['ssl'] =>
   // DB_SSL=false force la connexion sans TLS (PostgreSQL local du serveur de demo Oracle,
   // joint par son URL sur le reseau Docker). Sans cette valeur le comportement est inchange.
-  strictDatabaseTls()
+  process.env.ALEGRIA_PREPROD_STRICT_DB === 'true'
     ? { rejectUnauthorized: true }
     : process.env.DB_SSL === 'false'
       ? undefined
@@ -42,6 +39,9 @@ export const createTypeOrmOptions = (configService: ConfigService): TypeOrmModul
   const databaseUrl =
     configService.get<string>('DATABASE_URL') ?? configService.get<string>('NEON_DATABASE_URL');
 
+  if (isDurableAuthCanary() && (!durableEndpointPair(process.env, false) || databaseUrl !== process.env.DATABASE_URL)) {
+    throw new Error('OVH durable Auth: runtime target refused.');
+  }
   return {
     type: 'postgres',
     database: configService.get<string>('DB_NAME', 'mej_allegria'),
@@ -49,7 +49,7 @@ export const createTypeOrmOptions = (configService: ConfigService): TypeOrmModul
     password: configService.get<string>('DB_PASSWORD', 'mej_password'),
     autoLoadEntities: true,
     synchronize: false,
-    ...(strictDatabaseTls() ? { installExtensions: false } : {}),
+    ...(process.env.ALEGRIA_PREPROD_STRICT_DB === 'true' ? { installExtensions: false } : {}),
     ...createConnectionOptions(databaseUrl),
   };
 };
@@ -61,9 +61,7 @@ const migrationOptions: DataSourceOptions = {
   username: process.env.DB_USER ?? 'mej_user',
   password: process.env.DB_PASSWORD ?? 'mej_password',
   entities: ['apps/api/src/**/*.entity.ts'],
-  // Timestamped migrations only; test modules must never load in the CLI.
-  migrations: ['apps/api/src/database/migrations/[0-9]*.ts'],
-  ...(process.env.ALEGRIA_PRODUCTION_STRICT_DB === 'true' ? { installExtensions: false } : {}),
+  migrations: ['apps/api/src/database/migrations/*.ts'],
   synchronize: false,
   ...createConnectionOptions(
     process.env.DATABASE_URL_DIRECT ?? process.env.DATABASE_URL ?? process.env.NEON_DATABASE_URL,

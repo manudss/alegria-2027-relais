@@ -1,10 +1,26 @@
 import type { ExpectedGroupsPage } from './features/access-reporting/expected-groups.page';
 import { Route } from '@angular/router';
 import { authGuard } from './core/auth.guard';
+import { dbAwakeGuard } from './core/db-awake.guard';
 import { roleGuard } from './core/role.guard';
 import { Layout } from './layout';
+import { volunteerOrganizationPreviewGuard } from './features/volunteer-organization/volunteer-organization-preview.guard';
 
 export const appRoutes: Route[] = [
+  {
+    path: 'recette-annuaire',
+    title: 'Recette fictive de l’annuaire',
+    canMatch: [volunteerOrganizationPreviewGuard],
+    loadComponent: () =>
+      import('./features/volunteer-organization/volunteer-organization-preview').then(
+        (m) => m.VolunteerOrganizationPreview,
+      ),
+  },
+  {
+    path: 'attente',
+    title: 'Base en réveil',
+    loadComponent: () => import('./features/db-wake/db-wake.page').then((m) => m.DbWakePage),
+  },
   {
     path: 'login',
     title: 'Connexion',
@@ -13,10 +29,9 @@ export const appRoutes: Route[] = [
   {
     path: '',
     component: Layout,
-    canActivate: [authGuard],
+    canActivate: [dbAwakeGuard, authGuard],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'accueil' },
-      { path: 'visio', title: 'Visio Alegria', loadComponent: () => import('./features/visio/visio.page').then(m => m.VisioPage) },
       // Dans le shell : l'écran « Accès refusé » ne couvre que la zone de page, header et menu restent.
       {
         path: 'unauthorized',
@@ -118,6 +133,26 @@ export const appRoutes: Route[] = [
         data: { roles: ['ADMIN', 'COORDINATOR', 'HEALTH', 'VOLUNTEERS', 'LOGISTICS', 'VIEWER'] },
         loadComponent: () =>
           import('./features/volunteer-teams/volunteer-teams').then((m) => m.VolunteerTeamsPage),
+      },
+      {
+        path: 'archives',
+        title: 'Archives des listes',
+        loadComponent: () =>
+          import('./features/archives/archives.page').then((m) => m.ArchivesPage),
+      },
+      {
+        path: 'commissions',
+        title: 'Annuaire des commissions',
+        loadComponent: () =>
+          import('./features/commissions/commissions.page').then((m) => m.CommissionsPage),
+      },
+      {
+        path: 'listes-diffusion',
+        title: 'Listes de diffusion',
+        canActivate: [roleGuard],
+        data: { roles: ['ADMIN', 'COORDINATOR'] },
+        loadComponent: () =>
+          import('./features/mailing-lists/mailing-lists.page').then((m) => m.MailingListsPage),
       },
       {
         path: 'missions-benevoles',

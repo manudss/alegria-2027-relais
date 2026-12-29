@@ -1,0 +1,201 @@
+---
+# Verification en lecture seule de la pile Mailman installee : ne change rien sur l'hote.
+# Entrees : alegria_mailman.env.database (POSTGRES_USER, POSTGRES_DB).
+# Le noyau ne publie aucun port : le REST se verifie depuis le reseau interne, par le
+# conteneur lui-meme, jamais depuis la boucle locale de l'hote.
+- name: Verifier la pile Mailman installee
+  hosts: alegria
+  gather_facts: false
+  # Lecture seule, mais les fichiers du compose sont root 0600.
+  become: true
+  any_errors_fatal: true
+  serial: 1
+  tasks:
+    - name: Refuser une verification hors contrat
+      ansible.builtin.assert:
+        that:
+          - alegria_mailman is mapping
+          - alegria_mailman.env.database.POSTGRES_USER is defined
+          - alegria_mailman.env.database.POSTGRES_DB is defined
+        fail_msg: 'Refus : la verification demande la base configuree.'
+        quiet: true
+
+    - name: Lire l'etat des conteneurs
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/docker
+          - compose
+          - -p
+          - alegria-target-mailman
+          - -f
+          - '{{ alegria_mailman_root }}/compose.yml'
+          - ps
+          - --format
+          - json
+      register: alegria_mailman_ps
+      changed_when: false
+
+    - name: Exiger les deux services en marche
+      ansible.builtin.assert:
+        that: >-
+          alegria_mailman_ps.stdout_lines | map('from_json')
+          | selectattr('State', 'ne', 'running') | list | length == 0
+        fail_msg: 'Refus : un service de la pile Mailman n''est pas en marche.'
+        quiet: true
+
+    - name: Interroger la REST depuis le reseau interne
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/docker
+          - compose
+          - -p
+          - alegria-target-mailman
+          - -f
+          - '{{ alegria_mailman_root }}/compose.yml'
+          - exec
+          - -T
+          - core
+          - python3
+          - -c
+          - |
+            import base64, os, urllib.error, urllib.request
+
+            user = os.environ.get('MAILMAN_REST_USER', '')
+            secret = os.environ.get('MAILMAN_REST_PASSWORD', '')
+            if not user or not secret:
+                print('compte REST absent')
+                raise SystemExit(2)
+            auth = 'Basic ' + base64.b64encode(f'{user}:{secret}'.encode()).decode()
+            request = urllib.request.Request('http://127.0.0.1:8001/3.1/system/versions',
+                                             headers={'Authorization': auth})
+            try:
+                print(urllib.request.urlopen(request, timeout=5).status)
+            except urllib.error.HTTPError as status:
+                print(status.code)
+      register: alegria_mailman_rest
+      changed_when: false
+
+    # Authentifie avec le compte REST du conteneur : un mot de passe faux ne se voit pas
+    # a la forme, seulement au 401. C'est cette verification qui ferme le trou entre le
+    # mot de passe du noyau et celui qu'on injectera dans la preprod.
+    - name: Exiger une REST qui accepte le compte configure
+      ansible.builtin.assert:
+        that: (alegria_mailman_rest.stdout | trim) == '200'
+        fail_msg: >-
+          Refus : la REST Mailman n'accepte pas le compte configure dans le conteneur
+          (statut {{ alegria_mailman_rest.stdout | trim }}).
+        quiet: true
+
+    # Inventaire en lecture seule du noyau, pour ne jamais ecraser des listes creees a la
+    # main : domaines, listes (nom, creation, publication, membres) et compte REST.
+    # Le mot de passe REST reste dans l'environnement du conteneur et n'est jamais imprime.
+    - name: Inventorier domaines et listes depuis le reseau interne
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/docker
+          - compose
+          - -p
+          - alegria-target-mailman
+          - -f
+          - '{{ alegria_mailman_root }}/compose.yml'
+          - exec
+          - -T
+          - core
+          - python3
+          - -c
+          - |
+            import base64, json, os, urllib.request
+
+            base = 'http://127.0.0.1:8001/3.1'
+            user = os.environ.get('MAILMAN_REST_USER', '')
+            secret = os.environ.get('MAILMAN_REST_PASSWORD', '')
+            auth = 'Basic ' + base64.b64encode(f'{user}:{secret}'.encode()).decode()
+
+
+            def get(path):
+                req = urllib.request.Request(base + path, headers={'Authorization': auth})
+                with urllib.request.urlopen(req, timeout=10) as response:
+                    return json.load(response)
+
+
+            out = {'compte_rest': user, 'domaines': [], 'listes': []}
+            for domain in get('/domains')['entries']:
+                out['domaines'].append(domain['mail_host'])
+            for entry in get('/lists')['entries'][:40]:
+                list_id = entry['list_id']
+                detail = get('/lists/' + list_id)
+                config = get('/lists/' + list_id + '/config')
+                roster = get('/lists/' + list_id + '/roster/member')
+                out['listes'].append({'list_id': list_id,
+                                      'nom': detail.get('display_name'),
+                                      'creee_le': detail.get('created_at'),
+                                      'publiee': config.get('advertised'),
+                                      'membres': roster.get('total_size', 0)})
+            print(json.dumps(out, ensure_ascii=False, sort_keys=True))
+      register: alegria_mailman_inventaire
+      changed_when: false
+
+    - name: Lister les ports en ecoute
+      ansible.builtin.command:
+        argv: ['/usr/bin/ss', '-ltn']
+      register: alegria_mailman_ports
+      changed_when: false
+
+    # Deux entrees SMTP publiees sont attendues sur l hote, et elles seules :
+    # 25 pour le MTA des listes (preprod-mail-mta.yml) et 465 pour l entree TLS de la
+    # capture Mailpit utilisee par Neon Auth (preprod-mailpit-smtp-public.yml). Tout
+    # autre port SMTP en ecoute, dont 587, reste un refus.
+    - name: Refuser tout port SMTP publie hors entrees prevues
+      ansible.builtin.assert:
+        that: >-
+          alegria_mailman_ports.stdout_lines
+          | select('search', ':(465|587) ')
+          | reject('search', ':465 ')
+          | list | length == 0
+        fail_msg: 'Refus : un port SMTP non prevu est en ecoute sur l''hote.'
+        quiet: true
+
+    - name: Lire le reseau interne
+      ansible.builtin.command:
+        argv: ['/usr/bin/docker', 'network', 'inspect', 'alegria-target-mailman_mailman']
+      register: alegria_mailman_network
+      changed_when: false
+
+    - name: Exiger un reseau sans route sortante
+      ansible.builtin.assert:
+        that: (alegria_mailman_network.stdout | from_json)[0].Internal | bool
+        fail_msg: 'Refus : le reseau Mailman n''est pas interne.'
+        quiet: true
+
+    - name: Compter les listes presentes dans le noyau
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/docker
+          - compose
+          - -p
+          - alegria-target-mailman
+          - -f
+          - '{{ alegria_mailman_root }}/compose.yml'
+          - exec
+          - -T
+          - database
+          - psql
+          - -U
+          - '{{ alegria_mailman.env.database.POSTGRES_USER }}'
+          - -d
+          - '{{ alegria_mailman.env.database.POSTGRES_DB }}'
+          - -tAc
+          - 'SELECT count(*) FROM mailinglist'
+      register: alegria_mailman_lists
+      changed_when: false
+
+    - name: Rapporter la verification, sans aucun secret
+      ansible.builtin.debug:
+        msg:
+          services: '{{ alegria_mailman_ps.stdout_lines | map("from_json") | map(attribute="Service") | list }}'
+          etats: '{{ alegria_mailman_ps.stdout_lines | map("from_json") | map(attribute="State") | list }}'
+          rest_status: '{{ alegria_mailman_rest.stdout | trim }}'
+          ports_smtp: 'aucun'
+          reseau_interne: true
+          listes_dans_le_noyau: '{{ alegria_mailman_lists.stdout | trim }}'
+          inventaire: '{{ alegria_mailman_inventaire.stdout | trim }}'

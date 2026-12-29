@@ -1,0 +1,298 @@
+.yj-who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: clamp(2rem, 5vw, 4rem);
+  align-items: center;
+}
+
+.yj-who__text {
+  flex: 1 1 26rem;
+
+  .j-lead {
+    margin: 1rem 0 0;
+  }
+}
+
+.yj-who__note {
+  margin-inline: 0;
+  text-align: start;
+}
+
+.yj-ages {
+  flex: 1 1 28rem;
+  margin: 0;
+
+  figcaption {
+    margin-top: 1rem;
+    font-size: 0.95rem;
+    line-height: 1.5;
+    color: var(--j-text);
+  }
+}
+
+.yj-ages__band {
+  position: relative;
+  height: 6rem;
+  border-radius: 1.6rem;
+  overflow: hidden;
+
+  b {
+    font-family: var(--j-font-display);
+    font-size: 2rem;
+    line-height: 1;
+  }
+
+  span span {
+    font-size: 0.95rem;
+  }
+}
+
+.yj-ages__es,
+.yj-ages__ta {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.2rem;
+  transform-origin: left;
+}
+
+.yj-ages__es {
+  padding-left: calc(50% + 1.6rem);
+  background: var(--j-ink);
+  color: var(--j-cream);
+
+  b {
+    color: var(--j-amber);
+  }
+}
+
+/* La frontière TA / ES est en biais : de 15 ans en haut à 14 ans en bas. */
+.yj-ages__ta {
+  padding-left: 1.4rem;
+  background: var(--j-raspberry-deep);
+  color: #fff;
+  clip-path: polygon(0 0, 50% 0, 33.333% 100%, 0 100%);
+}
+
+.yj-ages__slant {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+
+  line {
+    stroke: var(--j-amber);
+    stroke-width: 4;
+    stroke-dasharray: 10 7;
+  }
+}
+
+.yj-ages__brace {
+  display: block;
+  width: 16.667%;
+  height: 0.6rem;
+  margin: 0.35rem 0 0 33.333%;
+  border: 3px solid var(--j-amber);
+  border-top: 0;
+  border-radius: 0 0 0.5rem 0.5rem;
+}
+
+.yj-ages__ticks {
+  display: flex;
+  justify-content: space-between;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--j-font-display);
+  font-weight: 900;
+  font-size: clamp(1.2rem, 2.4vw, 1.6rem);
+
+  li {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 0;
+
+    &::before {
+      content: '';
+      width: 3px;
+      height: 0.8rem;
+      margin-bottom: 0.25rem;
+      background: currentColor;
+    }
+  }
+}
+
+.yj-ages__hand {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-weight: 700;
+}
+
+.is-visible {
+  .yj-ages__es {
+    animation: jy-band 0.9s ease 0.2s backwards;
+  }
+
+  .yj-ages__ta {
+    animation: jy-band 0.9s ease 0.5s backwards;
+  }
+
+  .yj-ages__slant,
+  .yj-ages__brace {
+    animation: j-rise 0.6s ease 1.3s backwards;
+  }
+
+  .yj-ages__ticks li {
+    animation: j-rise 0.5s ease calc(0.4s + var(--i) * 0.08s) backwards;
+  }
+}
+
+.reveal-pending:not(.is-visible) {
+  .yj-ages__es,
+  .yj-ages__ta,
+  .yj-ages__slant,
+  .yj-ages__brace,
+  .yj-ages__ticks li {
+    opacity: 0;
+  }
+}
+
+@keyframes jy-band {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.yj-steps {
+  padding-top: 1rem;
+
+  .jp-card {
+    padding-top: 2rem;
+  }
+}
+
+.yj-steps__num {
+  position: absolute;
+  top: -1.4rem;
+  right: 1.4rem;
+}
+
+.yj-dossier {
+  padding-top: 0;
+}
+
+.yj-prep {
+  display: flex;
+  flex-wrap: wrap;
+  gap: clamp(2rem, 4vw, 3.5rem);
+  align-items: flex-start;
+  padding-top: 0;
+}
+
+.yj-prep__card {
+  flex: 1 1 26rem;
+}
+
+.yj-h2 {
+  margin: 0.2rem 0 1.2rem;
+  font-family: var(--j-font-display);
+  font-weight: 900;
+  font-size: clamp(1.6rem, 3vw, 2.2rem);
+  line-height: 1.1;
+}
+
+.yj-small {
+  margin-top: 1.2rem !important;
+  font-size: 0.9rem;
+}
+
+.yj-trip {
+  flex: 1 1 24rem;
+
+  p {
+    line-height: 1.6;
+  }
+
+  a {
+    text-decoration: underline;
+  }
+}
+
+.yj-road {
+  position: relative;
+  height: 7.5rem;
+  margin: 1.25rem 0;
+  border: 3px solid var(--j-ink);
+  border-radius: 1.5rem;
+  background: linear-gradient(to bottom, #fde7b0 70%, #f9d27a 70%);
+  overflow: hidden;
+
+  &::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 1.4rem;
+    border-top: 3px dashed var(--j-ink);
+  }
+}
+
+.yj-road__from,
+.yj-road__to {
+  position: absolute;
+  top: 0.8rem;
+  font-size: 1.3rem;
+  color: var(--j-ink);
+  transform: none;
+}
+
+.yj-road__from {
+  left: 1rem;
+}
+
+.yj-road__to {
+  right: 1rem;
+  color: var(--j-raspberry-deep);
+}
+
+.yj-road__bus {
+  position: absolute;
+  bottom: 0.9rem;
+  left: 38%;
+  width: 7rem;
+
+  rect {
+    fill: var(--j-raspberry);
+    stroke: var(--j-ink);
+    stroke-width: 3;
+  }
+
+  .w {
+    fill: var(--j-cream);
+    stroke-width: 2;
+  }
+
+  circle {
+    fill: var(--j-ink);
+  }
+}
+
+.is-visible .yj-road__bus {
+  animation: jy-drive 3.5s cubic-bezier(0.4, 0, 0.2, 1) 0.4s backwards;
+}
+
+@keyframes jy-drive {
+  from {
+    left: -8rem;
+  }
+}
+
+.yj-cta-small {
+  max-width: 44rem;
+  margin: 1.2rem auto 0;
+  font-size: 0.95rem;
+}

@@ -6,12 +6,11 @@ import { NavigationCancel, NavigationEnd, NavigationError, Router, RouterOutlet 
 import { TuiRoot } from '@taiga-ui/core';
 import { filter, map } from 'rxjs';
 import { LoadingSkeletonComponent } from './shared/loading-skeleton.component';
-import { EmailVerificationBannerComponent } from './features/auth/email-verification-banner';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, TuiRoot, AppearanceToggle, LoadingSkeletonComponent, EmailVerificationBannerComponent],
+  imports: [RouterOutlet, TuiRoot, AppearanceToggle, LoadingSkeletonComponent],
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })

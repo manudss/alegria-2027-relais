@@ -1,17 +1,95 @@
-<app-hero
-  [compact]="true"
-  eyebrow="Participer"
-  title="Comment participer à Alegria 2027 ?"
-  subtitle="Chacun a une place dans ce rassemblement : trouvez le parcours qui vous correspond."
-/>
+<div class="joie">
+  <app-insert-hero
+    tone="pink"
+    eyebrow="Participer · chacun a sa place"
+    insert="leur façon de vivre"
+  >
+    <p>
+      Jeune, famille, animateur, bénévole, responsable diocésain ou simple curieux : trouvez le
+      parcours qui vous correspond.
+    </p>
+    <div class="jp-actions">
+      <a class="j-pill-btn j-pill-btn--ink" [routerLink]="[]" fragment="trouver"
+        >Trouver mon parcours</a
+      >
+    </div>
+  </app-insert-hero>
 
-<section class="container section">
-  <div class="card-grid">
-    @for (profile of profiles; track profile.id) {
-      <app-info-card [title]="profile.title">
+  <section id="trouver" class="j-section" aria-labelledby="finder-heading">
+    <div class="jp-head">
+      <p class="j-script">deux questions, pas plus</p>
+      <h2 id="finder-heading" class="j-display">Quel est <em>ton parcours</em>&nbsp;?</h2>
+    </div>
+    <div class="pa-finder">
+      <fieldset class="pa-q">
+        <legend>1. Tu as entre 12 et 18 ans&nbsp;?</legend>
+        <div class="pa-options">
+          <label class="pa-option">
+            <input
+              type="radio"
+              name="pa-age"
+              [checked]="age() === 'jeune'"
+              (change)="setAge('jeune')"
+            />
+            Oui, j’ai entre 12 et 18 ans
+          </label>
+          <label class="pa-option">
+            <input
+              type="radio"
+              name="pa-age"
+              [checked]="age() === 'adulte'"
+              (change)="setAge('adulte')"
+            />
+            Non, je suis adulte
+          </label>
+        </div>
+      </fieldset>
+      @if (age() === 'adulte') {
+      <fieldset class="pa-q pa-q--in">
+        <legend>2. Tu veux plutôt…</legend>
+        <div class="pa-options">
+          @for (w of wishes; track w.id) {
+          <label class="pa-option">
+            <input
+              type="radio"
+              name="pa-wish"
+              [checked]="wish() === w.id"
+              (change)="wish.set(w.id)"
+            />
+            {{ w.label }}
+          </label>
+          }
+        </div>
+      </fieldset>
+      }
+      <p class="pa-result" role="status">
+        @if (suggestion()) { Ton parcours : <strong>{{ suggestedTitle() }}</strong>. Il est mis en
+        avant ci-dessous.
+        <button type="button" class="pa-reset" (click)="reset()">Recommencer</button>
+        }
+      </p>
+    </div>
+
+    <ul
+      class="jp-grid pa-profiles"
+      appReveal
+      style="--jp-min: 19rem"
+      aria-label="Tous les parcours"
+    >
+      @for (profile of profiles; track profile.id; let i = $index) {
+      <li
+        class="jp-card pa-profile rv"
+        [class.pa-profile--hit]="suggestion() === profile.id"
+        [class.pa-profile--dim]="suggestion() && suggestion() !== profile.id"
+        [style.--rv-delay]="i * 0.1 + 's'"
+      >
+        <h3>{{ profile.title }}</h3>
         <p>{{ profile.description }}</p>
-        <a class="btn btn-primary" [routerLink]="profile.ctaLink">{{ profile.ctaLabel }}</a>
-      </app-info-card>
-    }
-  </div>
-</section>
+        <a class="j-pill-btn j-pill-btn--ink pa-cta" [routerLink]="profile.ctaLink"
+          >{{ profile.ctaLabel }}</a
+        >
+      </li>
+      }
+    </ul>
+  </section>
+</div>

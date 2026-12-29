@@ -15,7 +15,7 @@ import { PublicProgramController } from '../program/public-program.controller';
 import { RolesController } from './roles.controller';
 import { UsersController } from './users.controller';
 import { AuthController } from './auth.controller';
-import { ToolSsoController } from './tool-sso.controller';
+import { MailmanArchiveController } from '../mailing-lists/mailman-archive.controller';
 import { GlobalAuthGuard } from './global-auth.guard';
 import { AuthTokenGuard } from './auth-token.guard';
 import { IS_PUBLIC_KEY } from './public.decorator';
@@ -43,7 +43,6 @@ const routesOf = (controller: Ctor) =>
 const all: Ctor[] = [
   AppController,
   AuthController,
-  ToolSsoController,
   UsersController,
   RolesController,
   ParticipantsController,
@@ -54,10 +53,11 @@ const all: Ctor[] = [
   PublicVolunteerApplicationsController,
   ProgramController,
   PublicProgramController,
+  MailmanArchiveController,
 ];
 
 describe('public routes allow-list', () => {
-  it('only exposes the expected health, auth, tool handoff, registration and program routes', () => {
+  it('only exposes the expected health, auth, public registration and published program routes', () => {
     const publicRoutes = all
       .flatMap(routesOf)
       .filter((r) => r.isPublic)
@@ -70,26 +70,21 @@ describe('public routes allow-list', () => {
         'GET /health',
         'POST /auth/login',
         'POST /auth/logout',
-        'GET /auth/methods',
-        'POST /auth/magic-link/request',
-        'GET /auth/magic-link/callback/:surface',
+        'GET /auth/test-account',
+        'POST /auth/test-account/signup',
+        'POST /auth/test-account/login',
+        'POST /auth/test-account/logout',
+        'GET /auth/email-options',
         'POST /auth/password-reset/request',
         'GET /auth/password-reset/callback/:surface',
         'POST /auth/password-reset/complete',
-        'POST /auth/social/start',
-        'GET /auth/social/callback/:surface',
-        'GET /auth/verify-email/callback/:surface',
-        'GET /auth/invite/callback/:surface',
-        'GET /sso/team/login',
-        'POST /sso/team/login',
-        'GET /sso/team/consent',
-        'POST /sso/team/consent',
-        'POST /sso/team/entitlements/nextcloud',
-        'POST /sso/team/entitlements/mailpit',
+        'POST /auth/magic-link/request',
+        'GET /auth/magic-link/callback/:surface',
         'POST /public/host-family-registrations',
         'POST /public/participant-registrations',
         'POST /public/volunteer-applications',
         'GET /public/program/:date',
+        'POST /mailing-lists/archive',
       ].sort(),
     );
   });
@@ -111,21 +106,21 @@ describe('public routes allow-list', () => {
 });
 
 describe('GlobalAuthGuard', () => {
-  const contextFor = (handler: object, controller: object, authorization?: string) =>
+  const contextFor = (handler: object, controller: object, cookie?: string) =>
     ({
       getHandler: () => handler,
       getClass: () => controller,
-      switchToHttp: () => ({ getRequest: () => ({ headers: { authorization } }) }),
+      switchToHttp: () => ({ getRequest: () => ({ headers: { cookie }, method: 'GET' }), getResponse: () => ({ setHeader: () => undefined }) }),
     }) as never;
 
   const resolver = (user: unknown) =>
-    new AuthTokenGuard({ resolveToken: async () => user } as never);
+    new AuthTokenGuard({ resolveSession: async () => user } as never);
 
   it('rejects a protected route without a token', async () => {
     const guard = new GlobalAuthGuard(reflector, resolver(null));
     const handler = ParticipantsController.prototype.search;
     await expect(guard.canActivate(contextFor(handler, ParticipantsController))).rejects.toThrow(
-      'Token manquant',
+      'Session manquante',
     );
   });
 
@@ -133,15 +128,15 @@ describe('GlobalAuthGuard', () => {
     const guard = new GlobalAuthGuard(reflector, resolver(null));
     const handler = ParticipantsController.prototype.search;
     await expect(
-      guard.canActivate(contextFor(handler, ParticipantsController, 'Bearer nope')),
-    ).rejects.toThrow('Token invalide');
+      guard.canActivate(contextFor(handler, ParticipantsController, '__Secure-neon-auth.session_token=nope')),
+    ).rejects.toThrow('Session invalide');
   });
 
   it('accepts a valid token', async () => {
     const guard = new GlobalAuthGuard(reflector, resolver({ id: 1, email: 'a', roles: [] }));
     const handler = ParticipantsController.prototype.search;
     await expect(
-      guard.canActivate(contextFor(handler, ParticipantsController, 'Bearer ok')),
+      guard.canActivate(contextFor(handler, ParticipantsController, '__Secure-neon-auth.session_token=ok')),
     ).resolves.toBe(true);
   });
 

@@ -1,3 +1,4 @@
+import { assertIdentityWritesEnabled } from './ovh-durable-auth';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -16,6 +17,7 @@ export class RolesService {
   ) {}
 
   create(dto: CreateRoleDto): Promise<Role> {
+    assertIdentityWritesEnabled();
     const role = this.rolesRepository.create({
       code: dto.code.trim().toUpperCase(),
       label: dto.label,
@@ -29,6 +31,7 @@ export class RolesService {
   }
 
   async assignRole(userId: number, roleId: number): Promise<UserRole> {
+    assertIdentityWritesEnabled();
     const user = await this.usersRepository.findOneBy({ id: userId });
     const role = await this.rolesRepository.findOneBy({ id: roleId });
 
@@ -39,11 +42,6 @@ export class RolesService {
     if (!role) {
       throw new NotFoundException(`Role ${roleId} introuvable`);
     }
-
-    // Déjà attribué : on renvoie l'affectation existante au lieu d'échouer sur la clé
-    // primaire. Deux clics rapides ne doivent pas produire une erreur.
-    const existing = await this.userRolesRepository.findOneBy({ userId: user.id, roleId: role.id });
-    if (existing) return existing;
 
     const link = this.userRolesRepository.create({
       user,
@@ -56,6 +54,7 @@ export class RolesService {
   }
 
   async unassignRole(userId: number, roleId: number): Promise<void> {
+    assertIdentityWritesEnabled();
     const link = await this.userRolesRepository.findOneBy({ userId, roleId });
 
     if (!link) {

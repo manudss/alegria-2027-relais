@@ -37,7 +37,6 @@ import {
   ProposeJeunesRepartitionResult,
   HostFamily,
   HostFamilyPayload,
-  AuthMethods,
   LoginCredentials,
   LoginResponse,
   Participant,
@@ -215,6 +214,13 @@ export class VolunteerTagsApiService {
 @Injectable({ providedIn: 'root' })
 export class VolunteerTeamsApiService extends CrudApi<VolunteerTeam, VolunteerTeamPayload> {
   protected readonly path = '/api/volunteer-teams';
+
+  /** Personnes rattachees a un noeud, pour l'ecran de gestion. */
+  members(id: number) {
+    return this.http.get<import('../models/models').VolunteerTeamMember[]>(
+      `/api/volunteer-teams/${id}/members`,
+    );
+  }
 
   /** Organigramme des equipes avec leur commission de rattachement. */
   organization() {
@@ -649,29 +655,24 @@ export class AuthApiService {
   login(credentials: LoginCredentials) {
     return this.http.post<LoginResponse>('/api/auth/login', credentials);
   }
-  logout() {
-    return this.http.post<void>('/api/auth/logout', {});
+  emailOptions() {
+    return this.http.get<{ enabled: boolean }>('/api/auth/email-options');
   }
-  getCurrentUser() {
-    return this.http.get<User>('/api/users/me');
+
+  requestAuthMail(kind: 'magic-link' | 'password-reset', email: string, surface: 'web' | 'mobile') {
+    return this.http.post<void>(`/api/auth/${kind}/request`, { email, surface });
   }
-  methods() {
-    return this.http.get<AuthMethods>('/api/auth/methods');
-  }
-  requestMagicLink(email: string) {
-    return this.http.post<void>('/api/auth/magic-link/request', { email, surface: 'web' });
-  }
-  requestPasswordReset(email: string) {
-    return this.http.post<void>('/api/auth/password-reset/request', { email, surface: 'web' });
-  }
+
   completePasswordReset(newPassword: string) {
     return this.http.post<void>('/api/auth/password-reset/complete', { newPassword });
   }
-  startGoogle() {
-    return this.http.post<{ url: string }>('/api/auth/social/start', { surface: 'web' });
+
+  logout() {
+    return this.http.post<void>('/api/auth/logout', {});
   }
-  resendVerification() {
-    return this.http.post<void>('/api/auth/verify-email/resend', { surface: 'web' });
+
+  getCurrentUser() {
+    return this.http.get<User>('/api/users/me');
   }
 }
 
@@ -1076,4 +1077,107 @@ export class FamilyRegistrationsApiService {
       responseType: 'blob',
     });
   }
+}
+
+/** Listes de diffusion : configuration et état, calculés côté serveur. */
+@Injectable({ providedIn: 'root' })
+export class MailingListsApiService {
+  private readonly http = inject(HttpClient);
+
+  overview() {
+    return this.http.get<import('../models/models').MailingListOverview>('/api/mailing-lists');
+  }
+
+  update(
+    id: number,
+    payload: {
+      policy?: string;
+      audience?: string;
+      includeManagersInAudience?: boolean;
+      weeklyDigestEnabled?: boolean;
+    },
+  ) {
+    return this.http.patch<{ id: number }>('/api/mailing-lists/' + id, payload);
+  }
+
+  setEnabled(id: number, enabled: boolean) {
+    return this.http.post<{ id: number; enabled: boolean }>(
+      '/api/mailing-lists/' + id + '/activation',
+      { enabled },
+    );
+  }
+
+  create(teamId: number) {
+    return this.http.post<{ id: number; localPart: string }>('/api/mailing-lists', { teamId });
+  }
+
+  installReference() {
+    return this.http.post<{ created: number }>('/api/mailing-lists/reference', {});
+  }
+
+  /** Demande une synchronisation, ou une reconstruction complete des listes ouvertes. */
+  requestSync(mode: 'sync' | 'recreate') {
+    return this.http.post<{ runId: number; lists: number }>(
+      '/api/mailing-lists/' + (mode === 'sync' ? 'sync' : 'recreate'),
+      {},
+    );
+  }
+
+  /** Mes listes et mon choix : immediat, recapitulatif quotidien, ou parti. */
+  mine() {
+    return this.http.get<import('../models/models').MyMailingLists>('/api/mailing-lists/mine');
+  }
+
+  /** Fils d'archives d'une liste, puis messages d'un fil. Membres de la liste seulement. */
+  archiveThreads(id: number) {
+    return this.http.get<import('../models/models').MailingListArchiveThread[]>(
+      '/api/mailing-lists/' + id + '/archives',
+    );
+  }
+
+  archiveThread(id: number, threadId: string) {
+    return this.http.get<import('../models/models').MailingListArchiveMessage[]>(
+      '/api/mailing-lists/' + id + '/archives/' + encodeURIComponent(threadId),
+    );
+  }
+
+  /** Annuaire des commissions : adresses des listes par noeud, sans donnee personnelle. */
+  directory() {
+    return this.http.get<import('../models/models').MailingListDirectory>(
+      '/api/mailing-lists/directory',
+    );
+  }
+
+  /** Inscription reelle d'une liste dans Mailman (noms et adresses, ADMIN seulement). */
+  members(id: number) {
+    return this.http.get<import('../models/models').MailingListMembers>(
+      '/api/mailing-lists/' + id + '/members',
+    );
+  }
+
+  /** Etat reel de la boucle : dernier passage, retard, dernieres executions. */
+  syncStatus() {
+    return this.http.get<MailingListSyncState>('/api/mailing-lists/runs');
+  }
+}
+
+export interface MailingListSyncRun {
+  id: number;
+  mode: string;
+  status: string;
+  requestedAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  listsTotal: number;
+  listsDone: number;
+  errorCode: string | null;
+}
+
+export interface MailingListSyncState {
+  enabled: boolean;
+  intervalSeconds: number;
+  lastPassAt: string | null;
+  lastStatus: string | null;
+  stale: boolean;
+  runs: MailingListSyncRun[];
 }

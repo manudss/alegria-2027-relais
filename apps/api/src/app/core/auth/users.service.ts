@@ -1,14 +1,12 @@
+import { assertIdentityWritesEnabled } from './ovh-durable-auth';
 import { randomBytes } from 'node:crypto';
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { User } from '../entities';
 import { CreateUserDto, UpdateUserDto } from './auth.types';
-import { hashPassword } from './password.util';
 import { NeonAuth } from './neon-auth';
-import { AccessRightsService } from '../access-rights/access-rights.service';
-import { AuthService } from './auth.service';
-import { attestManagedDatabase, managedProfile, readManagedDatabaseObservation, type ManagedProfile } from './prod-managed-auth';
+import { isValidEmail } from '../text/input-normalize';
 
 export interface UserSearchParams {
   q?: string;
@@ -37,110 +35,34 @@ export interface UserSearchResult {
   hasMore: boolean;
 }
 
-/**
- * Contrôle linéaire, sans expression régulière : aucune longueur d'adresse ne peut
- * faire dérailler le serveur. Même règle que la connexion par lien.
- */
-function validEmailShape(value: string): boolean {
-  if (value.length === 0 || value.length > 254) return false;
-  const at = value.indexOf('@');
-  if (at <= 0 || at !== value.lastIndexOf('@') || at === value.length - 1) return false;
-  const local = value.slice(0, at);
-  const domain = value.slice(at + 1);
-  if (local.length > 64 || domain.length > 253) return false;
-  if (domain.startsWith('.') || domain.endsWith('.') || !domain.includes('.')) return false;
-  for (const part of domain.split('.')) if (part.length === 0) return false;
-  for (const character of value) {
-    const code = character.charCodeAt(0);
-    if (code <= 32 || code === 127) return false;
-  }
-  return true;
-}
-
 @Injectable()
 export class UsersService {
   constructor(
     @InjectRepository(User)
     private readonly usersRepository: Repository<User>,
     private readonly neon: NeonAuth,
-    private readonly authService: AuthService,
-    // Optionnel : les droits effectifs dependent des rattachements d'equipe ecrits ici.
-    @Optional()
-    private readonly accessRights?: AccessRightsService,
   ) {}
 
-  /**
-   * Transaction pouvant créer des comptes de connexion : si elle échoue, les comptes
-   * créés chez le fournisseur pendant son déroulement sont retirés.
-   */
-  private async accountTransaction<T>(work: (manager: EntityManager, created: string[]) => Promise<T>): Promise<T> {
-    const created: string[] = [];
-    try {
-      return await this.usersRepository.manager.transaction((manager) => work(manager, created));
-    } catch (error) {
-      if (created.length) await this.discardManagedAccounts(created);
-      throw error;
-    }
-  }
-
-  private async discardManagedAccounts(ids: string[]): Promise<void> {
-    try {
-      const admin = await this.neon.administrator();
-      try {
-        for (const id of ids) await admin.remove(id);
-      } finally {
-        await admin.close();
-      }
-    } catch {
-      new Logger(UsersService.name).error(`Compte de connexion orphelin à retirer : ${ids.join(', ')}`);
-    }
-  }
-
-  /** Compte chez le fournisseur, rattaché strictement par (issuer, subject). */
-  private async createManagedUser(
-    profile: ManagedProfile,
-    manager: EntityManager,
-    mail: string,
-    created: string[],
-  ): Promise<{ userId: number; provisionalPassword: string | null }> {
-    const [existing] = await manager.query(
-      `SELECT id, neon_auth_issuer, neon_auth_id FROM users WHERE email = $1 FOR UPDATE`, [mail]);
-    if (existing) {
-      // Jamais de rattachement d'un compte existant d'après son seul e-mail.
-      if (existing.neon_auth_issuer !== profile.issuer || !existing.neon_auth_id) {
-        throw new ConflictException('Ce compte Alegria existe sans rattachement à la connexion actuelle.');
-      }
-      return { userId: Number(existing.id), provisionalPassword: null };
-    }
-    await attestManagedDatabase(profile, (sql) => readManagedDatabaseObservation(
-      this.usersRepository.manager.connection.createQueryRunner(), sql,
-    ));
-    const provisional = this.provisionalPassword();
-    const admin = await this.neon.administrator();
-    let subject: string;
-    try {
-      subject = (await admin.create(mail, provisional)).id;
-      created.push(subject);
-    } finally {
-      await admin.close();
-    }
-    // passwordHash reste obligatoire : empreinte d'un secret aléatoire jamais communiqué.
-    const [row] = await manager.query(
-      `INSERT INTO users (email, "passwordHash", "isActive", neon_auth_issuer, neon_auth_id)
-       VALUES ($1, $2, true, $3, $4) RETURNING id`,
-      [mail, hashPassword(randomBytes(32).toString('base64url')), profile.issuer, subject],
-    );
-    return { userId: Number(row.id), provisionalPassword: provisional };
-  }
-
   async create(dto: CreateUserDto): Promise<User> {
-    const user = this.usersRepository.create({
-      email: dto.email.toLowerCase().trim(),
-      passwordHash: hashPassword(dto.password),
-      isActive: dto.isActive ?? true,
+    assertIdentityWritesEnabled();
+    const email = dto.email.trim().toLowerCase();
+    if (await this.usersRepository.findOneBy({ email })) {
+      throw new ConflictException('Cet email possède déjà un compte Alegria.');
+    }
+    const isActive = dto.isActive ?? true;
+    const neonAuthId = await this.withNeonAdmin(async (admin) => {
+      const identity = await admin.create(email, dto.password);
+      if (!isActive) await admin.setActive(identity.id, false);
+      return identity.id;
     });
+    return this.usersRepository.save(this.usersRepository.create({ email, neonAuthId, isActive }));
+  }
 
-    return this.usersRepository.save(user);
+  private async withNeonAdmin<T>(action: (admin: Awaited<ReturnType<NeonAuth['administrator']>>) => Promise<T>): Promise<T> {
+    assertIdentityWritesEnabled();
+    const admin = await this.neon.administrator();
+    try { return await action(admin); }
+    finally { await admin.close().catch(() => undefined); }
   }
 
   findAll(): Promise<User[]> {
@@ -320,142 +242,76 @@ export class UsersService {
     }));
   }
 
-  /** Invitation : délègue l'envoi à l'authentification, qui seule connaît le fournisseur. */
-  sendAccessLink(userId: number, surface: 'web' | 'mobile', origin: string | undefined): Promise<void> {
-    return this.authService.sendInvitation(userId, surface, origin);
-  }
-
   private provisionalPassword(): string {
     return randomBytes(9).toString('base64url');
   }
 
-  /**
-   * Attribue les rôles demandés (Animateur par défaut) et vérifie qu'ils existent
-   * réellement : sans cette vérification, un code absent du référentiel ne créait
-   * aucune ligne et l'écran annonçait quand même le rôle.
-   */
-  private async applyRoles(
-    manager: EntityManager,
-    userId: number,
-    roleCodes?: string[] | null,
-  ): Promise<string[]> {
-    const wanted = (roleCodes && roleCodes.length ? roleCodes : ['ANIMATOR'])
-      .map((c) => String(c).trim().toUpperCase())
-      .filter((c) => c.length > 0);
-    for (const code of wanted) {
-      const inserted: { role_id: number }[] = await manager.query(
-        `INSERT INTO user_roles (user_id, role_id)
-         SELECT $1, id FROM roles WHERE code = $2 ON CONFLICT DO NOTHING RETURNING role_id`,
-        [userId, code],
-      );
-      if (inserted.length === 0) {
-        const [exists] = await manager.query(`SELECT 1 FROM roles WHERE code = $1`, [code]);
-        if (!exists) throw new BadRequestException(`Rôle inconnu : ${code}.`);
-      }
-    }
-    return wanted;
-  }
-
-  /** Inscrit le bénévole dans les équipes demandées, sans doublon. */
-  private async applyTeams(
-    manager: EntityManager,
-    volunteerId: number,
-    teamIds?: number[] | null,
-  ): Promise<number[]> {
-    const wanted = (teamIds ?? []).map((t) => Number(t)).filter((t) => Number.isInteger(t) && t > 0);
-    for (const teamId of wanted) {
-      const [team] = await manager.query(`SELECT id FROM volunteer_teams WHERE id = $1`, [teamId]);
-      if (!team) throw new BadRequestException(`Équipe ${teamId} introuvable.`);
-      await manager.query(
-        `INSERT INTO volunteer_team_memberships (volunteer_id, volunteer_team_id)
-         SELECT $1, $2
-          WHERE NOT EXISTS (SELECT 1 FROM volunteer_team_memberships
-                             WHERE volunteer_id = $1 AND volunteer_team_id = $2)`,
-        [volunteerId, teamId],
-      );
-    }
-    return wanted;
-  }
-
-  private async createLocalUser(manager: EntityManager, mail: string): Promise<{ userId: number; provisionalPassword: string | null }> {
-    const [existing] = await manager.query(`SELECT id FROM users WHERE email = $1`, [mail]);
-    if (existing) return { userId: Number(existing.id), provisionalPassword: null };
-    const provisional = this.provisionalPassword();
-    const [row] = await manager.query(
-      `INSERT INTO users (email, "passwordHash", "isActive") VALUES ($1, $2, true) RETURNING id`,
-      [mail, hashPassword(provisional)],
-    );
-    return { userId: Number(row.id), provisionalPassword: provisional };
-  }
-
   /** Crée (ou retrouve par email) le compte d'une fiche, lui donne le rôle ANIMATOR et le lie. */
   private async createAccountForVolunteer(
-    manager: EntityManager,
+    manager: import('typeorm').EntityManager,
     volunteerId: number,
     email: string,
-    created: string[],
-    options?: { roleCodes?: string[] | null; teamIds?: number[] | null },
-  ): Promise<{ userId: number; provisionalPassword: string | null; roleCodes: string[] }> {
+  ): Promise<{ userId: number; provisionalPassword: string | null }> {
+    assertIdentityWritesEnabled();
     const mail = email.toLowerCase().trim();
-    if (!validEmailShape(mail)) throw new BadRequestException("L'adresse email est invalide");
-    const profile = managedProfile();
-    const { userId, provisionalPassword } = profile
-      ? await this.createManagedUser(profile, manager, mail, created)
-      : await this.createLocalUser(manager, mail);
-    const [taken] = await manager.query(`SELECT id FROM volunteers WHERE user_id = $1 AND id <> $2`, [userId, volunteerId]);
-    if (taken) throw new ConflictException('Cet email a déjà un compte lié à une autre fiche.');
+    if (!isValidEmail(mail)) throw new BadRequestException("L'adresse email est invalide");
+    let provisional: string | null = null;
+    const [existing] = await manager.query(`SELECT id, neon_auth_id FROM users WHERE email = $1 FOR UPDATE`, [mail]);
+    let userId: number;
+    if (existing) {
+      if (!existing.neon_auth_id) throw new ConflictException('Ce compte Alegria doit être rattaché à Better Auth.');
+      userId = Number(existing.id);
+      const [taken] = await manager.query(`SELECT id FROM volunteers WHERE user_id = $1 AND id <> $2`, [userId, volunteerId]);
+      if (taken) throw new ConflictException('Cet email a déjà un compte lié à une autre fiche.');
+    } else {
+      provisional = this.provisionalPassword();
+      const password = provisional;
+      const identity = await this.withNeonAdmin((admin) => admin.create(mail, password));
+      const [row] = await manager.query(
+        `INSERT INTO users (email, neon_auth_id, "isActive") VALUES ($1, $2, true) RETURNING id`,
+        [mail, identity.id],
+      );
+      userId = Number(row.id);
+    }
     await manager.query(`UPDATE volunteers SET user_id = $1 WHERE id = $2`, [userId, volunteerId]);
-    const roleCodes = await this.applyRoles(manager, userId, options?.roleCodes);
-    await this.applyTeams(manager, volunteerId, options?.teamIds);
-    // Les rattachements viennent d'etre ecrits : les droits effectifs doivent etre recalcules.
-    this.accessRights?.invalidate();
-    return { userId, provisionalPassword, roleCodes };
+    await manager.query(
+      `INSERT INTO user_roles (user_id, role_id) SELECT $1, id FROM roles WHERE code = 'ANIMATOR' ON CONFLICT DO NOTHING`,
+      [userId],
+    );
+    return { userId, provisionalPassword: provisional };
   }
 
   /** Crée le compte d'une fiche existante (rôle ANIMATOR par défaut, comme les bénévoles validés). */
-  async createAccountFor(
-    volunteerId: number,
-    email?: string,
-    options?: { roleCodes?: string[] | null; teamIds?: number[] | null },
-  ) {
-    return this.accountTransaction(async (manager, created) => {
-      const [vol] = await manager.query(`SELECT id, email, user_id FROM volunteers WHERE id = $1`, [volunteerId]);
+  async createAccountFor(volunteerId: number, email?: string) {
+    assertIdentityWritesEnabled();
+    return this.usersRepository.manager.transaction(async (manager) => {
+      const [vol] = await manager.query(`SELECT id, email, user_id FROM volunteers WHERE id = $1 FOR UPDATE`, [volunteerId]);
       if (!vol) throw new NotFoundException(`Fiche bénévole ${volunteerId} introuvable`);
       if (vol.user_id !== null) throw new ConflictException('Cette fiche a déjà un compte.');
       const mail = email ?? vol.email;
       if (!mail) throw new BadRequestException("Un email est nécessaire pour créer le compte.");
-      return this.createAccountForVolunteer(manager, volunteerId, mail, created, options);
+      return this.createAccountForVolunteer(manager, volunteerId, mail);
     });
   }
 
   /** Ajoute un nouveau bénévole (fiche), avec compte si un email est donné. */
-  async addVolunteer(input: {
-    firstName?: string;
-    lastName?: string;
-    email?: string;
-    phone?: string;
-    createAccount?: boolean;
-    roleCodes?: string[] | null;
-    teamIds?: number[] | null;
-  }) {
+  async addVolunteer(input: { firstName?: string; lastName?: string; email?: string; phone?: string; createAccount?: boolean }) {
     const firstName = String(input.firstName ?? '').trim().slice(0, 120);
     const lastName = String(input.lastName ?? '').trim().slice(0, 120);
     if (!firstName || !lastName) throw new BadRequestException('Prénom et nom obligatoires.');
     const email = String(input.email ?? '').trim() || null;
+    if (input.createAccount) assertIdentityWritesEnabled();
     const phone = String(input.phone ?? '').trim().slice(0, 40) || null;
-    return this.accountTransaction(async (manager, created) => {
+    return this.usersRepository.manager.transaction(async (manager) => {
       const [row] = await manager.query(
         `INSERT INTO volunteers ("firstName", "lastName", email, phone) VALUES ($1, $2, $3, $4) RETURNING id`,
         [firstName, lastName, email, phone],
       );
       const volunteerId = Number(row.id);
-      const options = { roleCodes: input.roleCodes, teamIds: input.teamIds };
       if (input.createAccount && email) {
-        const acc = await this.createAccountForVolunteer(manager, volunteerId, email, created, options);
+        const acc = await this.createAccountForVolunteer(manager, volunteerId, email);
         return { volunteerId, ...acc };
       }
-      await this.applyTeams(manager, volunteerId, input.teamIds);
-      this.accessRights?.invalidate();
       return { volunteerId, userId: null, provisionalPassword: null };
     });
   }
@@ -469,11 +325,9 @@ export class UsersService {
   }
 
   /** Valide une candidature : fiche bénévole + compte + rôle ANIMATOR. Aucun email envoyé. */
-  async approveApplication(
-    id: number,
-    options?: { roleCodes?: string[] | null; teamIds?: number[] | null },
-  ) {
-    return this.accountTransaction(async (manager, created) => {
+  async approveApplication(id: number) {
+    assertIdentityWritesEnabled();
+    return this.usersRepository.manager.transaction(async (manager) => {
       const [app] = await manager.query(`SELECT * FROM volunteer_applications WHERE id = $1 FOR UPDATE`, [id]);
       if (!app) throw new NotFoundException('Candidature introuvable.');
       if (app.status !== 'PENDING') throw new BadRequestException('Candidature déjà traitée.');
@@ -481,7 +335,7 @@ export class UsersService {
         `INSERT INTO volunteers ("firstName", "lastName", email, phone) VALUES ($1, $2, $3, $4) RETURNING id`,
         [app.firstName, app.lastName, app.email, app.phone],
       );
-      const acc = await this.createAccountForVolunteer(manager, Number(row.id), app.email, created, options);
+      const acc = await this.createAccountForVolunteer(manager, Number(row.id), app.email);
       await manager.query(`UPDATE volunteer_applications SET status = 'APPROVED' WHERE id = $1`, [id]);
       return { volunteerId: Number(row.id), ...acc };
     });
@@ -512,6 +366,7 @@ export class UsersService {
 
   /** Lie (ou délie avec null) le compte à une fiche bénévole. Une fiche ne sert qu'à un compte. */
   async linkVolunteer(userId: number, volunteerId: number | null) {
+    assertIdentityWritesEnabled();
     await this.findOne(userId);
     await this.usersRepository.query(`UPDATE volunteers SET user_id = NULL WHERE user_id = $1`, [userId]);
     if (volunteerId === null) return { ok: true };
@@ -534,17 +389,22 @@ export class UsersService {
   }
 
   async update(id: number, dto: UpdateUserDto): Promise<User> {
+    assertIdentityWritesEnabled();
     const user = await this.findOne(id);
 
-    if (Object.prototype.hasOwnProperty.call(dto, 'password') && dto.password) {
-      user.passwordHash = hashPassword(dto.password);
-    }
-
-    if (
-      Object.prototype.hasOwnProperty.call(dto, 'isActive') &&
-      typeof dto.isActive === 'boolean'
-    ) {
-      user.isActive = dto.isActive;
+    const changeActive = typeof dto.isActive === 'boolean';
+    if (dto.password || changeActive) {
+      const id = user.neonAuthId;
+      if (!id) throw new ConflictException('Ce compte Alegria doit être rattaché à Better Auth.');
+      if (dto.isActive === false && changeActive) {
+        // Cut off business access immediately, even if Neon is temporarily unavailable.
+        await this.usersRepository.update({ id: user.id }, { isActive: false });
+      }
+      await this.withNeonAdmin(async (admin) => {
+        if (dto.password) await admin.changePassword(id, dto.password);
+        if (changeActive) await admin.setActive(id, dto.isActive === true);
+      });
+      if (changeActive) user.isActive = dto.isActive === true;
     }
 
     return this.usersRepository.save(user);

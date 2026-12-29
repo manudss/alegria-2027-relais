@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { FaqItem } from '../../../core/models/content.models';
 
 /**
@@ -11,6 +12,7 @@ import { FaqItem } from '../../../core/models/content.models';
 @Component({
   selector: 'app-accordion',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink],
   templateUrl: './accordion.html',
   styleUrl: './accordion.scss',
 })
@@ -31,7 +33,8 @@ export class Accordion {
 
   toggle(id: string): void {
     const current = new Set(this.openIds());
-    const wasOpenByDefault = this.initialOpenId() === this.anchorId(id) && !current.has(`closed:${id}`);
+    const wasOpenByDefault =
+      this.initialOpenId() === this.anchorId(id) && !current.has(`closed:${id}`);
     const isCurrentlyOpen = current.has(id) || wasOpenByDefault;
 
     if (isCurrentlyOpen) {

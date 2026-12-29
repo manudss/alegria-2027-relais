@@ -14,10 +14,11 @@ import {
   Query,
   Req,
   UseGuards,
+  ValidationPipe,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthTokenGuard } from './auth-token.guard';
+import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CreateUserDto, UpdateUserDto } from './auth.types';
+import { queryInt, queryText } from '../http/query';
 import { UsersService } from './users.service';
 import { LEVEL_RANK } from '../access-rights/access-modules';
 import { AccessRightsService } from '../access-rights/access-rights.service';
@@ -51,17 +52,12 @@ export class UsersController {
     if (!allowed) throw new ForbiddenException('Droits insuffisants pour rechercher des comptes');
   }
 
-  private withoutPasswordHash<T extends { passwordHash?: string }>(
-    user: T,
-  ): Omit<T, 'passwordHash'> {
-    const safeUser = { ...user };
-    delete safeUser.passwordHash;
-    return safeUser;
+  private withoutProviderIdentity<T extends { neonAuthId: string | null }>(user: T) {
+    const { neonAuthId: _identity, ...safe } = user;
+    return safe;
   }
 
-  @ApiBearerAuth('bearer')
   @ApiOperation({ summary: 'Retourner l utilisateur authentifie courant' })
-  @UseGuards(AuthTokenGuard)
   @Get('me')
   getMe(@Req() request: { user: { id: number; email: string; roles: string[] } }) {
     return request.user;
@@ -70,50 +66,49 @@ export class UsersController {
   @ApiOperation({ summary: 'Creer un utilisateur' })
   @AccessModule('ADMIN')
   @Post()
-  async create(@Body() dto: CreateUserDto) {
+  async create(@Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true })) dto: CreateUserDto) {
     const user = await this.usersService.create(dto);
-    return this.withoutPasswordHash(user);
+    return this.withoutProviderIdentity(user);
   }
 
   @ApiOperation({ summary: 'Lister les utilisateurs' })
   @Get()
   async findAll() {
     const users = await this.usersService.findAll();
-    return users.map((user) => this.withoutPasswordHash(user));
+    return users.map((user) => this.withoutProviderIdentity(user));
   }
 
   @ApiOperation({
     summary: 'Rechercher des utilisateurs (selecteur de personne, resultats limites)',
   })
-  @ApiBearerAuth('bearer')
+  @ApiCookieAuth('cookie')
   @Get('search')
   async search(
     @Req() request: { user?: { id: number; roles: string[] } },
-    @Query('q') q?: string,
-    @Query('role') role?: string,
-    @Query('teamType') teamType?: string,
-    @Query('teamId') teamId?: string,
-    @Query('groupId') groupId?: string,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+    @Query('q') q?: unknown,
+    @Query('role') role?: unknown,
+    @Query('teamType') teamType?: unknown,
+    @Query('teamId') teamId?: unknown,
+    @Query('groupId') groupId?: unknown,
+    @Query('limit') limit?: unknown,
+    @Query('offset') offset?: unknown,
   ) {
     await this.assertSearchAuthority(request.user);
-    const int = (v?: string) => (v && /^\d+$/.test(v) ? Number(v) : undefined);
     return this.usersService.search({
-      q: q?.slice(0, 80),
-      role: role?.slice(0, 80),
-      teamType: teamType?.slice(0, 80),
-      teamId: int(teamId),
-      groupId: int(groupId),
-      limit: int(limit),
-      offset: int(offset),
+      q: queryText(q)?.slice(0, 80),
+      role: queryText(role)?.slice(0, 80),
+      teamType: queryText(teamType)?.slice(0, 80),
+      teamId: queryInt(teamId),
+      groupId: queryInt(groupId),
+      limit: queryInt(limit),
+      offset: queryInt(offset),
     });
   }
 
   @ApiOperation({
     summary: 'Listes de filtres du selecteur de personne (meme autorite que la recherche)',
   })
-  @ApiBearerAuth('bearer')
+  @ApiCookieAuth('cookie')
   @Get('search/filters')
   async searchFilters(@Req() request: { user?: { id: number; roles: string[] } }) {
     await this.assertSearchAuthority(request.user);
@@ -123,41 +118,15 @@ export class UsersController {
   @ApiOperation({ summary: 'Page Utilisateurs : bénévoles et comptes, avec recherche (ADMIN)' })
   @AccessModule('ADMIN')
   @Get('admin/people')
-  listPeople(@Query('q') q?: string) {
-    return this.usersService.listPeople(q?.slice(0, 80));
-  }
-
-  /**
-   * Envoie un lien de connexion à l'adresse du compte : le bénévole clique, entre,
-   * et son adresse est prouvée du même geste. Aucun mot de passe ne circule.
-   */
-  @ApiOperation({ summary: 'Envoyer un lien d’accès au bénévole (ADMIN)' })
-  @AccessModule('ADMIN')
-  @Post(':userId/send-access-link')
-  async sendAccessLink(
-    @Param('userId', ParseIntPipe) userId: number,
-    @Body() body: { surface?: unknown },
-    @Req() req: { headers: { origin?: string } },
-  ) {
-    const surface = body?.surface === 'mobile' ? 'mobile' : 'web';
-    await this.usersService.sendAccessLink(userId, surface, req.headers.origin);
-    return { sent: true };
+  listPeople(@Query('q') q?: unknown) {
+    return this.usersService.listPeople(queryText(q)?.slice(0, 80));
   }
 
   @ApiOperation({ summary: 'Ajouter un bénévole, avec compte si un email est donné (ADMIN)' })
   @AccessModule('ADMIN')
   @Post('admin/volunteers')
   addVolunteer(
-    @Body()
-    body: {
-      firstName?: string;
-      lastName?: string;
-      email?: string;
-      phone?: string;
-      createAccount?: boolean;
-      roleCodes?: string[];
-      teamIds?: number[];
-    },
+    @Body() body: { firstName?: string; lastName?: string; email?: string; phone?: string; createAccount?: boolean },
   ) {
     return this.usersService.addVolunteer(body ?? {});
   }
@@ -165,14 +134,8 @@ export class UsersController {
   @ApiOperation({ summary: "Créer le compte d'une fiche bénévole (ADMIN)" })
   @AccessModule('ADMIN')
   @Post('admin/volunteers/:id/account')
-  createAccountFor(
-    @Param('id', ParseIntPipe) id: number,
-    @Body() body: { email?: string; roleCodes?: string[]; teamIds?: number[] },
-  ) {
-    return this.usersService.createAccountFor(id, body?.email, {
-      roleCodes: body?.roleCodes,
-      teamIds: body?.teamIds,
-    });
+  createAccountFor(@Param('id', ParseIntPipe) id: number, @Body() body: { email?: string }) {
+    return this.usersService.createAccountFor(id, body?.email);
   }
 
   @ApiOperation({ summary: 'Candidatures bénévoles à valider (ADMIN)' })
@@ -185,14 +148,8 @@ export class UsersController {
   @ApiOperation({ summary: 'Valider une candidature : fiche, compte et rôle animateur (ADMIN)' })
   @AccessModule('ADMIN')
   @Post('admin/applications/:id/approve')
-  approveApplication(
-    @Param('id', ParseIntPipe) id: number,
-    @Body() body?: { roleCodes?: string[]; teamIds?: number[] },
-  ) {
-    return this.usersService.approveApplication(id, {
-      roleCodes: body?.roleCodes,
-      teamIds: body?.teamIds,
-    });
+  approveApplication(@Param('id', ParseIntPipe) id: number) {
+    return this.usersService.approveApplication(id);
   }
 
   @ApiOperation({ summary: 'Refuser une candidature (ADMIN)' })
@@ -205,8 +162,8 @@ export class UsersController {
   @ApiOperation({ summary: 'Fiches bénévoles sans compte, pour un lien (ADMIN)' })
   @AccessModule('ADMIN')
   @Get('admin/volunteers')
-  linkableVolunteers(@Query('q') q?: string) {
-    return this.usersService.searchLinkableVolunteers(q?.slice(0, 80) ?? '');
+  linkableVolunteers(@Query('q') q?: unknown) {
+    return this.usersService.searchLinkableVolunteers(queryText(q)?.slice(0, 80) ?? '');
   }
 
   @ApiOperation({ summary: 'Lier ou délier un compte et une fiche bénévole (ADMIN)' })
@@ -225,14 +182,14 @@ export class UsersController {
   @Get(':id')
   async findOne(@Param('id', ParseIntPipe) id: number) {
     const user = await this.usersService.findOne(id);
-    return this.withoutPasswordHash(user);
+    return this.withoutProviderIdentity(user);
   }
 
   @ApiOperation({ summary: 'Mettre a jour un utilisateur' })
   @AccessModule('ADMIN')
   @Patch(':id')
-  async update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateUserDto) {
+  async update(@Param('id', ParseIntPipe) id: number, @Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true })) dto: UpdateUserDto) {
     const user = await this.usersService.update(id, dto);
-    return this.withoutPasswordHash(user);
+    return this.withoutProviderIdentity(user);
   }
 }

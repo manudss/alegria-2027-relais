@@ -1,0 +1,302 @@
+---
+# Installation de la pile Mailman (noyau + base dediee) sur un hote declare.
+# Aucun secret dans le depot : les fichiers d'environnement sont ecrits depuis
+# `alegria_mailman.env`, fourni par l'operateur, et jamais affiches.
+- name: Refuser une installation hors contrat
+  ansible.builtin.assert:
+    that:
+      - alegria_mailman is mapping
+      - alegria_mailman.images is mapping
+      - alegria_mailman.env is mapping
+      - alegria_mailman.port is defined
+      - (alegria_mailman.port | int) >= 19100
+      - (alegria_mailman.port | int) <= 19199
+      - ansible_connection != 'local'
+    fail_msg: >-
+      Refus : l'installation Mailman demande un hote declare, deux images epinglees
+      par empreinte, un port loopback libre et les deux fichiers d'environnement.
+    quiet: true
+
+- name: Preparer la racine managee
+  ansible.builtin.file:
+    path: '{{ alegria_mailman_root }}'
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  when: not ansible_check_mode
+
+- name: Ecrire les fichiers d'environnement prives
+  ansible.builtin.copy:
+    dest: '{{ alegria_mailman_root }}/{{ item.key }}.env'
+    mode: '0600'
+    owner: root
+    group: root
+    content: |
+      {% for entry in item.value | dict2items | sort(attribute='key') %}
+      {{ entry.key }}={{ entry.value }}
+      {% endfor %}
+  loop: '{{ alegria_mailman.env | dict2items }}'
+  loop_control:
+    label: '{{ item.key }}'
+  no_log: true
+  when: not ansible_check_mode
+
+# Le Compose monte ce script dans le noyau : il doit exister avant le demarrage, sinon le
+# montage refuse (create_host_path: false) et la pile ne demarre pas.
+- name: Poser le script de demarrage du noyau
+  ansible.builtin.copy:
+    src: mailman-config.sh
+    dest: '{{ alegria_mailman_root }}/mailman-config.sh'
+    mode: '0644'
+    owner: root
+    group: root
+  register: alegria_mailman_config_script
+  when: not ansible_check_mode
+
+- name: Copier le planificateur revu
+  ansible.builtin.copy:
+    src: '{{ playbook_dir }}/mailman_plan.py'
+    dest: '{{ alegria_mailman_root }}/.mailman_plan.py'
+    mode: '0600'
+  when: not ansible_check_mode
+
+# mailman_plan.py importe render_profiles depuis son propre dossier : sans ce fichier
+# a cote de lui, la construction du plan echoue sur un import.
+- name: Copier le profil de rendu revu
+  ansible.builtin.copy:
+    src: '{{ playbook_dir }}/render_profiles.py'
+    dest: '{{ alegria_mailman_root }}/render_profiles.py'
+    mode: '0600'
+  when: not ansible_check_mode
+
+- name: Construire le plan valide
+  when: not ansible_check_mode
+  block:
+    - name: Construire le plan valide
+      ansible.builtin.command:
+        argv: ['/usr/bin/python3', '-B', '{{ alegria_mailman_root }}/.mailman_plan.py']
+        stdin: '{{ alegria_mailman | to_json }}'
+      register: alegria_mailman_plan
+      changed_when: false
+      no_log: true
+  rescue:
+    # Diagnostic sans aucun secret : code de retour et derniere ligne d'erreur seulement.
+    # Les messages du planificateur ne citent que des noms de variables et des formes.
+    - name: Rapporter l'echec du plan sans aucun secret
+      ansible.builtin.fail:
+        msg: >-
+          Refus : le plan Mailman n'a pas pu etre construit sur l'hote
+          (rc={{ alegria_mailman_plan.rc | default('inconnu', true) }},
+          erreur={{ alegria_mailman_plan.stderr_lines | default([], true) | last | default('aucune', true) }}).
+
+- name: Ecrire le Compose revu
+  ansible.builtin.copy:
+    dest: '{{ alegria_mailman_root }}/compose.yml'
+    mode: '0600'
+    owner: root
+    group: root
+    # Un bloc litteral, jamais un \n echappe : en guillemets simples Ansible ecrit un
+    # vrai backslash-n, que Compose lit comme du texte apres le document JSON.
+    content: |
+      {{ (alegria_mailman_plan.stdout | from_json).compose | to_nice_json }}
+  when: not ansible_check_mode
+
+# Inventaire avant tirage : il decide quelles images manquent reellement.
+- name: Inventorier les images deja presentes, avant tout tirage
+  ansible.builtin.command:
+    argv: ['/usr/bin/docker', 'image', 'inspect', '{{ item }}']
+  loop: '{{ alegria_mailman.images | dict2items | map(attribute="value") | list }}'
+  register: alegria_mailman_images_before
+  changed_when: false
+  failed_when: false
+  when: not ansible_check_mode
+
+# Le tirage se fait par empreinte epinglee, jamais par tag mobile. Une image absente est
+# tiree meme si l'operateur a laisse `pull_images` sur non : sans elle la pile ne peut pas
+# demarrer, et l'empreinte rend le resultat identique quelle que soit la demande.
+- name: Tirer les images epinglees absentes, par empreinte seulement
+  ansible.builtin.command:
+    argv: ['/usr/bin/docker', 'pull', '{{ item.item }}']
+  loop: '{{ alegria_mailman_images_before.results | default([]) }}'
+  loop_control:
+    label: '{{ item.item }}'
+  register: alegria_mailman_pulled
+  changed_when: >-
+    'Downloaded newer image' in alegria_mailman_pulled.stdout
+    or 'Pull complete' in alegria_mailman_pulled.stdout
+  when:
+    - not ansible_check_mode
+    - (alegria_mailman_pull | bool) or (item.rc | default(1) != 0)
+
+- name: Tirer aussi les images deja presentes quand l'operateur le demande
+  ansible.builtin.command:
+    argv: ['/usr/bin/docker', 'pull', '{{ item.item }}']
+  loop: '{{ alegria_mailman_images_before.results | default([]) }}'
+  loop_control:
+    label: '{{ item.item }}'
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - alegria_mailman_pull | bool
+    - item.rc | default(1) == 0
+
+- name: Verifier que les deux images epinglees sont deja presentes
+  ansible.builtin.command:
+    argv: ['/usr/bin/docker', 'image', 'inspect', '{{ item }}']
+  loop: '{{ alegria_mailman.images | dict2items | map(attribute="value") | list }}'
+  register: alegria_mailman_images
+  changed_when: false
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: Arreter si une image manque
+  ansible.builtin.assert:
+    that: alegria_mailman_images.results | rejectattr('rc', 'equalto', 0) | list | length == 0
+    fail_msg: >-
+      Refus : une image epinglee est absente du moteur. Le profil ne tire jamais d'image
+      (pull_policy: never) ; la tirer par empreinte, puis rejouer.
+    quiet: true
+  when: not ansible_check_mode
+
+- name: Demarrer la pile Mailman
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - compose
+      - -p
+      - alegria-target-mailman
+      - -f
+      - '{{ alegria_mailman_root }}/compose.yml'
+      - up
+      - -d
+      - --remove-orphans
+  register: alegria_mailman_up
+  changed_when: >-
+    'Started' in alegria_mailman_up.stdout or 'Created' in alegria_mailman_up.stdout
+    or 'Recreated' in alegria_mailman_up.stdout
+  when: not ansible_check_mode
+
+# Un conteneur cree avant l'ajout du mapping garde ses anciens ports : Compose ne
+# recree un service que si son empreinte de configuration a change depuis sa
+# creation. Le mapping reel se lit donc, et le seul noyau est recree quand il
+# manque, avant de conclure que le REST ne repond pas.
+# Le script est monte dans le conteneur : changer son contenu ne change pas le Compose,
+# donc Compose ne recree rien. Le noyau est redemarre pour qu'il reprenne le script.
+- name: Redemarrer le noyau quand son script de demarrage a change
+  ansible.builtin.command:
+    argv: ['/usr/bin/docker', 'compose', '-p', 'alegria-target-mailman', '-f', '{{ alegria_mailman_root }}/compose.yml',
+           'restart', 'core']
+  when:
+    - not ansible_check_mode
+    - alegria_mailman_config_script.changed | default(false)
+
+- name: Attendre que la base reponde
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - compose
+      - -p
+      - alegria-target-mailman
+      - -f
+      - '{{ alegria_mailman_root }}/compose.yml'
+      - exec
+      - -T
+      - database
+      - pg_isready
+      - -U
+      - '{{ alegria_mailman.env.database.POSTGRES_USER }}'
+      - -d
+      - '{{ alegria_mailman.env.database.POSTGRES_DB }}'
+  register: alegria_mailman_db
+  until: alegria_mailman_db.rc == 0
+  retries: 30
+  delay: 2
+  changed_when: false
+  no_log: true
+  when: not ansible_check_mode
+
+# Le REST du noyau n'est joignable que dans le reseau interne : aucun port n'est publie
+# sur l'hote, et la sonde passe donc par le conteneur lui-meme, comme le fait l'API
+# applicative. Le noyau met plus d'une minute a initialiser sa base sur un hote neuf :
+# la fenetre est de cinq minutes, comme pour les fixtures de la CI.
+- name: Attendre que l'API REST reponde dans le reseau interne
+  when: not ansible_check_mode
+  block:
+    - name: Attendre que l'API REST reponde dans le reseau interne
+      ansible.builtin.command:
+        argv: ['/usr/bin/docker', 'compose', '-p', 'alegria-target-mailman', '-f', '{{ alegria_mailman_root }}/compose.yml',
+               'exec', '-T', 'core', 'python3', '-c',
+               "import socket; socket.create_connection(('127.0.0.1', 8001), 5).close()"]
+      register: alegria_mailman_rest
+      until: alegria_mailman_rest.rc == 0
+      retries: 60
+      delay: 5
+      changed_when: false
+  rescue:
+    # Diagnostic sans secret : Compose ne rend que noms et etats, et les journaux
+    # passent aux deux mots de passe pres.
+    - name: Relever l'etat des conteneurs, sans aucun secret
+      ansible.builtin.command:
+        argv: ['/usr/bin/docker', 'compose', '-p', 'alegria-target-mailman', '-f', '{{ alegria_mailman_root }}/compose.yml',
+               'ps', '--all', '--format', 'json']
+      register: alegria_mailman_ps
+      changed_when: false
+      failed_when: false
+
+    - name: Relever les journaux du noyau, mots de passe retires
+      ansible.builtin.command:
+        argv: ['/usr/bin/docker', 'compose', '-p', 'alegria-target-mailman', '-f', '{{ alegria_mailman_root }}/compose.yml',
+               'logs', '--no-color', '--tail', '120', 'core']
+      register: alegria_mailman_logs
+      changed_when: false
+      failed_when: false
+
+    - name: Rapporter l'echec du REST avec l'etat exact et les journaux du noyau
+      ansible.builtin.fail:
+        msg: >-
+          Refus : l'API REST Mailman ne repond pas dans le reseau interne apres cinq minutes.
+          Etat des conteneurs : {{ alegria_mailman_ps.stdout_lines | default([], true) | join(' | ') }}.
+          Journaux du noyau : {{ journaux }}
+      vars:
+        brut: '{{ alegria_mailman_logs.stdout | default("", true) }}'
+        mot_de_passe_base: '{{ alegria_mailman.env.database.POSTGRES_PASSWORD | default("", true) }}'
+        mot_de_passe_rest: '{{ alegria_mailman.env.core.MAILMAN_REST_PASSWORD | default("", true) }}'
+        sans_base: '{{ (brut | replace(mot_de_passe_base, "***")) if (mot_de_passe_base | length) > 0 else brut }}'
+        journaux: '{{ ((sans_base | replace(mot_de_passe_rest, "***")) if (mot_de_passe_rest | length) > 0 else sans_base)[-4000:] }}'
+
+- name: Rattacher le conteneur applicatif au reseau interne de Mailman
+  when:
+    - not ansible_check_mode
+    - alegria_mailman_api_container | default('') | length > 0
+  block:
+    - name: Lire les conteneurs deja rattaches
+      ansible.builtin.command:
+        argv: ['/usr/bin/docker', 'network', 'inspect', '{{ (alegria_mailman_plan.stdout | from_json).network }}']
+      register: alegria_mailman_network
+      changed_when: false
+
+    - name: Rattacher le conteneur applicatif
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/docker
+          - network
+          - connect
+          - '{{ (alegria_mailman_plan.stdout | from_json).network }}'
+          - '{{ alegria_mailman_api_container }}'
+      when: >-
+        alegria_mailman_api_container not in
+        ((alegria_mailman_network.stdout | from_json)[0].Containers | default({}))
+        | dict2items | map(attribute='value.Name') | list
+      changed_when: true
+
+- name: Rapporter la pile installee, sans aucun secret
+  ansible.builtin.debug:
+    msg:
+      project: '{{ (alegria_mailman_plan.stdout | from_json).project }}'
+      root: '{{ alegria_mailman_root }}'
+      services: '{{ (alegria_mailman_plan.stdout | from_json).compose.services | list }}'
+      network: '{{ (alegria_mailman_plan.stdout | from_json).network }}'
+      rest_health: '{{ (alegria_mailman_plan.stdout | from_json).rest_health }}'
+      api_container: '{{ alegria_mailman_api_container | default("") }}'
+  when: not ansible_check_mode

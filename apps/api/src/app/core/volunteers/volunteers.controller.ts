@@ -10,7 +10,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthTokenGuard } from '../auth/auth-token.guard';
 import { RoleGuard } from '../auth/role.guard';
 import {
@@ -22,12 +22,13 @@ import {
 import { CreateVolunteerDto, UpdateVolunteerDto } from './volunteers.types';
 import { VolunteersService } from './volunteers.service';
 import { FindVolunteersQueryDto } from '../volunteer-skills/volunteer-skills.types';
+import { queryInt, queryText } from '../http/query';
 
 const READ_ROLES = ['ADMIN', 'COORDINATOR', 'HEALTH', 'VOLUNTEERS', 'LOGISTICS', 'VIEWER'];
 const WRITE_ROLES = ['ADMIN', 'COORDINATOR'];
 
 @ApiTags('Volunteers')
-@ApiBearerAuth('bearer')
+@ApiCookieAuth('cookie')
 @UseGuards(AuthTokenGuard, RoleGuard)
 @Controller('volunteers')
 export class VolunteersController {
@@ -55,13 +56,12 @@ export class VolunteersController {
   @Get('search')
   search(
     @VolunteerScope() visible: number[] | null,
-    @Query('q') q?: string,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+    @Query('q') q?: unknown,
+    @Query('limit') limit?: unknown,
+    @Query('offset') offset?: unknown,
   ) {
-    const int = (v?: string) => (v && /^\d+$/.test(v) ? Number(v) : undefined);
     return this.volunteersService.search(
-      { q: q?.slice(0, 80), limit: int(limit), offset: int(offset) },
+      { q: queryText(q)?.slice(0, 80), limit: queryInt(limit), offset: queryInt(offset) },
       visible,
     );
   }

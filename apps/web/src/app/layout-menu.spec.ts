@@ -32,9 +32,9 @@ describe('NAV_GROUPS (structure du menu)', () => {
     ]);
   });
 
-  it('contient 36 entrées, sans le Glossaire', () => {
+  it('contient 39 entrées, sans le Glossaire', () => {
     const items = NAV_GROUPS.flatMap((g) => g.items);
-    expect(items).toHaveLength(36);
+    expect(items).toHaveLength(39);
     expect(items.some((i) => i.path === '/glossaire')).toBe(false);
   });
 
@@ -58,7 +58,7 @@ describe('filterMenu (droits, même règle que roleGuard)', () => {
     expect(rolesByPath.get('/accueil')).toEqual([]);
   });
 
-  it('avec tous les rôles : les 12 groupes et les 36 entrées, toutes en groupes', () => {
+  it('avec tous les rôles : les 12 groupes et les 39 entrées, toutes en groupes', () => {
     const allRoles = [
       'ADMIN',
       'COORDINATOR',
@@ -74,7 +74,7 @@ describe('filterMenu (droits, même règle que roleGuard)', () => {
     expect(entries).toHaveLength(12);
     expect(entries.every((entry) => entry.kind === 'group')).toBe(true);
     const items = entries.flatMap((entry) => (entry.kind === 'group' ? entry.items : [entry]));
-    expect(items).toHaveLength(36);
+    expect(items).toHaveLength(39);
   });
 
   it('masque une page sans droit de lecture sur son module, même si le rôle passe', () => {
@@ -101,9 +101,17 @@ describe('filterMenu (droits, même règle que roleGuard)', () => {
     expect(labels).not.toContain('Restauration'); // CATERING uniquement
     expect(labels).not.toContain("Contrôle d'accès"); // BADGE_MANAGER uniquement
 
-    // « Bénévoles » (4 pages) réduit à la seule page ouverte /benevoles : lien direct
+    // « Bénévoles » garde trois pages ouvertes (/benevoles, /commissions, /archives) : reste
+    // un groupe.
     const benevoles = entries.find((entry) => entry.label === 'Bénévoles');
-    expect(benevoles).toMatchObject({ kind: 'link', path: '/benevoles' });
+    expect(benevoles?.kind).toBe('group');
+    if (benevoles?.kind === 'group') {
+      expect(benevoles.items.map((item) => item.path)).toEqual([
+        '/benevoles',
+        '/commissions',
+        '/archives',
+      ]);
+    }
 
     // « Planifications » réduit à « Consignes et documents » : lien direct
     const consignes = entries.find((entry) => entry.label === 'Consignes et documents');
@@ -126,6 +134,8 @@ describe('filterMenu (droits, même règle que roleGuard)', () => {
     if (benevoles?.kind === 'group') {
       expect(benevoles.items.map((item) => item.path)).toEqual([
         '/benevoles',
+        '/commissions',
+        '/archives',
         '/missions-benevoles',
       ]);
     }
