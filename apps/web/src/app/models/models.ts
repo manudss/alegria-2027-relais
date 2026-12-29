@@ -134,6 +134,9 @@ export type VolunteerTeamTypePayload = {
   sortOrder: number;
   isActive: boolean;
 };
+/** Place d'un nœud dans l'organigramme : du COPIL aux équipes Jour J. */
+export type VolunteerTeamKind = 'COPIL' | 'COMMISSION' | 'SUB_COMMISSION' | 'TEAM';
+
 export interface VolunteerTeam {
   id: number;
   /** @deprecated le type d'équipe disparaît : lire `commission`. */
@@ -142,6 +145,9 @@ export interface VolunteerTeam {
   type?: VolunteerTeamType | null;
   /** Commission (ou sous-commission) de rattachement, calculée par l'API. */
   commission?: VolunteerTeamOrganizationEntry['commission'];
+  /** Place du nœud dans l'organigramme, lue par l'API. */
+  organizationKind?: VolunteerTeamKind | null;
+  parentTeamId?: number | null;
   name: string;
   code: string;
   description: string | null;
@@ -200,6 +206,18 @@ export interface VolunteerTeamMembership {
   role: string | null;
   createdAt: string;
   updatedAt: string;
+}
+/** Personne rattachée à un nœud, telle que l'écran de gestion la montre. */
+export interface VolunteerTeamMember {
+  membershipId: number;
+  volunteerId: number;
+  name: string;
+  email: string | null;
+  role: string | null;
+  isResponsable: boolean;
+  startAt: string | null;
+  endAt: string | null;
+  isCurrent: boolean;
 }
 export interface VolunteerSkill {
   id: number;
@@ -382,6 +400,9 @@ export type VolunteerPayload = Pick<Volunteer, 'firstName' | 'lastName' | 'isGro
 export type VolunteerTeamPayload = Pick<VolunteerTeam, 'name' | 'code' | 'isActive'> & {
   description: string;
   typeId: number | null;
+  /** Place dans l'organigramme : une sous-commission tient à une commission. */
+  organizationKind: VolunteerTeamKind | null;
+  parentTeamId: number | null;
 };
 export type VolunteerTeamMembershipPayload = {
   volunteerTeamId: number | null;

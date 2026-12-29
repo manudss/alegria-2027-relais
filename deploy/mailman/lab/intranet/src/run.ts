@@ -7,7 +7,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { DataSource } from 'typeorm';
 import { AddVolunteerOrganization1792100000000 } from './organization-pr95';
-import { Volunteer, VolunteerTeam, VolunteerTeamMembership, VolunteerTeamType } from './entities';
+import { MailingList, Volunteer, VolunteerTeam, VolunteerTeamMembership, VolunteerTeamType } from './entities';
 import { AccessRightsService } from './access-rights/access-rights.service';
 import { VolunteerTeamsController } from './volunteer-teams/volunteer-teams.controller';
 import { VolunteerTeamsService } from './volunteer-teams/volunteer-teams.service';
@@ -84,6 +84,7 @@ async function run() {
     data.getRepository(VolunteerTeamMembership),
     data.getRepository(Volunteer),
     data.getRepository(VolunteerTeamType),
+    data.getRepository(MailingList),
   );
   const verified = new Map([
     [101, owner],

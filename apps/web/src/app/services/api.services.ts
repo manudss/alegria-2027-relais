@@ -215,6 +215,13 @@ export class VolunteerTagsApiService {
 export class VolunteerTeamsApiService extends CrudApi<VolunteerTeam, VolunteerTeamPayload> {
   protected readonly path = '/api/volunteer-teams';
 
+  /** Personnes rattachees a un noeud, pour l'ecran de gestion. */
+  members(id: number) {
+    return this.http.get<import('../models/models').VolunteerTeamMember[]>(
+      `/api/volunteer-teams/${id}/members`,
+    );
+  }
+
   /** Organigramme des equipes avec leur commission de rattachement. */
   organization() {
     return this.http.get<import('../models/models').VolunteerTeamOrganizationEntry[]>(
