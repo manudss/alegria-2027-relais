@@ -27,7 +27,7 @@ jobs:
       actions: read
       contents: read
       issues: write
-      pull-requests: read
+      pull-requests: write
     outputs:
       sha: ${{ steps.target.outputs.sha }}
       origin: ${{ steps.target.outputs.origin }}
