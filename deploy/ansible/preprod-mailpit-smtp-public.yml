@@ -23,7 +23,12 @@
   vars:
     alegria_mailpit_dir: /opt/alegria-mailpit
     alegria_mailpit_private_port: "'127.0.0.1:1465:1025/tcp'"
-    alegria_mailpit_public_port: "'0.0.0.0:465:1025/tcp'"
+    # 465 est le port SMTP standard en TLS implicite. 2465 publie le meme service sur un
+    # port non SMTP : plusieurs hebergeurs bloquent la sortie vers 25, 465 et 587, et Neon
+    # Auth envoie depuis son propre reseau. Memes garde-fous dans les deux cas.
+    alegria_mailpit_public_ports:
+      - "'0.0.0.0:465:1025/tcp'"
+      - "'0.0.0.0:2465:1025/tcp'"
   tasks:
     - name: Verifier que la pile Mailpit est bien la
       ansible.builtin.stat:
@@ -54,12 +59,13 @@
         quiet: true
 
     # La ligne loopback 1465 reste en place : le probe local et l usage hote s appuient dessus.
-    - name: Ajouter le port 465 public a cote du port loopback
+    - name: Ajouter les ports publics a cote du port loopback
       ansible.builtin.lineinfile:
         path: '{{ alegria_mailpit_dir }}/smtp.yml'
         insertafter: '^\s*-\s*{{ alegria_mailpit_private_port }}\s*$'
-        line: '      - {{ alegria_mailpit_public_port }}'
+        line: '      - {{ item }}'
         state: present
+      loop: '{{ alegria_mailpit_public_ports }}'
       register: alegria_mailpit_port
 
     - name: Recharger la pile Mailpit
@@ -79,8 +85,9 @@
     - name: Attendre l ecoute publique
       ansible.builtin.wait_for:
         host: 0.0.0.0
-        port: 465
+        port: '{{ item }}'
         timeout: 60
+      loop: [465, 2465]
 
     - name: Verifier la politique SMTP sans envoyer de message
       ansible.builtin.command:
