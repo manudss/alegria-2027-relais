@@ -1,6 +1,7 @@
 import type { ExpectedGroupsPage } from './features/access-reporting/expected-groups.page';
 import { Route } from '@angular/router';
 import { authGuard } from './core/auth.guard';
+import { dbAwakeGuard } from './core/db-awake.guard';
 import { roleGuard } from './core/role.guard';
 import { Layout } from './layout';
 import { volunteerOrganizationPreviewGuard } from './features/volunteer-organization/volunteer-organization-preview.guard';
@@ -16,6 +17,11 @@ export const appRoutes: Route[] = [
       ),
   },
   {
+    path: 'attente',
+    title: 'Base en réveil',
+    loadComponent: () => import('./features/db-wake/db-wake.page').then((m) => m.DbWakePage),
+  },
+  {
     path: 'login',
     title: 'Connexion',
     loadComponent: () => import('./features/auth/login').then((m) => m.LoginComponent),
@@ -23,7 +29,7 @@ export const appRoutes: Route[] = [
   {
     path: '',
     component: Layout,
-    canActivate: [authGuard],
+    canActivate: [dbAwakeGuard, authGuard],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'accueil' },
       // Dans le shell : l'écran « Accès refusé » ne couvre que la zone de page, header et menu restent.
