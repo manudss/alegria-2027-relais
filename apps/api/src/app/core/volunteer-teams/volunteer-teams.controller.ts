@@ -111,11 +111,23 @@ export class VolunteerTeamsController {
 
   @ApiOperation({ summary: 'Mettre a jour une equipe operationnelle' })
   @AccessModule('OPERATIONAL_TEAMS')
-  @AccessLevelRequired('MANAGE')
+  @AccessLevelRequired('EDIT')
   @NotifyVolunteerMailingMutation('team-structure')
   @Patch('volunteer-teams/:id')
-  updateTeam(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateVolunteerTeamDto) {
-    return this.volunteerTeamsService.updateTeam(id, dto);
+  async updateTeam(
+    @Req() req: AuthedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateVolunteerTeamDto,
+  ) {
+    return this.volunteerTeamsService.updateTeam(id, dto, await this.infoScope(req));
+  }
+
+  @ApiOperation({ summary: 'Personnes rattachees a une equipe operationnelle' })
+  @AccessModule('OPERATIONAL_TEAMS')
+  @AccessLevelRequired('EDIT')
+  @Get('volunteer-teams/:id/members')
+  async teamMembers(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
+    return this.volunteerTeamsService.teamMembers(id, await this.membershipScope(req));
   }
 
   @ApiOperation({ summary: 'Supprimer une equipe operationnelle' })
@@ -202,6 +214,17 @@ export class VolunteerTeamsController {
     const grants = await this.accessRights.effective(req.user.id, req.user.roles);
     const grant = grants['OPERATIONAL_TEAMS'];
     if (grant && grant.scope === 'ALL') return null;
+    return this.accessRights.responsableTeamIds(req.user.id);
+  }
+
+  /**
+   * Portee de la fiche d'un noeud : l'administration modifie tout, la coordination et les
+   * responsables seulement le nom et la description, bornes a leurs commissions.
+   */
+  private async infoScope(req: AuthedRequest): Promise<number[] | null> {
+    const grants = await this.accessRights.effective(req.user.id, req.user.roles);
+    const grant = grants['OPERATIONAL_TEAMS'];
+    if (grant && grant.level === 'MANAGE') return null;
     return this.accessRights.responsableTeamIds(req.user.id);
   }
 }

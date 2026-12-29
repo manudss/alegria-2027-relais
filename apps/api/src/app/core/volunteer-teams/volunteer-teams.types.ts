@@ -15,6 +15,21 @@ export class CreateVolunteerTeamDto {
 
   @ApiPropertyOptional({ example: 2, nullable: true, description: "Type d'equipe (optionnel)" })
   typeId?: number | null;
+
+  @ApiPropertyOptional({
+    enum: ['COPIL', 'COMMISSION', 'SUB_COMMISSION', 'TEAM'],
+    nullable: true,
+    description:
+      "Place dans l'organigramme : commission, sous-commission, pilotage ou équipe Jour J",
+  })
+  organizationKind?: 'COPIL' | 'COMMISSION' | 'SUB_COMMISSION' | 'TEAM' | null;
+
+  @ApiPropertyOptional({
+    example: 11,
+    nullable: true,
+    description: 'Commission de rattachement, obligatoire pour une sous-commission',
+  })
+  parentTeamId?: number | null;
 }
 
 export class UpdateVolunteerTeamDto extends PartialType(CreateVolunteerTeamDto) {}

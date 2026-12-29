@@ -7,7 +7,13 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
-import { Volunteer, VolunteerTeam, VolunteerTeamMembership, VolunteerTeamType } from '../entities';
+import {
+  MailingList,
+  Volunteer,
+  VolunteerTeam,
+  VolunteerTeamMembership,
+  VolunteerTeamType,
+} from '../entities';
 import {
   CreateVolunteerTeamDto,
   CreateVolunteerTeamMembershipDto,
@@ -35,6 +41,19 @@ export interface VolunteerTeamOrganization {
   } | null;
 }
 
+/** Personne rattachee a un noeud, telle que l'ecran de gestion la montre. */
+export interface VolunteerTeamMember {
+  membershipId: number;
+  volunteerId: number;
+  name: string;
+  email: string | null;
+  role: string | null;
+  isResponsable: boolean;
+  startAt: string | null;
+  endAt: string | null;
+  isCurrent: boolean;
+}
+
 @Injectable()
 export class VolunteerTeamsService {
   constructor(
@@ -46,15 +65,20 @@ export class VolunteerTeamsService {
     private readonly volunteersRepository: Repository<Volunteer>,
     @InjectRepository(VolunteerTeamType)
     private readonly teamTypesRepository: Repository<VolunteerTeamType>,
+    @InjectRepository(MailingList)
+    private readonly mailingListsRepository: Repository<MailingList>,
   ) {}
 
   async createTeam(dto: CreateVolunteerTeamDto): Promise<VolunteerTeam> {
+    const organization = await this.normalizeOrganization(dto.organizationKind, dto.parentTeamId);
     const team = this.volunteerTeamsRepository.create({
       name: this.requireTrimmedText(dto.name, 'name', 150),
       code: this.requireTrimmedText(dto.code, 'code', 80),
       description: this.normalizeOptionalText(dto.description),
       isActive: dto.isActive ?? true,
       typeId: await this.normalizeTypeId(dto.typeId),
+      organizationKind: organization.kind,
+      parentTeamId: organization.parentTeamId,
     });
 
     const saved = await this.volunteerTeamsRepository.save(team);
@@ -168,37 +192,130 @@ export class VolunteerTeamsService {
     return team;
   }
 
-  async updateTeam(id: number, dto: UpdateVolunteerTeamDto): Promise<VolunteerTeam> {
+  /**
+   * Mise a jour d'un noeud. Un responsable borne a sa commission n'en change que la fiche
+   * (nom, description) : le code, le statut, le type et la place dans l'organigramme restent
+   * a l'administration.
+   */
+  async updateTeam(
+    id: number,
+    dto: UpdateVolunteerTeamDto,
+    scope: number[] | null = null,
+  ): Promise<VolunteerTeam> {
     const team = await this.findTeam(id);
+    if (scope !== null) {
+      if (!scope.includes(id)) {
+        throw new NotFoundException(`Equipe operationnelle ${id} introuvable`);
+      }
+      this.assertOnlyInfoChanges(team, dto);
+    }
 
     if (Object.prototype.hasOwnProperty.call(dto, 'name')) {
       team.name = this.requireTrimmedText(dto.name, 'name', 150);
-    }
-
-    if (Object.prototype.hasOwnProperty.call(dto, 'code')) {
-      const code = this.requireTrimmedText(dto.code, 'code', 80);
-      if (team.organizationKind && code !== team.code) {
-        throw new ConflictException("Le code d'une équipe de l'organigramme est stable");
-      }
-      team.code = code;
     }
 
     if (Object.prototype.hasOwnProperty.call(dto, 'description')) {
       team.description = this.normalizeOptionalText(dto.description);
     }
 
-    if (Object.prototype.hasOwnProperty.call(dto, 'isActive')) {
-      team.isActive = dto.isActive ?? false;
-    }
+    if (scope === null) {
+      if (Object.prototype.hasOwnProperty.call(dto, 'code')) {
+        const code = this.requireTrimmedText(dto.code, 'code', 80);
+        if (team.organizationKind && code !== team.code) {
+          throw new ConflictException("Le code d'une équipe de l'organigramme est stable");
+        }
+        team.code = code;
+      }
 
-    if (Object.prototype.hasOwnProperty.call(dto, 'typeId')) {
-      team.typeId = await this.normalizeTypeId(dto.typeId);
-      // La relation chargee prendrait le pas sur typeId a l'enregistrement : on l'ecarte.
-      team.type = undefined as never;
+      if (Object.prototype.hasOwnProperty.call(dto, 'isActive')) {
+        team.isActive = dto.isActive ?? false;
+      }
+
+      if (Object.prototype.hasOwnProperty.call(dto, 'typeId')) {
+        team.typeId = await this.normalizeTypeId(dto.typeId);
+        // La relation chargee prendrait le pas sur typeId a l'enregistrement : on l'ecarte.
+        team.type = undefined as never;
+      }
+
+      if (
+        Object.prototype.hasOwnProperty.call(dto, 'organizationKind') ||
+        Object.prototype.hasOwnProperty.call(dto, 'parentTeamId')
+      ) {
+        const organization = await this.normalizeOrganization(
+          dto.organizationKind === undefined
+            ? (team.organizationKind ?? null)
+            : dto.organizationKind,
+          dto.parentTeamId === undefined ? team.parentTeamId : dto.parentTeamId,
+        );
+        team.organizationKind = organization.kind;
+        team.parentTeamId = organization.parentTeamId;
+      }
     }
 
     await this.volunteerTeamsRepository.save(team);
     return this.findTeam(id);
+  }
+
+  /** Refuse a un responsable ce qui n'est pas la fiche de sa commission. */
+  private assertOnlyInfoChanges(
+    team: VolunteerTeam,
+    dto: UpdateVolunteerTeamDto,
+  ): void {
+    const has = (key: keyof UpdateVolunteerTeamDto) =>
+      Object.prototype.hasOwnProperty.call(dto, key);
+    if (has('code') && this.requireTrimmedText(dto.code, 'code', 80) !== team.code) {
+      throw new ForbiddenException('code-reserve-administration');
+    }
+    if (has('isActive') && (dto.isActive ?? false) !== team.isActive) {
+      throw new ForbiddenException('statut-reserve-administration');
+    }
+    if (has('typeId') && (dto.typeId ?? null) !== (team.typeId ?? null)) {
+      throw new ForbiddenException('type-reserve-administration');
+    }
+    if (
+      (has('organizationKind') && (dto.organizationKind ?? null) !== (team.organizationKind ?? null)) ||
+      (has('parentTeamId') && (dto.parentTeamId ?? null) !== (team.parentTeamId ?? null))
+    ) {
+      throw new ForbiddenException('organigramme-reserve-administration');
+    }
+  }
+
+  /**
+   * Personnes rattachees a un noeud, pour l'ecran de gestion : qui est responsable, qui est
+   * membre, et de quoi retirer chacun. Borne a ses commissions pour un responsable.
+   */
+  async teamMembers(id: number, scope: number[] | null = null): Promise<VolunteerTeamMember[]> {
+    if (scope !== null && !scope.includes(id)) {
+      throw new NotFoundException(`Equipe operationnelle ${id} introuvable`);
+    }
+    await this.findTeam(id);
+    const memberships = await this.membershipsRepository.find({
+      where: { volunteerTeamId: id },
+      relations: { volunteer: true },
+      order: { id: 'ASC' },
+    });
+    const today = new Date().toISOString().slice(0, 10);
+    return memberships.map((membership) => {
+      const role = membership.role ?? null;
+      const name =
+        [membership.volunteer?.firstName, membership.volunteer?.lastName]
+          .filter((part) => !!part && String(part).trim().length > 0)
+          .join(' ')
+          .trim() || 'Sans nom';
+      return {
+        membershipId: membership.id,
+        volunteerId: membership.volunteerId,
+        name,
+        email: membership.volunteer?.email ?? null,
+        role,
+        isResponsable: (role ?? '').toLowerCase().includes('responsable'),
+        startAt: membership.startAt,
+        endAt: membership.endAt,
+        isCurrent:
+          (!membership.startAt || membership.startAt <= today) &&
+          (!membership.endAt || membership.endAt >= today),
+      };
+    });
   }
 
   findAllTeamTypes(): Promise<VolunteerTeamType[]> {
@@ -283,12 +400,56 @@ export class VolunteerTeamsService {
     return normalized.slice(0, 80);
   }
 
+  /**
+   * Suppression d'un noeud : refusee des qu'elle emporterait autre chose que le noeud lui-meme.
+   * Une commission qui porte des sous-commissions, des membres ou une liste de diffusion se vide
+   * d'abord, sinon la cascade effacerait des rattachements et des listes sans que personne ne
+   * l'ait demande.
+   */
   async removeTeam(id: number): Promise<void> {
     const team = await this.findTeam(id);
-    if (team.organizationKind) {
-      throw new ConflictException("Cette équipe appartient à l'organigramme officiel");
-    }
+    const children = await this.volunteerTeamsRepository.count({ where: { parentTeamId: id } });
+    if (children) throw new ConflictException('noeud-avec-sous-noeuds');
+    const members = await this.membershipsRepository.count({ where: { volunteerTeamId: id } });
+    if (members) throw new ConflictException('noeud-avec-membres');
+    const lists = await this.mailingListsRepository.count({ where: { teamId: id } });
+    if (lists) throw new ConflictException('noeud-avec-listes');
     await this.volunteerTeamsRepository.remove(team);
+  }
+
+  /**
+   * Place du noeud dans l'organigramme. Une sous-commission a une commission pour parent, une
+   * commission et le COPIL n'en ont pas, une equipe Jour J se rattache ou elle veut.
+   */
+  private async normalizeOrganization(
+    kind: 'COPIL' | 'COMMISSION' | 'SUB_COMMISSION' | 'TEAM' | null | undefined,
+    parentTeamId: number | null | undefined,
+  ): Promise<{ kind: VolunteerTeam['organizationKind']; parentTeamId: number | null }> {
+    if (kind === undefined || kind === null) {
+      return { kind: null, parentTeamId: null };
+    }
+    if (!['COPIL', 'COMMISSION', 'SUB_COMMISSION', 'TEAM'].includes(kind)) {
+      throw new BadRequestException('organigramme-invalide');
+    }
+    const parent =
+      parentTeamId === null || parentTeamId === undefined ? null : Number(parentTeamId);
+    if (parent !== null && !Number.isInteger(parent)) {
+      throw new BadRequestException('organigramme-invalide');
+    }
+    if (kind === 'SUB_COMMISSION') {
+      if (parent === null) throw new BadRequestException('commission-parente-requise');
+      const parentTeam = await this.findTeam(parent);
+      if (parentTeam.organizationKind !== 'COMMISSION') {
+        throw new BadRequestException('commission-parente-invalide');
+      }
+      return { kind, parentTeamId: parent };
+    }
+    if (kind === 'COMMISSION' || kind === 'COPIL') {
+      if (parent !== null) throw new BadRequestException('commission-sans-parent');
+      return { kind, parentTeamId: null };
+    }
+    if (parent !== null) await this.findTeam(parent);
+    return { kind, parentTeamId: parent };
   }
 
   async listTeammates(

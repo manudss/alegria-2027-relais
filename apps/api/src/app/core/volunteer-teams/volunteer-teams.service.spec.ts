@@ -19,6 +19,7 @@ describe('VolunteerTeamsService', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     vi.spyOn(service, 'findTeam').mockResolvedValue(team as never);
 
@@ -36,6 +37,8 @@ describe('VolunteerTeamsService', () => {
       description: 'Note',
       isActive: false,
       typeId: null,
+      organizationKind: null,
+      parentTeamId: null,
     });
   });
 
@@ -47,6 +50,7 @@ describe('VolunteerTeamsService', () => {
     const service = new VolunteerTeamsService(
       {} as never,
       membershipsRepository as never,
+      {} as never,
       {} as never,
       {} as never,
     );
@@ -81,6 +85,7 @@ describe('VolunteerTeamsService', () => {
       membershipsRepository as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     vi.spyOn(service as never, 'findVolunteer').mockResolvedValue({ id: 12 } as never);
     vi.spyOn(service as never, 'findTeam').mockResolvedValue({ id: 4 } as never);
@@ -108,6 +113,7 @@ describe('VolunteerTeamsService', () => {
       membershipsRepository as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     vi.spyOn(service as never, 'findVolunteer').mockResolvedValue({ id: 12 } as never);
 
@@ -130,6 +136,7 @@ describe('VolunteerTeamsService', () => {
       membershipsRepository as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     vi.spyOn(service as never, 'findVolunteer').mockResolvedValue({ id: 12 } as never);
 
@@ -137,10 +144,11 @@ describe('VolunteerTeamsService', () => {
     expect(membershipsRepository.find).not.toHaveBeenCalled();
   });
 
-  it('conserve le code stable et refuse la suppression d’un nœud de l’organigramme', async () => {
+  it('conserve le code stable d’un nœud de l’organigramme', async () => {
     const teamsRepository = { save: vi.fn(), remove: vi.fn() };
     const service = new VolunteerTeamsService(
       teamsRepository as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -154,9 +162,130 @@ describe('VolunteerTeamsService', () => {
     await expect(service.updateTeam(1, { code: 'AUTRE' })).rejects.toBeInstanceOf(
       ConflictException,
     );
-    await expect(service.removeTeam(1)).rejects.toBeInstanceOf(ConflictException);
     expect(teamsRepository.save).not.toHaveBeenCalled();
-    expect(teamsRepository.remove).not.toHaveBeenCalled();
+  });
+
+  describe('suppression d un noeud', () => {
+    const build = (counts: { children?: number; members?: number; lists?: number }) => {
+      const teamsRepository = {
+        save: vi.fn(),
+        remove: vi.fn().mockResolvedValue(undefined),
+        count: vi.fn().mockResolvedValue(counts.children ?? 0),
+      };
+      const membershipsRepository = { count: vi.fn().mockResolvedValue(counts.members ?? 0) };
+      const mailingListsRepository = { count: vi.fn().mockResolvedValue(counts.lists ?? 0) };
+      const service = new VolunteerTeamsService(
+        teamsRepository as never,
+        membershipsRepository as never,
+        {} as never,
+        {} as never,
+        mailingListsRepository as never,
+      );
+      vi.spyOn(service, 'findTeam').mockResolvedValue({ id: 9, code: 'COMMISSION_X' } as never);
+      return { service, teamsRepository };
+    };
+
+    it('supprime un noeud vide', async () => {
+      const { service, teamsRepository } = build({});
+      await service.removeTeam(9);
+      expect(teamsRepository.remove).toHaveBeenCalledWith({ id: 9, code: 'COMMISSION_X' });
+    });
+
+    it('refuse un noeud qui porte encore des sous-noeuds', async () => {
+      const { service, teamsRepository } = build({ children: 2 });
+      await expect(service.removeTeam(9)).rejects.toThrow('noeud-avec-sous-noeuds');
+      expect(teamsRepository.remove).not.toHaveBeenCalled();
+    });
+
+    it('refuse un noeud qui porte encore des membres', async () => {
+      const { service, teamsRepository } = build({ members: 1 });
+      await expect(service.removeTeam(9)).rejects.toThrow('noeud-avec-membres');
+      expect(teamsRepository.remove).not.toHaveBeenCalled();
+    });
+
+    it('refuse un noeud qui porte encore une liste de diffusion', async () => {
+      const { service, teamsRepository } = build({ lists: 1 });
+      await expect(service.removeTeam(9)).rejects.toThrow('noeud-avec-listes');
+      expect(teamsRepository.remove).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('place dans l organigramme', () => {
+    const build = (parent: Record<string, unknown> | null) => {
+      const teamsRepository = {
+        create: vi.fn((payload) => payload),
+        save: vi.fn((payload) => Promise.resolve({ id: 50, ...payload })),
+      };
+      const service = new VolunteerTeamsService(
+        teamsRepository as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+      vi.spyOn(service, 'findTeam').mockImplementation(async (id: number) => {
+        if (parent && id === 10) return parent as never;
+        return { id: 50 } as never;
+      });
+      return { service, teamsRepository };
+    };
+
+    it('exige une commission parente pour une sous-commission', async () => {
+      const { service } = build(null);
+      await expect(
+        service.createTeam({ name: 'Sous', code: 'SOUS', organizationKind: 'SUB_COMMISSION' }),
+      ).rejects.toThrow('commission-parente-requise');
+    });
+
+    it('refuse une parente qui n est pas une commission', async () => {
+      const { service } = build({ id: 10, organizationKind: 'TEAM' });
+      await expect(
+        service.createTeam({
+          name: 'Sous',
+          code: 'SOUS',
+          organizationKind: 'SUB_COMMISSION',
+          parentTeamId: 10,
+        }),
+      ).rejects.toThrow('commission-parente-invalide');
+    });
+
+    it('rattache une sous-commission a sa commission', async () => {
+      const { service, teamsRepository } = build({ id: 10, organizationKind: 'COMMISSION' });
+      await service.createTeam({
+        name: 'Sous',
+        code: 'SOUS',
+        organizationKind: 'SUB_COMMISSION',
+        parentTeamId: 10,
+      });
+      expect(teamsRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ organizationKind: 'SUB_COMMISSION', parentTeamId: 10 }),
+      );
+    });
+
+    it('refuse un parent pour une commission ou le COPIL', async () => {
+      const { service } = build(null);
+      await expect(
+        service.createTeam({
+          name: 'Comm',
+          code: 'COMM',
+          organizationKind: 'COMMISSION',
+          parentTeamId: 10,
+        }),
+      ).rejects.toThrow('commission-sans-parent');
+    });
+
+    it('laisse une equipe Jour J se rattacher librement', async () => {
+      const { service, teamsRepository } = build({ id: 10, organizationKind: 'COMMISSION' });
+      await service.createTeam({
+        name: 'Jour J',
+        code: 'JOURJ',
+        organizationKind: 'TEAM',
+        parentTeamId: 10,
+      });
+      expect(teamsRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ organizationKind: 'TEAM', parentTeamId: 10 }),
+      );
+    });
   });
 
   describe('types d equipe', () => {
