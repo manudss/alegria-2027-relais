@@ -4,6 +4,7 @@ import { Column, Entity, PrimaryGeneratedColumn, PrimaryColumn, ManyToOne, JoinC
  @PrimaryColumn() id!: number;
  @Column() firstName!: string;
  @Column() lastName!: string;
+ @Column({type:'text',nullable:true}) email!: string|null;
 }
 @Entity('volunteer_team_types') export class VolunteerTeamType {
  @PrimaryGeneratedColumn() id!: number;
@@ -37,4 +38,9 @@ import { Column, Entity, PrimaryGeneratedColumn, PrimaryColumn, ManyToOne, JoinC
  @Column({type:'text',nullable:true}) role!:string|null;
  @CreateDateColumn() createdAt!: Date;
  @UpdateDateColumn() updatedAt!: Date;
+}
+
+@Entity('mailing_lists') export class MailingList {
+ @PrimaryGeneratedColumn() id!:number;
+ @Column({name:'team_id',type:'int',nullable:true}) teamId!:number|null;
 }
