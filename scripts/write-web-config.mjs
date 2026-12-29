@@ -1,5 +1,6 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const app = process.argv[2] ?? 'web';
 const envKey = `${app.toUpperCase()}_API_URL`;
@@ -13,8 +14,26 @@ const normalizeApiBaseUrl = (value) => {
   return trimmed.endsWith('/api') ? trimmed.slice(0, -4) : trimmed;
 };
 
+// Version publiée : le numéro du paquet quand il est renseigné, et le commit court du build.
+// Elle sert au contexte joint aux signalements (« v1.4.2 · c95f005 »), jamais à autre chose.
+// La version du paquet se lit à la racine du dépôt, jamais dans le répertoire courant : le
+// script tourne aussi depuis un dossier temporaire dans ses tests.
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+let packageVersion = null;
+try {
+  packageVersion = JSON.parse(await readFile(resolve(repoRoot, 'package.json'), 'utf8')).version ?? null;
+} catch {
+  packageVersion = null;
+}
+const shortCommit = (process.env.GITHUB_SHA ?? '').trim().slice(0, 7);
+const appVersion =
+  [packageVersion && packageVersion !== '0.0.0' ? packageVersion : null, shortCommit]
+    .filter(Boolean)
+    .join('+') || 'dev';
+
 const config = {
   apiBaseUrl: normalizeApiBaseUrl(process.env[envKey] ?? process.env.WEB_API_URL),
+  appVersion,
 };
 const organizationPreviewOrigin = process.env.WEB_ORGANIZATION_PREVIEW_ORIGIN;
 if (app === 'web' && organizationPreviewOrigin) {

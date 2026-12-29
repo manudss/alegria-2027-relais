@@ -3,6 +3,8 @@ export interface RuntimeConfig {
   organizationPreviewOrigin?: string;
   jitsiOrigin?: string;
   jitsiInvitations?: boolean;
+  /** Version déployée : version du paquet et commit court, pour le contexte des signalements. */
+  appVersion?: string;
 }
 
 declare global {
@@ -59,12 +61,16 @@ export const loadRuntimeConfig = async (): Promise<void> => {
           : undefined,
       jitsiOrigin: normalizeJitsiOrigin(payload.jitsiOrigin),
       jitsiInvitations: payload.jitsiInvitations === true,
+      appVersion: typeof payload.appVersion === 'string' ? payload.appVersion : undefined,
     });
   } catch (error) {
     console.error('Failed to load runtime config.', error);
     setRuntimeConfig(DEFAULT_RUNTIME_CONFIG);
   }
 };
+
+/** Version déployée, vide quand elle n'est pas publiée : le contexte l'ignore alors. */
+export const getAppVersion = (): string => currentRuntimeConfig().appVersion ?? '';
 
 export const getOrganizationPreviewOrigin = (): string =>
   currentRuntimeConfig().organizationPreviewOrigin ?? '';
