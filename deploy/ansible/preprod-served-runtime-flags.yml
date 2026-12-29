@@ -1,0 +1,76 @@
+---
+# Regle le drapeau de recette du runtime de la preprod servie.
+#
+# La variable NEON_AUTH_DURABLE_CANARY vit dans le runtime.env de l'hote, partage par tous
+# les candidats et jamais reecrit par les playbooks de candidat. Tant qu'elle est definie,
+# assertIdentityWritesEnabled() repond 503 « La gestion des comptes est desactivee pendant
+# la recette » : reinitialisation de mot de passe, lien magique et connexion Google sont
+# intestables. Ce playbook rend ce reglage explicite et reversible.
+#
+# Il ne redemarre rien : relancer ensuite preprod-served-candidate-start.yml (puis
+# preprod-served-switch.yml si besoin) pour que le conteneur relise l'environnement.
+- name: Regler le drapeau de recette du runtime de la preprod servie
+  hosts: alegria
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  serial: 1
+  vars:
+    alegria_preprod_root: /opt/alegria-managed-neon-preprod
+    alegria_runtime_env: '{{ alegria_preprod_root }}/runtime.env'
+    alegria_canary_key: NEON_AUTH_DURABLE_CANARY
+    alegria_canary_enabled: false
+  tasks:
+    - name: Refuser un chemin inattendu
+      ansible.builtin.assert:
+        that:
+          - alegria_runtime_env is string
+          - alegria_runtime_env is search('^/opt/alegria-managed-neon-preprod/runtime[.]env$')
+        fail_msg: 'Refus : runtime.env de la preprod servie attendu.'
+        quiet: true
+
+    - name: Exiger le runtime.env existant
+      ansible.builtin.stat:
+        path: '{{ alegria_runtime_env }}'
+      register: alegria_runtime_env_stat
+      failed_when: not alegria_runtime_env_stat.stat.exists
+
+    - name: Lire le drapeau courant
+      ansible.builtin.command:
+        argv: ['grep', '-c', '^{{ alegria_canary_key }}=', '{{ alegria_runtime_env }}']
+      register: alegria_canary_count
+      changed_when: false
+      failed_when: alegria_canary_count.rc not in [0, 1]
+
+    - name: Sauvegarder avant toute modification
+      ansible.builtin.copy:
+        src: '{{ alegria_runtime_env }}'
+        dest: '{{ alegria_runtime_env }}.bak-{{ ansible_date_time.date | default(lookup("pipe", "date +%Y%m%d")) }}'
+        remote_src: true
+        mode: '0600'
+        force: false
+      when: (alegria_canary_enabled and alegria_canary_count.stdout | int == 0) or
+            (not alegria_canary_enabled and alegria_canary_count.stdout | int > 0)
+
+    - name: Retirer le drapeau de recette
+      ansible.builtin.lineinfile:
+        path: '{{ alegria_runtime_env }}'
+        regexp: '^{{ alegria_canary_key }}=.*$'
+        state: absent
+        mode: '0600'
+      when: not alegria_canary_enabled
+
+    - name: Poser le drapeau de recette
+      ansible.builtin.lineinfile:
+        path: '{{ alegria_runtime_env }}'
+        regexp: '^{{ alegria_canary_key }}=.*$'
+        line: '{{ alegria_canary_key }}=true'
+        mode: '0600'
+      when: alegria_canary_enabled
+
+    - name: Rapporter l etat
+      ansible.builtin.debug:
+        msg: >-
+          {{ alegria_canary_key }} :
+          {{ 'pose' if alegria_canary_enabled else 'retire' }} dans {{ alegria_runtime_env }}.
+          Relancer preprod-served-candidate-start.yml pour que le conteneur relise l environnement.
