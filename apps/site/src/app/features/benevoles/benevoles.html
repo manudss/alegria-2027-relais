@@ -1,73 +1,112 @@
-<app-hero
-  [compact]="true"
-  eyebrow="Bénévoles et volontaires"
-  title="Rejoignez l’aventure Alegria 2027"
-  subtitle="Sans bénévoles, pas de rassemblement ! Donnez de votre temps avant ou pendant l’événement."
-/>
+<div class="joie">
+  <app-insert-hero
+    tone="ink"
+    eyebrow="Bénévoles et volontaires · avant et pendant le rassemblement"
+    insert="de donner leur temps dans"
+  >
+    <p>
+      Sans bénévoles, pas de rassemblement ! Accueil, logistique, sécurité, animation… Donner de son
+      temps pour que d’autres vivent la joie : c’est encore une façon de la choisir.
+    </p>
+    <div class="jp-actions">
+      <a class="j-pill-btn j-pill-btn--amber" [routerLink]="[]" fragment="missions"
+        >Trouver ma mission</a
+      >
+      <a class="j-pill-btn j-pill-btn--cream" [routerLink]="[]" fragment="candidater"
+        >Je candidate</a
+      >
+    </div>
+  </app-insert-hero>
 
-<section class="container section">
-  <h2>Pourquoi devenir bénévole ?</h2>
-  <p>
-    Les bénévoles et volontaires rendent Alegria possible : accueil, logistique, sécurité,
-    animation... Chaque mission compte pour offrir aux jeunes une expérience inoubliable et
-    sécurisée.
-  </p>
-</section>
+  <section id="missions" class="j-section" aria-labelledby="missions-heading">
+    <app-mission-finder />
+  </section>
 
-<section class="container section section--alt">
-  <h2>Les domaines de mission</h2>
-  <app-provisional-badge></app-provisional-badge>
-  <p>Cette liste de missions pourra évoluer selon les besoins définitifs de l’organisation.</p>
-  <div class="card-grid">
-    @for (mission of missions; track mission.id) {
-      <app-info-card [title]="mission.label">
-        <p>{{ mission.description }}</p>
-      </app-info-card>
-    }
-  </div>
-</section>
+  <section class="j-section bv-journey" appReveal aria-labelledby="journey-heading">
+    <div class="jp-head">
+      <h2 id="journey-heading" class="j-display">Ton parcours de bénévole</h2>
+      <p class="j-lead">Cinq étapes, de la candidature au rassemblement.</p>
+    </div>
+    <div class="bv-timeline-wrap">
+      <span class="bv-timeline__line" aria-hidden="true"></span>
+      <ol class="bv-timeline">
+        @for (step of journey; track step.title; let i = $index) {
+        <li [style.--i]="i">
+          <span class="bv-timeline__dot" aria-hidden="true">{{ i + 1 }}</span>
+          <div class="bv-timeline__card">
+            <span class="bv-timeline__when">{{ step.when }}</span>
+            <p>{{ step.title }}</p>
+          </div>
+        </li>
+        }
+      </ol>
+    </div>
+  </section>
 
-<section class="container section">
-  <h2>À qui s’adresse le bénévolat ?</h2>
-  <p>
-    Le bénévolat est ouvert aux adultes et jeunes majeurs souhaitant s’investir avant ou pendant le
-    rassemblement, avec ou sans expérience préalable du MEJ.
-  </p>
-</section>
+  <section class="jp-band--amber" aria-labelledby="promise-heading">
+    <div class="j-section" appReveal>
+      <div class="jp-head jp-head--start">
+        <h2 id="promise-heading" class="j-display">Ce qu’on te promet</h2>
+        <p class="j-lead">
+          Tu ne seras jamais lâché sans repères. Les bénévoles sont répartis en équipes coordonnées
+          par un ou une responsable de mission, en lien constant avec l’équipe d’organisation.
+        </p>
+      </div>
+      <ul class="jp-grid" style="--jp-min: 13rem">
+        @for (p of promises; track p.title; let i = $index) {
+        <li
+          class="jp-card bv-promise rv"
+          [style.--rv-delay]="i * 0.15 + 's'"
+          style="--jp-shadow: var(--j-ink)"
+        >
+          <span class="bv-promise__stamp" aria-hidden="true">{{ i + 1 }}</span>
+          <h3>{{ p.title }}</h3>
+          <p>{{ p.description }}</p>
+        </li>
+        }
+      </ul>
+    </div>
+  </section>
 
-<section class="container section section--alt">
-  <h2>Disponibilité, formation et accompagnement</h2>
-  <p>
-    Une disponibilité pendant tout ou partie des quatre jours est généralement demandée, avec
-    parfois un temps de préparation en amont. Chaque bénévole reçoit une formation et des
-    consignes claires avant sa mission, en particulier concernant la posture à adopter vis-à-vis
-    des mineurs et les règles de sécurité du rassemblement.
-  </p>
-</section>
+  <section class="j-section bv-who" appReveal aria-labelledby="who-heading">
+    <div>
+      <p class="j-script">pas besoin d’être expert</p>
+      <h2 id="who-heading" class="j-display bv-who__title">Ta motivation compte plus que ton CV</h2>
+      <p class="j-lead">
+        Le bénévolat est ouvert aux adultes et jeunes majeurs souhaitant s’investir avant ou pendant
+        le rassemblement, avec ou sans expérience préalable du MEJ. Une disponibilité pendant tout
+        ou partie des quatre jours est généralement demandée, avec parfois un temps de préparation
+        en amont.
+      </p>
+    </div>
+    <div class="jp-card rv" style="--jp-shadow: var(--j-raspberry)">
+      <h3>Documents et justificatifs</h3>
+      <p>
+        <span class="jp-tbc">À confirmer</span> Certaines missions impliquant un contact avec des
+        mineurs pourront nécessiter un justificatif administratif (ex. honorabilité). Les modalités
+        précises seront communiquées lors de l’inscription.
+      </p>
+    </div>
+  </section>
 
-<section class="container section">
-  <h2>Travailler en équipe</h2>
-  <p>
-    Les bénévoles sont répartis en équipes coordonnées par un ou une responsable de mission, en
-    lien constant avec l’équipe d’organisation générale.
-  </p>
-</section>
-
-<section class="container section section--alt">
-  <h2>Documents et justificatifs</h2>
-  <app-provisional-badge></app-provisional-badge>
-  <p>
-    Certaines missions impliquant un contact avec des mineurs pourront nécessiter un justificatif
-    administratif (ex. honorabilité). Les modalités précises seront communiquées lors de
-    l’inscription.
-  </p>
-</section>
-
-<section class="container section" aria-labelledby="cta-heading">
-  <h2 id="cta-heading">Je m’engage comme bénévole</h2>
-  @if (registrationLink) {
-    <a class="btn btn-primary" [href]="registrationLink">Accéder au formulaire d’inscription</a>
-  } @else {
-    <a class="btn btn-primary" routerLink="/inscription/benevoles">Voir les détails de l’inscription bénévoles</a>
-  }
-</section>
+  <section id="candidater" class="jp-cta" aria-labelledby="cta-heading">
+    <div class="j-section">
+      <h2 id="cta-heading" class="j-display">Je m’engage comme bénévole</h2>
+      <p class="j-lead">
+        Trois étapes pour candidater : tes coordonnées, les missions qui t’intéressent, tes
+        disponibilités.
+      </p>
+      <div class="jp-actions">
+        @if (registrationLink) {
+        <a class="j-pill-btn j-pill-btn--cream" [href]="registrationLink"
+          >Accéder au formulaire d’inscription</a
+        >
+        } @else {
+        <a class="j-pill-btn j-pill-btn--cream" routerLink="/inscription/benevoles"
+          >Voir les détails de l’inscription bénévoles</a
+        >
+        }
+      </div>
+    </div>
+  </section>
+</div>

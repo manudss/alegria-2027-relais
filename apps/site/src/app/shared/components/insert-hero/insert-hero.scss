@@ -1,0 +1,238 @@
+:host {
+  display: block;
+  --ih-bg: var(--j-amber);
+  --ih-fg: var(--j-ink);
+  --ih-hand: #7a1b2e;
+  --ih-ray: #f4b526;
+  --ih-joy-bg: var(--j-raspberry);
+  --ih-joy-shadow: #9e1b33;
+}
+
+:host(.ih--pink) {
+  --ih-bg: var(--j-pink);
+  --ih-hand: var(--j-raspberry-deep);
+  --ih-ray: #fbd9de;
+}
+
+:host(.ih--ink) {
+  --ih-bg: var(--j-ink);
+  --ih-fg: var(--j-cream);
+  --ih-hand: var(--j-amber);
+  --ih-ray: #2c1d2d;
+}
+
+:host(.ih--raspberry) {
+  --ih-bg: var(--j-raspberry-deep);
+  --ih-fg: #fff;
+  --ih-hand: var(--j-cream);
+  --ih-ray: #c42a44;
+  --ih-joy-bg: var(--j-ink);
+  --ih-joy-shadow: #000;
+}
+
+:host(.ih--cream) {
+  --ih-bg: #fff4e2;
+  --ih-hand: var(--j-raspberry-deep);
+  --ih-ray: #fbe7c4;
+}
+
+.ih__band {
+  position: relative;
+  overflow: hidden;
+  background: var(--ih-bg);
+  color: var(--ih-fg);
+  padding: clamp(2.5rem, 6vw, 4.5rem) clamp(1.25rem, 3vw, 2.25rem) clamp(3.5rem, 7vw, 5.5rem);
+}
+
+.ih__sun {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 110rem;
+  height: 110rem;
+  margin: -55rem 0 0 -55rem;
+  fill: var(--ih-ray);
+  animation: j-spin 120s linear infinite;
+}
+
+.ih__inner {
+  position: relative;
+  max-width: 1100px;
+  margin-inline: auto;
+  text-align: center;
+
+  &--split {
+    max-width: 1300px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: clamp(2rem, 4vw, 3.5rem);
+    align-items: center;
+    text-align: start;
+
+    .ih__text {
+      flex: 1 1 32rem;
+    }
+
+    ::ng-deep [ihArt] {
+      flex: 1 1 24rem;
+    }
+
+    .ih__hand {
+      margin-inline-start: 0.6em;
+    }
+  }
+}
+
+.ih__eyebrow {
+  margin: 0;
+  font-weight: 700;
+  font-size: clamp(0.8rem, 1.4vw, 0.95rem);
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+}
+
+.ih__title {
+  margin: 1.2rem 0 0;
+  font-family: var(--j-font-display);
+  font-variation-settings: 'SOFT' 100;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-size: clamp(2.6rem, 7vw, 5.6rem);
+}
+
+.ih__line {
+  display: block;
+}
+
+.ih__choose {
+  position: relative;
+  display: inline-block;
+}
+
+.ih__caret {
+  position: absolute;
+  left: 50%;
+  bottom: -0.55em;
+  width: 0.6em;
+  height: 0.6em;
+  margin-left: -0.3em;
+  overflow: visible;
+  fill: none;
+  stroke: var(--ih-hand);
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 120;
+}
+
+.ih__hand {
+  display: block;
+  margin: 0.45em 0 0.2em;
+  font-family: var(--j-font-script);
+  font-weight: 700;
+  font-size: 0.66em;
+  line-height: 1.1;
+  letter-spacing: 0;
+  color: var(--ih-hand);
+  transform: rotate(-2deg);
+}
+
+.ih__word {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+/* Chaque lettre se trace de gauche à droite ; la marge intérieure laisse dépasser les boucles. */
+.ih__l {
+  display: inline-block;
+  padding: 0.22em 0.1em 0.3em 0.05em;
+  margin: -0.22em -0.1em -0.3em -0.05em;
+}
+
+.ih__joy {
+  display: inline-block;
+  margin-top: 0.1em;
+  padding: 0.02em 0.36em 0.16em;
+  border-radius: 0.3em;
+  background: var(--ih-joy-bg);
+  color: #fff;
+  box-shadow: 0 0.1em 0 var(--ih-joy-shadow);
+  transform: rotate(-2deg);
+}
+
+.ih__content {
+  max-width: 46rem;
+  margin: clamp(1.5rem, 3vw, 2.2rem) auto 0;
+  font-size: clamp(1.05rem, 1.6vw, 1.2rem);
+  line-height: 1.6;
+
+  .ih__inner--split & {
+    margin-inline: 0;
+  }
+
+  ::ng-deep p {
+    margin: 0 0 1rem;
+  }
+}
+
+/* Ordre : titre, « la joie », signe d'insertion, puis l'écriture lettre par lettre. */
+.is-visible {
+  .ih__line {
+    animation: j-word-in 0.8s ease 0.1s backwards;
+  }
+
+  .ih__choose {
+    animation: j-word-in 0.8s ease 0.5s backwards;
+  }
+
+  .ih__joy {
+    animation: j-pop 0.9s cubic-bezier(0.3, 1.4, 0.5, 1) 1.2s backwards;
+  }
+
+  .ih__caret {
+    animation: ih-caret 0.5s ease 1.9s backwards;
+  }
+
+  .ih__l {
+    animation: ih-ink 0.17s cubic-bezier(0.3, 0.6, 0.4, 1) backwards;
+  }
+
+  .ih__content {
+    animation: j-rise 0.9s ease 1.6s backwards;
+  }
+}
+
+.reveal-pending:not(.is-visible) {
+  .ih__line,
+  .ih__choose,
+  .ih__joy,
+  .ih__l,
+  .ih__content {
+    opacity: 0;
+  }
+
+  .ih__caret {
+    stroke-dashoffset: 120;
+  }
+}
+
+@keyframes ih-caret {
+  from {
+    stroke-dashoffset: 120;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes ih-ink {
+  from {
+    clip-path: inset(0 100% 0 0);
+    transform: translate(-0.03em, 0.05em);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+    transform: none;
+  }
+}

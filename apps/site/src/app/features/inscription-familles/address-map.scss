@@ -1,0 +1,111 @@
+:host {
+  display: block;
+}
+
+.am {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.am__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.am__btn {
+  font-size: 0.95rem;
+  padding: 0.6rem 1.2rem;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: progress;
+  }
+}
+
+.am__clear,
+.am__choices button {
+  min-height: 2.75rem;
+  padding: 0.4rem 1rem;
+  border: 2px solid var(--j-ink);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--j-text);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.am__choices {
+  ul {
+    display: grid;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  p {
+    margin: 0 0 0.4rem;
+    font-weight: 700;
+  }
+
+  button {
+    width: 100%;
+    border-radius: 0.8rem;
+    text-align: start;
+    font-weight: 600;
+  }
+
+  button[aria-pressed='true'] {
+    background: var(--j-ink);
+    color: var(--j-cream);
+  }
+}
+
+.am__map {
+  height: clamp(15rem, 40vw, 20rem);
+  border: 2px solid var(--j-ink);
+  border-radius: 1rem;
+  overflow: hidden;
+  background: #e8e2d6;
+  z-index: 0;
+}
+
+.am__status,
+.am__coords {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.am__coords {
+  color: var(--j-accent-text);
+  font-weight: 700;
+}
+
+:root[data-theme='dark'] .am__clear,
+:root[data-theme='dark'] .am__choices button {
+  border-color: var(--j-cream);
+}
+
+/* Repère : goutte framboise, sans image externe. */
+:host ::ng-deep .am__pin span {
+  display: block;
+  width: 28px;
+  height: 28px;
+  border: 3px solid #fff;
+  border-radius: 50% 50% 50% 0;
+  background: var(--j-raspberry-deep, #b8203a);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 45%);
+  transform: rotate(-45deg);
+}
+
+:host ::ng-deep .am__pin:focus-visible {
+  outline: none;
+}
+
+:host ::ng-deep .am__pin:focus-visible span {
+  outline: 3px solid var(--j-amber, #eda300);
+  outline-offset: 2px;
+}

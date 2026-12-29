@@ -142,11 +142,36 @@ describe('Proposition publique de famille d’accueil', () => {
     ).rejects.toThrow('database unavailable');
     expect(repository.create).toHaveBeenCalledWith(
       expect.objectContaining({
+        latitude: null,
+        longitude: null,
         maxAnimators: null,
         parish: null,
         constraints: null,
         notes: null,
       }),
+    );
+  });
+
+  it('enregistre le point exact placé par la famille sur la carte', async () => {
+    const repository = {
+      create: vi.fn((data) => data),
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+    const service = new PublicRegistrationsService({} as never, {} as never, repository as never);
+    await service.createHostFamilyRegistration({
+      familyName: 'Bernard',
+      address: '12 rue des Tilleuls',
+      postalCode: '42000',
+      city: 'Saint-Étienne',
+      phone: '+33601020304',
+      email: 'bernard@example.fr',
+      maxCapacity: 4,
+      maxUnder18: 3,
+      latitude: 45.4397,
+      longitude: 4.3872,
+    });
+    expect(repository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ latitude: 45.4397, longitude: 4.3872 }),
     );
   });
 });

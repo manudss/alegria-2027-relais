@@ -5,6 +5,8 @@ import {
   IsArray,
   IsEmail,
   IsInt,
+  IsLatitude,
+  IsLongitude,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -12,6 +14,7 @@ import {
   MaxLength,
   Min,
   ValidateBy,
+  ValidateIf,
 } from 'class-validator';
 import type { PublicHostFamilyRegistrationPayload } from '@mej-allegria/shared';
 
@@ -118,6 +121,26 @@ export class CreatePublicHostFamilyRegistrationDto implements PublicHostFamilyRe
   @IsString()
   @MaxLength(2000)
   notes?: string;
+
+  @ApiPropertyOptional({
+    example: 45.4397,
+    description: 'Point exact placé sur la carte, avec longitude',
+  })
+  @ValidateIf(
+    (o: CreatePublicHostFamilyRegistrationDto) => o.latitude != null || o.longitude != null,
+  )
+  @IsLatitude({ message: 'La latitude est invalide.' })
+  latitude?: number;
+
+  @ApiPropertyOptional({
+    example: 4.3872,
+    description: 'Point exact placé sur la carte, avec latitude',
+  })
+  @ValidateIf(
+    (o: CreatePublicHostFamilyRegistrationDto) => o.latitude != null || o.longitude != null,
+  )
+  @IsLongitude({ message: 'La longitude est invalide.' })
+  longitude?: number;
 
   @ApiPropertyOptional({ description: 'Champ anti-bot, doit rester vide' })
   @IsOptional()

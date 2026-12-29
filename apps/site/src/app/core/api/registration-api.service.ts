@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import type {
+  PublicGeocodeCandidate,
   PublicHostFamilyRegistrationPayload,
   PublicHostFamilyRegistrationResult,
   PublicParticipantRegistrationPayload,
@@ -31,6 +32,11 @@ export class RegistrationApiService {
       '/api/public/host-family-registrations',
       payload,
     );
+  }
+
+  /** Situe une adresse (sur clic uniquement) pour placer l'hébergement sur la carte. */
+  geocode(query: string): Observable<PublicGeocodeCandidate[]> {
+    return this.http.post<PublicGeocodeCandidate[]>('/api/public/geocode', { query });
   }
 
   /** Inscription des jeunes au rassemblement. */

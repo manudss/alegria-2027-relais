@@ -1,0 +1,607 @@
+/*
+ * Habillage « Heureux ceux qui choisissent la joie » de la page d'accueil.
+ * Couleurs du logo Alegria : framboise #E3314D et ambre #EDA300.
+ */
+
+.joie {
+  --j-raspberry: #e3314d;
+  --j-raspberry-deep: #b8203a;
+  --j-amber: #eda300;
+  --j-ink: #1f1420;
+  --j-cream: #fff4e2;
+  --j-paper: #fff4e2;
+  --j-text: #1f1420;
+  --j-card: #ffffff;
+  --j-accent-text: #b8203a;
+  --j-pink: #f9c9d0;
+  --j-font-display: 'Fraunces Variable', Georgia, 'Times New Roman', serif;
+  --j-font-script: 'Caveat', 'Segoe Print', 'Comic Sans MS', cursive;
+
+  overflow: clip;
+  /* La page se termine sur le compte à rebours, collé au pied de page. */
+  margin-bottom: calc(-1 * var(--space-2xl));
+  background: var(--j-paper);
+  color: var(--j-text);
+}
+
+:root[data-theme='dark'] .joie {
+  --j-paper: #1f1420;
+  --j-text: #fff4e2;
+  --j-card: #2f2326;
+  --j-accent-text: #ff9aab;
+}
+
+.joie a {
+  color: inherit;
+}
+
+/* Typographie partagée */
+.j-display {
+  font-family: var(--j-font-display);
+  font-variation-settings: 'SOFT' 100;
+  font-weight: 900;
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  font-size: clamp(2.3rem, 6vw, 4.6rem);
+  margin: 0;
+}
+
+.j-display em,
+.j-accent {
+  font-style: normal;
+  color: var(--j-raspberry);
+}
+
+.j-script {
+  display: inline-block;
+  margin: 0;
+  font-family: var(--j-font-script);
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  color: var(--j-accent-text);
+  transform: rotate(-1.5deg);
+}
+
+.j-lead {
+  font-size: clamp(1.05rem, 1.6vw, 1.2rem);
+  line-height: 1.6;
+}
+
+.j-section {
+  max-width: 1300px;
+  margin-inline: auto;
+  padding: clamp(4rem, 9vw, 7rem) clamp(1.25rem, 3vw, 2.25rem);
+}
+
+.j-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: none;
+  border-radius: 999px;
+  padding: 1rem 1.8rem;
+  font: inherit;
+  font-weight: 800;
+  font-size: 1.1rem;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 0.25s ease;
+
+  &:hover {
+    transform: scale(1.05);
+  }
+
+  &--ink {
+    background: var(--j-ink);
+    color: var(--j-cream) !important;
+  }
+
+  &--raspberry {
+    background: var(--j-raspberry-deep);
+    color: #fff !important;
+  }
+
+  &--amber {
+    background: var(--j-amber);
+    color: var(--j-ink) !important;
+  }
+
+  &--cream {
+    background: var(--j-cream);
+    color: var(--j-ink) !important;
+  }
+}
+
+/*
+ * Animations déclenchées au défilement (voir la directive `appReveal`).
+ * `.rv` : apparition en montant ; le délai se règle avec `--rv-delay`.
+ */
+.reveal-pending:not(.is-visible) .rv,
+.reveal-pending.rv:not(.is-visible) {
+  opacity: 0;
+}
+
+.is-visible .rv,
+.rv.is-visible {
+  animation: j-rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) var(--rv-delay, 0s) backwards;
+}
+
+@keyframes j-rise {
+  from {
+    opacity: 0;
+    transform: translateY(2.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes j-word-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5em);
+    filter: blur(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes j-draw {
+  from {
+    stroke-dashoffset: var(--j-dash, 1600);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes j-pop {
+  0% {
+    transform: scale(0.2) rotate(-14deg);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.12) rotate(3deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(-2deg);
+  }
+}
+
+@keyframes j-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ------------------------------------------------------------------
+ * Pages déclinées (familles, bénévoles, inscription, informations).
+ * Pièces communes réutilisées d'une page à l'autre.
+ * ------------------------------------------------------------------ */
+
+.jp-head {
+  max-width: 52rem;
+  margin: 0 auto clamp(2rem, 4vw, 3rem);
+  text-align: center;
+
+  &--start {
+    margin-inline: 0;
+    text-align: start;
+  }
+
+  .j-display {
+    font-size: clamp(2rem, 4.6vw, 3.4rem);
+  }
+
+  .j-lead {
+    margin: 1rem 0 0;
+  }
+}
+
+.jp-band {
+  &--ink {
+    background: var(--j-ink);
+    color: var(--j-cream);
+
+    --j-accent-text: var(--j-amber);
+  }
+
+  &--amber {
+    background: var(--j-amber);
+    color: var(--j-ink);
+
+    --j-accent-text: #7a1b2e;
+  }
+
+  &--pink {
+    background: var(--j-pink);
+    color: var(--j-ink);
+
+    --j-accent-text: var(--j-raspberry-deep);
+  }
+}
+
+.jp-grid {
+  display: grid;
+  gap: clamp(1rem, 2vw, 1.75rem);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--jp-min, 16rem)), 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jp-card {
+  --j-accent-text: #b8203a;
+
+  position: relative;
+  border: 3px solid var(--j-ink);
+  border-radius: 1.75rem;
+  padding: clamp(1.25rem, 2.5vw, 1.75rem);
+  background: var(--j-card);
+  color: var(--j-text);
+  box-shadow: 8px 8px 0 var(--jp-shadow, var(--j-amber));
+
+  h3 {
+    margin: 0 0 0.5rem;
+    font-family: var(--j-font-display);
+    font-weight: 800;
+    font-size: 1.3rem;
+    line-height: 1.2;
+  }
+
+  p {
+    margin: 0;
+    line-height: 1.55;
+  }
+
+  p + p {
+    margin-top: 0.75rem;
+  }
+
+  &--raspberry {
+    background: var(--j-raspberry-deep);
+    color: #fff;
+  }
+
+  &--amber {
+    background: var(--j-amber);
+    color: var(--j-ink);
+  }
+
+  &--ink {
+    background: var(--j-ink);
+    color: var(--j-cream);
+  }
+
+  &--pink {
+    background: var(--j-pink);
+    color: var(--j-ink);
+  }
+}
+
+:root[data-theme='dark'] .jp-card {
+  --j-accent-text: #ff9aab;
+
+  border-color: var(--j-cream);
+}
+
+.jp-num {
+  display: inline-grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  margin-bottom: 0.9rem;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--j-ink);
+  border: 3px solid var(--j-ink);
+  font-family: var(--j-font-display);
+  font-weight: 900;
+  font-size: 1.2rem;
+}
+
+/* Liste à préparer : les cases se cochent une à une quand la liste arrive à l'écran. */
+.jp-check {
+  display: grid;
+  gap: 0.85rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    gap: 0.8rem;
+    align-items: flex-start;
+    line-height: 1.5;
+  }
+
+  svg {
+    flex: none;
+    width: 1.8rem;
+    height: 1.8rem;
+  }
+
+  rect {
+    fill: #ffe7a8;
+    stroke: var(--j-ink);
+    stroke-width: 2.5;
+  }
+
+  path {
+    fill: none;
+    stroke: var(--j-raspberry-deep);
+    stroke-width: 3.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 30;
+  }
+}
+
+.is-visible .jp-check path {
+  animation: j-draw 0.45s ease calc(0.3s + var(--i, 0) * 0.35s) backwards;
+
+  --j-dash: 30;
+}
+
+.reveal-pending:not(.is-visible) .jp-check path {
+  stroke-dashoffset: 30;
+}
+
+/* Badge « À confirmer » : ce qui n'est pas encore décidé, toujours au même endroit. */
+.jp-tbc {
+  display: inline-block;
+  margin-inline-end: 0.5rem;
+  padding: 0.2rem 0.7rem;
+  border-radius: 999px;
+  background: var(--j-pink);
+  color: var(--j-ink);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
+.jp-note {
+  margin: 1.5rem auto 0;
+  max-width: 46rem;
+  padding: 1rem 1.25rem;
+  border: 2px dashed var(--j-raspberry-deep);
+  border-radius: 1rem;
+  background: var(--j-card);
+  color: var(--j-text);
+  line-height: 1.55;
+  text-align: center;
+}
+
+/* Chemin d'étapes : un trait se dessine et les étapes apparaissent l'une après l'autre. */
+.jp-path {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 1.5rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: jp-path;
+
+  li {
+    position: relative;
+    text-align: center;
+  }
+
+  .jp-path__dot {
+    display: grid;
+    place-items: center;
+    width: 4.2rem;
+    height: 4.2rem;
+    margin: 0 auto 0.8rem;
+    border: 3px solid var(--j-ink);
+    border-radius: 50%;
+    background: var(--jp-dot, #fff);
+    color: var(--jp-dot-fg, var(--j-ink));
+    font-family: var(--j-font-display);
+    font-weight: 900;
+    font-size: 1.5rem;
+  }
+
+  .jp-path__who {
+    display: block;
+    margin-bottom: 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--j-accent-text);
+  }
+
+  h3 {
+    margin: 0 0 0.35rem;
+    font-family: var(--j-font-display);
+    font-weight: 800;
+    font-size: 1.1rem;
+    line-height: 1.2;
+  }
+
+  p {
+    margin: 0;
+    font-size: 0.95rem;
+    line-height: 1.5;
+  }
+}
+
+.jp-path__line {
+  position: absolute;
+  inset: 2.1rem 4% auto;
+  width: 92%;
+  height: 0;
+  border-top: 4px dashed var(--j-raspberry);
+  transform-origin: left;
+}
+
+@media (max-width: 760px) {
+  .jp-path__line {
+    display: none;
+  }
+}
+
+.is-visible {
+  .jp-path__line {
+    animation: jp-grow 1.6s ease 0.2s backwards;
+  }
+
+  .jp-path li {
+    animation: j-pop 0.7s cubic-bezier(0.3, 1.4, 0.5, 1) calc(0.3s + var(--i, 0) * 0.28s) backwards;
+  }
+}
+
+.reveal-pending:not(.is-visible) {
+  .jp-path__line {
+    transform: scaleX(0);
+  }
+
+  .jp-path li {
+    opacity: 0;
+  }
+}
+
+@keyframes jp-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* Appel final */
+.jp-cta {
+  position: relative;
+  overflow: hidden;
+  background: var(--j-raspberry-deep);
+  color: #fff;
+  text-align: center;
+
+  .j-display {
+    font-size: clamp(2.2rem, 5vw, 3.6rem);
+  }
+
+  .j-lead {
+    max-width: 44rem;
+    margin: 1rem auto 0;
+  }
+
+  a:not(.j-pill-btn) {
+    text-decoration: underline;
+  }
+}
+
+.jp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  justify-content: center;
+  margin-top: 1.8rem;
+
+  &--start {
+    justify-content: flex-start;
+  }
+}
+
+/* Formulaires réels restylés : chaque groupe de champs devient une étape numérotée. */
+.jp-form {
+  max-width: 60rem;
+  margin-inline: auto;
+  padding: clamp(1.25rem, 3vw, 2.25rem);
+  border: 3px solid var(--j-ink);
+  border-radius: 2rem;
+  background: var(--j-card);
+  color: var(--j-text);
+  box-shadow: 10px 10px 0 var(--jp-shadow, var(--j-pink));
+
+  .form {
+    counter-reset: jp-step;
+    max-width: none;
+  }
+
+  /* Les champs longs (contraintes, remarques) prennent toute la largeur de l'étape. */
+  .form-field--wide {
+    grid-column: 1 / -1;
+  }
+
+  .form-fieldset {
+    border: 0;
+    border-top: 3px solid var(--j-paper);
+    border-radius: 0;
+    padding: 1.5rem 0 0.5rem;
+    margin: 0;
+  }
+
+  .form-legend {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    padding: 0;
+    font-family: var(--j-font-display);
+    font-weight: 800;
+    font-size: 1.35rem;
+    color: var(--j-text);
+
+    &::before {
+      counter-increment: jp-step;
+      content: counter(jp-step);
+      display: inline-grid;
+      place-items: center;
+      flex: none;
+      width: 2.2rem;
+      height: 2.2rem;
+      border-radius: 50%;
+      background: var(--j-amber);
+      color: var(--j-ink);
+      font-size: 1.05rem;
+    }
+  }
+
+  .form-control {
+    border-radius: 0.9rem;
+  }
+
+  .form-checkbox-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+
+  .form-checkbox-option {
+    display: inline-flex;
+    gap: 0.5rem;
+    align-items: center;
+    padding: 0.55rem 1rem;
+    border: 2px solid var(--j-ink);
+    border-radius: 999px;
+    cursor: pointer;
+
+    &:has(input:checked) {
+      background: var(--j-ink);
+      color: var(--j-cream);
+    }
+  }
+
+  .btn-primary {
+    border-radius: 999px;
+    padding-inline: 1.8rem;
+  }
+}
+
+:root[data-theme='dark'] .jp-form .form-checkbox-option {
+  border-color: var(--j-cream);
+
+  &:has(input:checked) {
+    background: var(--j-cream);
+    color: var(--j-ink);
+  }
+}

@@ -111,7 +111,67 @@ export const eventQuote: QuoteContent = {
 };
 
 export const youthJourneySteps = [
- { title: "Créer ou retrouver mon espace", description: "Une adresse e-mail vérifiée pour tous les dossiers de votre famille." },
- { title: "Compléter les dossiers par pages", description: "Les informations sont enregistrées, vous pouvez revenir avant l’envoi final." },
- { title: "Relire et envoyer", description: "Documents, autorisations et suivi séparés pour chaque jeune. Paiement uniquement simulé." },
+  {
+    title: 'Créer ou retrouver mon espace',
+    description: 'Une adresse e-mail vérifiée pour tous les dossiers de votre famille.',
+  },
+  {
+    title: 'Compléter les dossiers par pages',
+    description: 'Les informations sont enregistrées, vous pouvez revenir avant l’envoi final.',
+  },
+  {
+    title: 'Relire et envoyer',
+    description:
+      'Documents, autorisations et suivi séparés pour chaque jeune. Paiement uniquement simulé.',
+  },
+];
+
+/** Parcours d'un bénévole, de la candidature au rassemblement. */
+export const volunteerJourneySteps = [
+  { when: 'Maintenant', title: 'Je consulte les domaines de mission disponibles.' },
+  {
+    when: 'Maintenant',
+    title: 'Je complète le formulaire de candidature avec mes disponibilités et compétences.',
+  },
+  {
+    when: 'Après l’envoi',
+    title: 'L’équipe d’organisation me recontacte pour préciser ma mission.',
+  },
+  {
+    when: 'Avant l’événement',
+    title: 'Je reçois les informations de formation et de préparation avant l’événement.',
+  },
+  {
+    when: 'Du 31 octobre au 3 novembre',
+    title: 'Je vis le rassemblement au sein de mon équipe de mission.',
+  },
+];
+
+/** Ce que chaque bénévole reçoit pour vivre sa mission sereinement. */
+export const volunteerPromises = [
+  {
+    title: 'Un accueil',
+    description: 'Chaque bénévole est accueilli avant de commencer sa mission.',
+  },
+  {
+    title: 'Une formation adaptée',
+    description: 'Une formation pensée pour ta mission, avant l’événement.',
+  },
+  {
+    title: 'Des consignes claires',
+    description:
+      'Les règles de sécurité du rassemblement et la posture à adopter vis-à-vis des mineurs.',
+  },
+  {
+    title: 'Un responsable à tes côtés',
+    description: 'Un ou une responsable de mission reste disponible tout au long du rassemblement.',
+  },
+];
+
+/** Informations à préparer avant de candidater comme bénévole. */
+export const volunteerChecklist = [
+  'Tes coordonnées et ton âge',
+  'Tes disponibilités (dates, durée envisagée)',
+  'Tes compétences ou expériences utiles (premiers secours, logistique, animation…)',
+  'Tes éventuels besoins particuliers (accessibilité, alimentation…)',
 ];

@@ -3,6 +3,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { HostFamily, Participant, VolunteerApplication } from '../entities';
 import { PublicHostFamilyRegistrationsController } from './public-host-family-registrations.controller';
+import { PublicGeocodeController } from './public-geocode.controller';
+import { PlacesModule } from '../places/places.module';
 import { PublicParticipantRegistrationsController } from './public-participant-registrations.controller';
 import { PublicVolunteerApplicationsController } from './public-volunteer-applications.controller';
 import { PublicRegistrationsService } from './public-registrations.service';
@@ -17,12 +19,14 @@ import { PublicRegistrationsService } from './public-registrations.service';
 @Module({
   imports: [
     TypeOrmModule.forFeature([HostFamily, Participant, VolunteerApplication]),
+    PlacesModule,
     ThrottlerModule.forRoot([{ name: 'default', ttl: 600_000, limit: 5 }]),
   ],
   controllers: [
     PublicParticipantRegistrationsController,
     PublicVolunteerApplicationsController,
     PublicHostFamilyRegistrationsController,
+    PublicGeocodeController,
   ],
   providers: [PublicRegistrationsService],
 })
