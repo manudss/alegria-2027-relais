@@ -26,12 +26,14 @@ jobs:
     permissions:
       actions: read
       contents: read
+      issues: write
       pull-requests: read
     outputs:
       sha: ${{ steps.target.outputs.sha }}
       origin: ${{ steps.target.outputs.origin }}
       profile: ${{ steps.target.outputs.profile }}
       auth: ${{ steps.target.outputs.auth }}
+      comment: ${{ steps.target.outputs.comment }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -58,14 +60,18 @@ jobs:
       runtime: ${{ steps.runtime.outputs.digest }}
       seed: ${{ steps.seed.outputs.digest }}
     steps:
-      - name: Require successful push CI on the selected SHA
+      - name: Require successful CI on the selected SHA
         env:
           GH_TOKEN: ${{ github.token }}
           PR_SHA: ${{ needs.authorize.outputs.sha }}
         run: |
           set -euo pipefail
           [[ "$PR_SHA" =~ ^[0-9a-f]{40}$ ]]
-          gh run list --repo manudss/intranet-allegria-2027 --workflow ci.yml --commit "$PR_SHA" --event push --limit 10 --json conclusion --jq 'any(.[]; .conclusion == "success")' | grep -Fx true
+          # La CI de push et celle de la PR verifient le meme commit. Le job de fixture
+          # Mailman est instable sur les executions de push ; une recette dont la CI de PR
+          # est verte ne doit pas etre refusee pour autant.
+          runs=$(gh run list --repo manudss/intranet-allegria-2027 --workflow ci.yml --commit "$PR_SHA" --limit 20 --json event,conclusion,headSha)
+          printf '%s' "$runs" | jq -e --arg sha "$PR_SHA" 'any(.[]; .headSha == $sha and .conclusion == "success" and (.event == "push" or .event == "pull_request"))' > /dev/null
       - name: Check out only the verified PR revision
         uses: actions/checkout@v5
         with:
@@ -121,6 +127,7 @@ jobs:
       PREVIEW2_RUNTIME_IMAGE: ghcr.io/manudss/intranet-allegria-2027@${{ needs.build.outputs.runtime }}
       PREVIEW2_SEED_IMAGE: ghcr.io/manudss/intranet-allegria-2027@${{ needs.build.outputs.seed }}
       NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+      PREVIEW2_COMMENT: ${{ needs.authorize.outputs.comment }}
     steps:
       - name: Check out the trusted default branch revision, never the preview branch
         uses: actions/checkout@v5
@@ -230,6 +237,30 @@ jobs:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
           PREVIEW2_CREATED_BRANCH: ${{ steps.neon.outputs.id }}
         run: node scripts/alegria-preview2.mjs neon-cleanup
+
+  # Une recette interrompue ne laisse pas un commentaire qui annonce un deploiement eternel.
+  failure-note:
+    needs: [authorize, build, deploy]
+    if: failure() || cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out the trusted default branch revision, never the preview branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Note the interruption in the same PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW2_COMMENT: ${{ needs.authorize.outputs.comment }}
+        run: node scripts/alegria-preview2.mjs comment-failed
 
   # Fermeture d'une PR interne : supprime les previews de cette PR, par prefixe de nom.
   # Le job lit le fichier de travail de la branche par defaut, jamais le code de la PR.

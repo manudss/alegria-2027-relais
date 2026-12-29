@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REPO, WORKSPACE, request, closedPullRequest, sweep, target, candidate, classify, requirePreviewEnvironment, render, neon, verifyDbUri, smoke, managedSmoke, managedDemoPassword, publish } from './alegria-preview2.mjs';
+import { REPO, WORKSPACE, request, closedPullRequest, sweep, target, candidate, classify, requirePreviewEnvironment, render, neon, verifyDbUri, smoke, managedSmoke, managedDemoPassword, publish, announceComment, commentFailure } from './alegria-preview2.mjs';
 
 const repo = { full_name: REPO, default_branch: 'main', owner: { id: 1046806 } };
 const envelope = { repository: repo, action: 'created', issue: { number: 97, state: 'open', pull_request: {} },
@@ -332,6 +332,13 @@ test('issue_comment is the sole deployment entry, privileged job checks out trus
   assert.match(deploy, /publish\n[\s\S]*?uses: actions\/upload-artifact@[0-9a-f]{40} # v4\.6\.2\n        continue-on-error: true\n        timeout-minutes: 2\n[\s\S]*?path: \$\{\{ runner\.temp \}\}\/alegria-preview2-verified-links\.md[\s\S]*?\(failure\(\) \|\| cancelled\(\)\) && steps\.render\.outputs\.id != ''/);
   // Aucun minuteur : plus de lease, et le nettoyage ne joue qu'en cas d'echec.
   assert.doesNotMatch(w, /alegria-preview2\.mjs lease/);
+  // Le suivi de recette : une annonce des l'autorisation, mise a jour avec les liens, annotee si le run casse.
+  const authorize = w.split('\n  authorize:')[1].split('\n  build:')[0];
+  assert.match(authorize, /issues: write/);
+  assert.match(authorize, /comment: \$\{\{ steps\.target\.outputs\.comment \}\}/);
+  assert.match(deploy, /PREVIEW2_COMMENT: \$\{\{ needs\.authorize\.outputs\.comment \}\}/);
+  assert.match(w, /\n  failure-note:\n[\s\S]*needs: \[authorize, build, deploy\][\s\S]*if: failure\(\) \|\| cancelled\(\)[\s\S]*issues: write[\s\S]*alegria-preview2\.mjs comment-failed/);
+  assert.doesNotMatch(authorize, /NEON_API_KEY|RENDER_LYAM_PREVIEW_API_KEY/);
   const closeSweep = w.split('\n  close-sweep:')[1];
   assert.match(closeSweep, /github\.event_name == 'pull_request_target' && github\.event\.action == 'closed'/);
   assert.match(closeSweep, /environment: alegria-preview2/);
@@ -392,6 +399,54 @@ test('an updated PR or an unavailable summary must not send a link', async () =>
     assert.equal(api.calls.length, expectedReads);
     assert.ok(api.calls.every(({ method }) => method === 'GET'));
   }
+});
+
+test('opens one follow-up comment at launch, then updates that exact comment with the links', async () => {
+  const calls = [];
+  const github = async (method, path, body) => { calls.push({ method, path, body }); return { id: 321 }; };
+  assert.equal(await announceComment('97', SHA, github, () => { throw new Error('must not warn'); }), '321');
+  assert.deepEqual(calls.map(({ method, path }) => `${method} ${path}`), [`POST /repos/${REPO}/issues/97/comments`]);
+  assert.match(calls[0].body.body, /déploiement en cours/);
+  assert.match(calls[0].body.body, new RegExp(SHA));
+  assert.doesNotMatch(calls[0].body.body, /onrender|srv-|br-|fixture-github-token/);
+
+  const patch = `PATCH /repos/${REPO}/issues/comments/321`;
+  const api = mock({ [prLookup]: () => j(pull97), [patch]: ({ body }) => { assert.match(body.body, /### Preview Alegria/); return j({ id: 321 }); } });
+  assert.equal(await publish(t, '97', { ...publicationEnv, PREVIEW2_COMMENT: '321' },
+    { ...api, writeSummary: () => {}, writeLiveLinks: () => {} }), 'comment-and-summary');
+  assert.deepEqual(api.calls.map(({ method }) => method), ['GET', 'PATCH']);
+});
+
+test('a vanished announcement costs a new comment, never the links', async () => {
+  const patch = `PATCH /repos/${REPO}/issues/comments/321`;
+  const api = mock({ [prLookup]: () => j(pull97), [patch]: () => j({ message: 'must-not-log' }, 404), [commentPost]: () => j({ id: 654 }, 201) });
+  assert.equal(await publish(t, '97', { ...publicationEnv, PREVIEW2_COMMENT: '321' },
+    { ...api, writeSummary: () => {}, writeLiveLinks: () => {} }), 'comment-and-summary');
+  assert.deepEqual(api.calls.map(({ method }) => method), ['GET', 'PATCH', 'POST']);
+});
+
+test('an unconfirmed announcement degrades to a warning without raw error data', async () => {
+  for (const github of [async () => ({ id: 0 }), async () => { throw new Error('must-not-log'); }]) {
+    const warnings = [];
+    assert.equal(await announceComment('97', SHA, github, (msg) => warnings.push(msg)), '');
+    assert.equal(warnings.length, 1);
+    assert.doesNotMatch(warnings[0], /must-not-log|fixture-github-token|onrender/);
+  }
+});
+
+test('notes an interruption only while the comment still announces the deployment', async () => {
+  const get = `GET /repos/${REPO}/issues/comments/321`;
+  const patch = `PATCH /repos/${REPO}/issues/comments/321`;
+  const runEnv = { ...publicationEnv, GITHUB_RUN_ID: '4242' };
+  let api = mock({ [get]: () => j({ id: 321, body: '### Prévisualisation Alegria : déploiement en cours' }),
+    [patch]: ({ body }) => { assert.match(body.body, /interrompu/); assert.match(body.body, /actions\/runs\/4242/); assert.doesNotMatch(body.body, /onrender|srv-|br-/); return j({ id: 321 }); } });
+  assert.equal(await commentFailure('97', '321', runEnv, api), 'noted');
+  assert.deepEqual(api.calls.map(({ method }) => method), ['GET', 'PATCH']);
+  api = mock({ [get]: () => j({ id: 321, body: '### Preview Alegria, deuxième compte Render' }) });
+  assert.equal(await commentFailure('97', '321', runEnv, api), 'kept');
+  assert.deepEqual(api.calls.map(({ method }) => method), ['GET']);
+  api = mock({ [get]: absent });
+  assert.equal(await commentFailure('97', '321', runEnv, api), 'absent');
 });
 
 test('only a closed internal PR can trigger the sweep, never a push or a fork', () => {

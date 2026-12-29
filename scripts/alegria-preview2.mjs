@@ -310,8 +310,18 @@ export async function publish(t, pr, e, { fetcher = fetch, writeSummary, writeLi
   writeLiveLinks(`${body}\n`);
   // The PR notification is optional and must never discard a healthy lease.
   writeSummary(`${body}\n\nRender: ${e.PREVIEW2_CREATED_SERVICE} · Neon: ${e.PREVIEW2_CREATED_BRANCH}\n`);
+  const announced = number.test(e.PREVIEW2_COMMENT ?? '') ? e.PREVIEW2_COMMENT : '';
   try {
-    const comment = await github('POST', `/repos/${REPO}/issues/${pr}/comments`, { body });
+    let comment;
+    if (announced) {
+      try {
+        comment = await github('PATCH', `/repos/${REPO}/issues/comments/${announced}`, { body });
+      } catch (error) {
+        // The announcement may have been deleted; a vanished comment must not cost the links.
+        if (!(error instanceof HttpFailure) || ![404, 410].includes(error.status)) throw error;
+      }
+    }
+    if (!comment) comment = await github('POST', `/repos/${REPO}/issues/${pr}/comments`, { body });
     if (!Number.isSafeInteger(comment?.id) || comment.id <= 0) {
       warn('PR comment response did not confirm a comment ID. See the verified-links artifact under this run.');
       return 'without-comment';
@@ -322,6 +332,43 @@ export async function publish(t, pr, e, { fetcher = fetch, writeSummary, writeLi
     const diagnostic = error instanceof HttpFailure ? `HTTP ${error.status}` : 'response unavailable';
     warn(`PR comment delivery not confirmed (${diagnostic}). See the verified-links artifact under this run; cleanup still follows the normal expiration.`);
     return 'without-comment';
+  }
+}
+
+// Le commentaire de suivi est ouvert des l'autorisation, puis mis a jour avec les liens :
+// une seule entree par recette, lisible du premier au dernier instant.
+export async function announceComment(pr, sha, github, warn = console.warn) {
+  if (!number.test(String(pr)) || !SHA.test(sha ?? '')) throw new Error('The announcement requires the exact PR and revision.');
+  const body = `### Prévisualisation Alegria : déploiement en cours\n\nCommit \`${sha}\` : la recette est en cours de déploiement sur le deuxième compte Render. Ce commentaire sera mis à jour avec les liens dès que les contrôles HTTPS et API auront réussi.\n`;
+  try {
+    const created = await github('POST', `/repos/${REPO}/issues/${pr}/comments`, { body });
+    if (Number.isSafeInteger(created?.id) && created.id > 0) return String(created.id);
+    warn('The deployment announcement did not confirm a comment ID; the verified links will be posted in a new comment.');
+  } catch (error) {
+    const diagnostic = error instanceof HttpFailure ? `HTTP ${error.status}` : 'response unavailable';
+    warn(`The deployment announcement was not confirmed (${diagnostic}); the verified links will be posted in a new comment.`);
+  }
+  return '';
+}
+
+// Une recette interrompue ne doit pas laisser un commentaire qui annonce un deploiement
+// eternel ; un commentaire deja remplace par les liens verifies n'est jamais touche.
+export async function commentFailure(pr, commentId, e, { fetcher = fetch, warn = console.warn } = {}) {
+  if (!number.test(String(pr)) || !number.test(String(commentId ?? ''))) throw new Error('The interruption note requires the exact PR and comment.');
+  const github = http('https://api.github.com', e.GH_TOKEN, fetcher, 'GitHub');
+  const existing = await github('GET', `/repos/${REPO}/issues/comments/${commentId}`, undefined, true);
+  if (!existing) return 'absent';
+  if (typeof existing.body === 'string' && existing.body.includes('### Preview Alegria')) return 'kept';
+  const run = number.test(String(e.GITHUB_RUN_ID ?? '')) ? `\n\nExécution : https://github.com/${REPO}/actions/runs/${e.GITHUB_RUN_ID}` : '';
+  try {
+    await github('PATCH', `/repos/${REPO}/issues/comments/${commentId}`, {
+      body: `### Prévisualisation Alegria : déploiement interrompu\n\nCette recette n'a pas pu être publiée : aucun lien n'est disponible ici.${run}\n`,
+    });
+    return 'noted';
+  } catch (error) {
+    const diagnostic = error instanceof HttpFailure ? `HTTP ${error.status}` : 'response unavailable';
+    warn(`The interruption note was not confirmed (${diagnostic}).`);
+    return 'unconfirmed';
   }
 }
 
@@ -387,6 +434,12 @@ async function cli(e) {
     return;
   }
   const pr = request(event, e);
+  if (mode === 'comment-failed') {
+    // Rien a annoter quand l'autorisation n'a pas ouvert de commentaire.
+    if (!number.test(String(e.PREVIEW2_COMMENT ?? ''))) return;
+    await commentFailure(pr, e.PREVIEW2_COMMENT, e);
+    return;
+  }
   if (mode !== 'authorize' && !['legacy', 'managed'].includes(e.PREVIEW2_AUTH)) throw new Error('Unverified authentication profile.');
   const t = target(pr, e.GITHUB_RUN_ID, e.GITHUB_RUN_ATTEMPT, e.PREVIEW2_AUTH);
   const profile = e.PREVIEW2_PROFILE;
@@ -400,7 +453,8 @@ async function cli(e) {
     const sha = await verify();
     const info = await classify(pr, sha, github());
     const picked = target(pr, e.GITHUB_RUN_ID, e.GITHUB_RUN_ATTEMPT, info.auth);
-    out({ sha, name: picked.name, origin: picked.origin, ...info }, e);
+    const comment = await announceComment(pr, sha, github());
+    out({ sha, name: picked.name, origin: picked.origin, ...info, comment }, e);
   } else if (mode === 'recheck') {
     if (!SHA.test(e.PREVIEW2_SHA ?? '') || !permit(e.PREVIEW2_PROFILE)) throw new Error('Missing exact authorized candidate.');
     await verify(e.PREVIEW2_SHA);
