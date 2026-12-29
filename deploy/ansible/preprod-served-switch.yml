@@ -113,6 +113,28 @@
         - name: Rapporter la bascule
           ansible.builtin.debug:
             msg: '{{ alegria_switch.stdout_lines }} / trois hotes en 200 sur /health'
+
+        # Chaque candidat est une image de plusieurs gigaoctets : sans purge, le disque de
+        # l'hote se remplit au fil des bascules. Seules partent les images de preproduction
+        # qu'aucun conteneur, meme arrete, ne reference plus.
+        - name: Poser l outil de purge des images
+          ansible.builtin.copy:
+            src: '{{ playbook_dir }}/../preproduction/prune_images.py'
+            dest: '{{ alegria_staging }}/prune_images.py'
+            mode: '0600'
+            owner: root
+            group: root
+
+        - name: Retirer les images de preproduction qu aucun conteneur n utilise
+          ansible.builtin.command:
+            argv: [python3, '{{ alegria_staging }}/prune_images.py', '--apply']
+          register: alegria_prune
+          changed_when: "'retiree ' in alegria_prune.stdout"
+          failed_when: false
+
+        - name: Rapporter la purge
+          ansible.builtin.debug:
+            msg: '{{ alegria_prune.stdout_lines | default([], true) }}'
       rescue:
         - name: Restaurer le Caddyfile precedent
           ansible.builtin.command:

@@ -18,6 +18,7 @@
     alegria_archiver_spool: /var/lib/docker/volumes/alegria-target-mailman_core-var/_data/archives
     alegria_caddyfile: /etc/caddy/Caddyfile
     alegria_archiver_interval: '60s'
+    alegria_mailman_container: alegria-target-mailman-core-1
   tasks:
     - name: Exiger un noyau installe et un Caddyfile en place
       ansible.builtin.stat:
@@ -142,6 +143,47 @@
         state: started
         enabled: true
         daemon_reload: true
+
+    # L'archiveur est actif au niveau du site par la configuration du noyau, mais chaque
+    # liste porte son propre drapeau. Une liste creee apres coup n'archive pas tant qu'il
+    # n'est pas pose, et l'API REST du noyau refuse ce reglage (500 sur PATCH et PUT) :
+    # le drapeau est donc pose par l'API Python du noyau, dans le conteneur.
+    - name: Activer l archiveur sur chaque liste
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/docker
+          - exec
+          - -i
+          - -u
+          - mailman
+          - -e
+          - MAILMAN_CONFIG_FILE=/opt/mailman/var/etc/mailman.cfg
+          - '{{ alegria_mailman_container }}'
+          - python3
+          - '-'
+        stdin: |
+          from mailman.core.initialize import initialize
+          from mailman.database.transaction import transaction
+          from mailman.interfaces.listmanager import IListManager
+          from mailman.interfaces.mailinglist import IListArchiverSet
+          from zope.component import getUtility
+
+          initialize()
+          lists = list(getUtility(IListManager).mailing_lists)
+          changed = 0
+          missing = []
+          with transaction():
+              for mlist in lists:
+                  archiver = IListArchiverSet(mlist).get('prototype')
+                  if archiver is None:
+                      missing.append(mlist.fqdn_listname)
+                  elif not archiver.is_enabled:
+                      archiver.is_enabled = True
+                      changed += 1
+          print('listes {} ; archiveur active sur {} ; sans archiveur {}'.format(
+              len(lists), changed, len(missing)))
+      register: alegria_archiver_lists
+      changed_when: "'active sur 0' not in alegria_archiver_lists.stdout"
 
     # Premier passage de controle : il peut echouer legitimement tant que le secret n'est pas
     # pose dans l'environnement de l'API (route fermee par defaut). Le compte rendu le dit.
