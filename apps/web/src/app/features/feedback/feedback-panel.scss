@@ -133,8 +133,9 @@
 
 .fb-shot {
   width: 100%;
-  max-height: 12rem;
-  object-fit: contain;
+  max-height: 14rem;
+  /* Une page entière est haute : on montre son début, lisible, pas une bande de trois pixels. */
+  object-fit: cover;
   object-position: top;
   background: #ffffff;
   border: 1px solid rgba(34, 34, 34, 0.12);

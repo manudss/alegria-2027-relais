@@ -164,16 +164,41 @@ export function cloneForCapture(root: HTMLElement, options: CaptureOptions = {})
   return copy;
 }
 
+/**
+ * Taille de la capture : la largeur que la personne voit, jamais la largeur débordante de la
+ * page. Un tableau large ou un panneau hors écran gonflent `scrollWidth` ; sans cette borne, la
+ * copie se dessine en mise en page d'ordinateur alors que la personne est sur son téléphone.
+ */
+export function captureDimensions(input: {
+  scrollWidth: number;
+  innerWidth: number;
+  scrollHeight: number;
+  clientHeight: number;
+}): { width: number; height: number } {
+  const visible = Math.round(input.innerWidth || input.scrollWidth || 0);
+  const width = Math.max(1, Math.min(input.scrollWidth || visible, visible || 1));
+  const height = Math.max(1, input.scrollHeight || input.clientHeight || 0);
+  return { width, height };
+}
+
 /** Dessine la copie dans un canevas et rend un JPEG réduit, sous la limite d'envoi. */
 export async function capturePage(
   root: HTMLElement,
   options: CaptureOptions = {},
 ): Promise<CaptureResult | null> {
   try {
-    const width = root.scrollWidth || root.clientWidth;
-    const height = root.scrollHeight || root.clientHeight;
+    const { width, height } = captureDimensions({
+      scrollWidth: root.scrollWidth,
+      innerWidth: window.innerWidth,
+      scrollHeight: root.scrollHeight,
+      clientHeight: root.clientHeight,
+    });
     if (!width || !height) return null;
     const copy = cloneForCapture(root, options);
+    // La copie se dessine à la largeur de l'écran : les règles de mise en page (media queries)
+    // s'appliquent alors comme sur l'appareil, et rien ne dépasse.
+    copy.style.width = `${width}px`;
+    copy.style.overflow = 'hidden';
     const serialized = new XMLSerializer().serializeToString(copy);
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">` +
