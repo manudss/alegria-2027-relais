@@ -17,7 +17,10 @@ on:
     branches: [main]
 
 permissions:
-  actions: read
+  # actions: write est indispensable : ce relais declenche le workflow de deploiement
+  # servi par workflow_dispatch. Avec actions: read, GitHub repond 403
+  # « Resource not accessible by integration » et la preprod ne part jamais.
+  actions: write
   contents: read
 
 concurrency:
