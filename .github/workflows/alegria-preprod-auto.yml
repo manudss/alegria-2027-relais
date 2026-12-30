@@ -1,0 +1,79 @@
+---
+# Merge sur main -> preprod servie, sans intervention.
+#
+# Le workflow « Alegria : deployer la preproduction » construit et publie deja la paire
+# d'images a chaque CI verte sur main. Ce relais reprend son recu, puis demande le mode
+# `auto` au workflow de la preprod servie : migrations, candidat sur le port libre de
+# l'autre cote, bascule des trois amonts, retrait de l'ancien candidat.
+#
+# Rien ne part si la publication a echoue, si elle vient d'une PR, ou si main a avance
+# entre-temps : la preprod doit servir exactement la tete de main.
+name: "Alegria : preprod automatique apres main"
+
+on:
+  workflow_run:
+    workflows: ["Alegria : déployer la préproduction", "Alegria : deployer la preproduction et operer la production"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: alegria-preprod-auto
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.repository == 'manudss/intranet-allegria-2027' &&
+      github.event.workflow_run.event == 'workflow_run' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Verifier que la tete de main n'a pas bouge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISHED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [ "$PUBLISHED_SHA" != "$head" ]; then
+            echo "main a avance : publie $PUBLISHED_SHA, tete $head. Aucune preprod demandee."
+            exit 0
+          fi
+
+      - name: Relire le recu de la paire publiee
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          name="alegria-preproduction-receipt-${RUN_ID}-${RUN_ATTEMPT}"
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n "$name" -D "$RUNNER_TEMP/receipt"
+          image=$(jq -r '.images.runtime.ref' "$RUNNER_TEMP/receipt/receipt.json")
+          migration=$(jq -r '.images.migration.ref' "$RUNNER_TEMP/receipt/receipt.json")
+          sha=$(jq -r '.source_sha' "$RUNNER_TEMP/receipt/receipt.json")
+          printf '%s' "$image" | grep -Eq '^ghcr[.]io/manudss/intranet-allegria-2027-preproduction@sha256:[0-9a-f]{64}$'
+          printf '%s' "$migration" | grep -Eq '^ghcr[.]io/manudss/intranet-allegria-2027-preproduction@sha256:[0-9a-f]{64}$'
+          printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'
+          {
+            echo "IMAGE=$image"
+            echo "MIGRATION_IMAGE=$migration"
+            echo "PROJECT=alegria-served-candidate-${sha:0:8}"
+          } >> "$GITHUB_ENV"
+
+      - name: Demander la preprod servie en mode auto
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh workflow run alegria-preprod-served-deploy.yml \
+            -R "$GITHUB_REPOSITORY" --ref main \
+            -f mode=auto -f image="$IMAGE" -f migration_image="$MIGRATION_IMAGE" \
+            -f project="$PROJECT" -f port=18094
+          echo "Preprod demandee : $PROJECT"
