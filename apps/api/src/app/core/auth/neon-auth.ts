@@ -50,6 +50,29 @@ export function browserCookies(headers: Headers): string[] {
   });
 }
 
+/**
+ * L'application mobile Jour J sert le meme service depuis son propre hote :
+ * `m.<domaine>` pour `intranet.<domaine>`, `test-m.<domaine>` pour
+ * `test-intranet.<domaine>`. La regle reste une liste exacte : deux hotes, aucun
+ * joker, aucun sous-domaine arbitraire. C'est le contrat que le harnais de
+ * publication de production verifie deja sur les deux hotes.
+ */
+export function siblingMobileOrigin(origin: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash || url.pathname !== '/') {
+    return null;
+  }
+  const [label, ...apex] = url.hostname.split('.');
+  const mobile = label === 'intranet' ? 'm' : label === 'test-intranet' ? 'test-m' : null;
+  if (mobile === null || apex.length === 0) return null;
+  return `https://${mobile}.${apex.join('.')}`;
+}
+
 export function neonConfig(env: NodeJS.ProcessEnv = process.env) {
   if (isDurableAuthCanary(env) && !durableEndpointPair(env, false)) {
     throw new ServiceUnavailableException('Configuration de recette Neon invalide.');
