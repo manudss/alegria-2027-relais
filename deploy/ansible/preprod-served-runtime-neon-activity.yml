@@ -62,7 +62,8 @@
     - name: Ecrire le bloc de surveillance dans le runtime.env
       ansible.builtin.shell:
         executable: /bin/bash
-        stdin: |
+        # cmd, pas stdin : shell exige cmd/_raw_params, et ce script ne lit rien sur stdin.
+        cmd: |
           set -euo pipefail
           umask 077
           file={{ alegria_runtime_env | quote }}
@@ -89,8 +90,6 @@
           chmod 600 "$tmp"
           mv -f -- "$tmp" "$file"
         # Les valeurs passent par l'environnement de la tache, jamais en argument.
-      args:
-        stdin_add_newline: true
       environment:
         NEON_API_KEY_VALUE: "{{ lookup('env', 'NEON_ACTIVITY_API_KEY') }}"
         NEON_PROJECT_ID_VALUE: "{{ lookup('env', 'NEON_ACTIVITY_PROJECT_ID') }}"
