@@ -1,0 +1,115 @@
+# Garde des suppressions récentes : attrape ce qui a coûté les commissions le 30/12/2026.
+#
+# Le 30/12, la PR #285 avait été construite sur un `main` d'avant #276. Sa fusion a
+# remplacé trois fichiers par sa version, et les lignes que #276 venait d'ajouter
+# (l'arbre des commissions, `teamIds` côté API) ont disparu sans que personne ne le voie :
+# la CI était verte, le diff de la PR ne montrait rien, parce qu'il se lisait par rapport
+# à la base de la branche, pas par rapport à `main` tel qu'il est aujourd'hui.
+#
+# Cette garde refuse une PR vers `main` qui supprime des lignes que `main` a gagnées
+# dans les sept derniers jours. C'est volontairement étroit : une PR peut toujours
+# supprimer du vieux code, ou du code qu'elle vient d'ajouter elle-même.
+#
+# Pour supprimer volontairement du code récent, la description de la PR doit contenir
+# « suppression assumée » (et dire pourquoi). Voir docs/regles-de-travail.md.
+name: Garde des suppressions récentes
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  garde:
+    name: Aucune ligne récente supprimée sans le dire
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Comparer la PR à main tel qu'il est aujourd'hui
+        shell: bash
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          base="origin/${GITHUB_BASE_REF}"
+          head="origin/${GITHUB_HEAD_REF}"
+          if ! git rev-parse --verify --quiet "$head" >/dev/null; then
+            head="$GITHUB_SHA"
+          fi
+          if printf '%s' "${PR_BODY:-}" | grep -qiE 'suppression assumée|suppression assumee'; then
+            echo "Suppression assumée déclarée dans la description : la garde laisse passer."
+            exit 0
+          fi
+          python3 - "$base" "$head" <<'PY'
+          import difflib, subprocess, sys
+
+          base, head = sys.argv[1], sys.argv[2]
+
+          def run(*args):
+              return subprocess.run(args, capture_output=True, text=True).stdout
+
+          def meaningful(line):
+              return len(line.strip()) >= 25
+
+          def hunks_of(diff):
+              """Découpe un diff en hunks : (lignes retirées, lignes ajoutées)."""
+              cur_removed, cur_added, out = [], [], []
+              for line in diff.splitlines():
+                  if line.startswith("@@"):
+                      if cur_removed or cur_added:
+                          out.append((cur_removed, cur_added))
+                      cur_removed, cur_added = [], []
+                      continue
+                  if line.startswith("---") or line.startswith("+++"):
+                      continue
+                  if line.startswith("-"):
+                      cur_removed.append(line[1:].strip())
+                  elif line.startswith("+"):
+                      cur_added.append(line[1:].strip())
+              if cur_removed or cur_added:
+                  out.append((cur_removed, cur_added))
+              return out
+
+          def replaced_in_same_hunk(line, added):
+              """Une ligne réécrite (même endroit, contenu proche) n'est pas une perte."""
+              if not added:
+                  return False
+              joined = " ".join(added)
+              if difflib.SequenceMatcher(None, line, joined).ratio() >= 0.6:
+                  return True
+              return any(difflib.SequenceMatcher(None, line, other).ratio() >= 0.75 for other in added)
+
+          files = [f for f in run("git", "diff", "--name-only", f"{base}...{head}").splitlines() if f]
+          violations = []
+          for f in files:
+              hunks = hunks_of(run("git", "diff", "--unified=0", base, head, "--", f))
+              candidates = [(line, added) for removed, added in hunks for line in removed if meaningful(line)]
+              if not candidates:
+                  continue
+              recent = run("git", "log", "--since=7.days", "--format=__COMMIT__%h %s", "-p", "--unified=0", base, "--", f)
+              added_recent = {}
+              current = ""
+              for line in recent.splitlines():
+                  if line.startswith("__COMMIT__"):
+                      current = line[len("__COMMIT__"):].strip()
+                      continue
+                  if line.startswith("+") and not line.startswith("+++") and meaningful(line):
+                      added_recent.setdefault(line[1:].strip(), current)
+              for line, added in candidates:
+                  if line not in added_recent:
+                      continue
+                  if replaced_in_same_hunk(line, added):
+                      continue
+                  violations.append((f, added_recent[line], line))
+
+          if not violations:
+              print("Aucune ligne ajoutée à main ces sept derniers jours n'a disparu de cette PR.")
+              raise SystemExit(0)
+
+          print("::error::Cette PR fait disparaître des lignes que main a gagnées dans les sept derniers jours.")
+          for f, commit, line in violations[:15]:
+              print(f"::error file={f}::supprime « {line[:160]} » (ajouté par {commit})")
+          print("Si c'est voulu, ajoutez « suppression assumée » à la description de la PR en expliquant pourquoi.")
+          raise SystemExit(1)
+          PY
