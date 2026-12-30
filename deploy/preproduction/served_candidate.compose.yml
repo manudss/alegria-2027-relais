@@ -31,8 +31,12 @@ services:
     environment:
       NODE_ENV: production
       PORT: '3000'
-      CORS_ORIGIN: https://test-intranet.alegria2027.fr
+      # Les trois hotes de la preprod, comme en production : sans les trois, le site et le
+      # mobile de recette ne peuvent pas appeler l API (origine refusee).
+      CORS_ORIGIN: https://test-intranet.alegria2027.fr,https://test-site.alegria2027.fr,https://test-m.alegria2027.fr
       ALEGRIA_PREPROD_STRICT_DB: 'true'
+      # La production ferme la documentation d API ; la recette doit lui ressembler.
+      ALEGRIA_DISABLE_SWAGGER: 'true'
       # Depuis le 29/12, la recette n'est plus en mode canari : la gestion des comptes
       # (reinitialisation de mot de passe, lien magique, connexion Google) doit etre
       # testable. NEON_AUTH_DURABLE_CANARY et NEON_AUTH_OVH_DEMO_SIGN_IN ont ete retires
