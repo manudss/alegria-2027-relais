@@ -18,6 +18,13 @@ export class AppController {
     return this.appService.getData();
   }
 
+  // Page de controle dediee au monitoring : aucune requete vers la base, aucun
+  // acces au moindre service. Les sondes externes ne visent que celle-ci.
+  @Get('ping')
+  getPing() {
+    return { status: 'ok' };
+  }
+
   @Get('health')
   getHealth() {
     return this.appService.getHealth();
