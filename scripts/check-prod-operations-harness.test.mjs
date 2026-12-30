@@ -39,3 +39,17 @@ test('the preproduction workflow keeps only its own inputs', () => {
   assert.match(p, /^      published_run_id:$/m);
   assert.match(p, /workflow_run\.event == 'push'/);
 });
+
+test('the production form stays frozen: same file, same name, same inputs', () => {
+  // Standing instruction from Emmanuel (30 December 2026): the prod form is a separate,
+  // prod-only form that must not change (name, fields, path) without his explicit OK.
+  const w = f(OPS);
+  assert.match(w, /^name: "Alegria : operer la production"$/m);
+  for (const input of ['operation', 'migration_policy', 'publication_run', 'expected_active', 'migration_evidence']) {
+    assert.match(w, new RegExp(`^      ${input}:$`, 'm'));
+  }
+});
+
+test('the preproduction workflow is named for preproduction only', () => {
+  assert.match(f(PREPROD), /^name: "Alegria : déployer la préproduction"$/m);
+});
