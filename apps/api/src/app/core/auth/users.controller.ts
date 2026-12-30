@@ -126,15 +126,7 @@ export class UsersController {
   @AccessModule('ADMIN')
   @Post('admin/volunteers')
   addVolunteer(
-    @Body()
-    body: {
-      firstName?: string;
-      lastName?: string;
-      email?: string;
-      phone?: string;
-      createAccount?: boolean;
-      teamIds?: number[];
-    },
+    @Body() body: { firstName?: string; lastName?: string; email?: string; phone?: string; createAccount?: boolean },
   ) {
     return this.usersService.addVolunteer(body ?? {});
   }
@@ -142,11 +134,17 @@ export class UsersController {
   @ApiOperation({ summary: "Créer le compte d'une fiche bénévole (ADMIN)" })
   @AccessModule('ADMIN')
   @Post('admin/volunteers/:id/account')
-  createAccountFor(
-    @Param('id', ParseIntPipe) id: number,
-    @Body() body: { email?: string; teamIds?: number[] },
-  ) {
-    return this.usersService.createAccountFor(id, body?.email, body?.teamIds);
+  createAccountFor(@Param('id', ParseIntPipe) id: number, @Body() body: { email?: string }) {
+    return this.usersService.createAccountFor(id, body?.email);
+  }
+
+  @ApiOperation({ summary: 'Envoyer un lien d’accès au bénévole, à l’adresse de son compte (ADMIN)' })
+  @AccessModule('ADMIN')
+  @Post(':userId/send-access-link')
+  async sendAccessLink(@Param('userId', ParseIntPipe) userId: number, @Body() body: { surface?: unknown }) {
+    const surface = body?.surface === 'mobile' ? 'mobile' : 'web';
+    await this.usersService.sendAccessLink(userId, surface);
+    return { sent: true };
   }
 
   @ApiOperation({ summary: 'Candidatures bénévoles à valider (ADMIN)' })
