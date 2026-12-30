@@ -6,7 +6,19 @@ Ces règles viennent d'une semaine de blocages (23–30 décembre 2026) : instal
 
 Un seul chantier ouvert. On le finit avant d'en ouvrir un autre. Si un chantier est mis en pause, il est dit explicitement, avec ce qui reste à faire.
 
-## 2. « Terminé » veut dire fini
+## 2. Le cycle de livraison
+
+Tel qu'Emmanuel l'a énoncé le 30 décembre 2026 (18:14) :
+
+1. **Plusieurs fonctionnalités en parallèle** : chacune sur sa branche de feature, déployée sur Render. On peut donc travailler sur plusieurs sujets à la fois, séparément.
+2. **Branche bonne → fusion sur `main`.** `main` déploie une version de test sur Render, **avec remise à zéro (re-seed) des données**.
+3. **Préproduction sur le serveur** : la base de données **n'est pas remise à zéro**, mais **les migrations de données sont jouées**.
+4. **Si c'est bon → release en production** : fusion sur la branche de `prod`, déploiement en prod. **Les données ne sont pas supprimées, les migrations sont jouées.**
+5. **Prod et préprod doivent avoir la même base et être équivalentes**, à la seule différence des changements pas encore livrés en prod.
+
+Ce cycle est la cible. Tout écart entre ce qui est écrit ici et ce que fait réellement le pipeline est un défaut du pipeline, pas une variante acceptable.
+
+## 3. « Terminé » veut dire fini
 
 Une fonctionnalité est terminée quand, dans cet ordre :
 
@@ -17,7 +29,7 @@ Une fonctionnalité est terminée quand, dans cet ordre :
 
 Avant ces quatre étapes, on dit « en cours », jamais « prêt ».
 
-## 3. Aucun alignement ne se fait à l'aveugle
+## 4. Aucun alignement ne se fait à l'aveugle
 
 Avant de rapprocher `prod` et `main` :
 
@@ -27,15 +39,15 @@ Avant de rapprocher `prod` et `main` :
 
 C'est ce qui a coûté les commissions à la création d'un membre : le 30/12, des fusions « arbre gardé de `main` » ont effacé ce que `prod` avait et que `main` n'avait jamais reçu. Une PR qui contient un tel commit échoue désormais en CI (voir `.github/workflows/garde-alignement.yml`).
 
-## 4. Jamais « prêt » sans avoir rejoué
+## 5. Jamais « prêt » sans avoir rejoué
 
 Annoncer une publication sans l'avoir rejouée en entier, c'est annoncer un espoir. Avant de dire qu'une mise en production est prête : installation à blanc, publication, puis retour arrière, réussis d'affilée.
 
-## 5. Le formulaire de production est gelé
+## 6. Le formulaire de production est gelé
 
 Le formulaire de production ne change plus (voir PR #274). Les opérations passent par les workflows.
 
-## 6. Un seul jeu d'environnements
+## 7. Un seul jeu d'environnements
 
 - Exactement **une préproduction**, **une production**, plus **la production précédente** gardée pour le retour arrière.
 - Un déploiement supprime automatiquement tout ce qui est plus ancien : conteneurs, images et volumes non servis.
@@ -45,6 +57,6 @@ Le formulaire de production ne change plus (voir PR #274). Les opérations passe
 
 Le déploiement de la préproduction servie laisse tourner d'anciens conteneurs candidats (ports 18093 à 18099). Le 30/12, six d'entre eux ont été supprimés à la main pour libérer le disque (84 % → 25 %). À corriger dans le déploiement lui-même.
 
-## 7. Ce qui se vérifie avant de le dire
+## 8. Ce qui se vérifie avant de le dire
 
 Une affirmation sur l'état du dépôt, du serveur ou d'une application se vérifie à la source, pas de mémoire. Si ce n'est pas vérifié, on le dit : « je suppose », « je n'ai pas vérifié ».
