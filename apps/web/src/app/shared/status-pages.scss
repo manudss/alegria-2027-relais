@@ -3,4 +3,18 @@
   margin: 8vh auto;
   padding: 2rem;
   text-align: center;
+
+  /* Un libellé long (« Demander l’accès : Signalements et suggestions ») doit tenir sur un
+     téléphone : il revient à la ligne et le bouton reste dans l'écran, au lieu de déborder. */
+  button,
+  a {
+    box-sizing: border-box;
+    max-width: 100%;
+    height: auto;
+    min-height: 2.75rem;
+    padding: 0.625rem 1rem;
+    line-height: 1.25;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
