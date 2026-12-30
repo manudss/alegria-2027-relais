@@ -66,12 +66,32 @@ export class AccessRightsService {
     return rows.map((r) => r.code);
   }
 
+  /**
+   * Codes des commissions et sous-commissions dont la personne est membre aujourd'hui.
+   * C'est ce qui fait qu'une commission cochée donne ses droits sans rôle en plus.
+   */
+  async organizationCodesForUser(userId: number): Promise<string[]> {
+    const rows: { code: string }[] = await this.dataSource.query(
+      `SELECT DISTINCT vt.code
+         FROM volunteers v
+         JOIN volunteer_team_memberships m ON m.volunteer_id = v.id
+         JOIN volunteer_teams vt ON vt.id = m.volunteer_team_id AND vt."isActive" = true
+        WHERE v.user_id = $1
+          AND vt.organization_kind IS NOT NULL
+          AND (m."startAt" IS NULL OR m."startAt" <= CURRENT_DATE)
+          AND (m."endAt" IS NULL OR m."endAt" >= CURRENT_DATE)`,
+      [userId],
+    );
+    return rows.map((r) => r.code);
+  }
+
   async effective(userId: number, roles: string[]): Promise<Record<string, EffectiveGrant>> {
     const key = `${userId}|${[...roles].sort().join(',')}`;
     const hit = this.cache.get(key);
     if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
 
     const typeCodes = await this.teamTypeCodesForUser(userId);
+    const organizationCodes = await this.organizationCodesForUser(userId);
     const rules: {
       subject_kind: string;
       subject_key: string;
@@ -81,8 +101,9 @@ export class AccessRightsService {
     }[] = await this.dataSource.query(
       `SELECT subject_kind, subject_key, module, level, scope FROM access_rules
           WHERE (subject_kind = 'ROLE' AND subject_key = ANY($1))
-             OR (subject_kind = 'TEAM_TYPE' AND subject_key = ANY($2))`,
-      [roles, typeCodes],
+             OR (subject_kind = 'TEAM_TYPE' AND subject_key = ANY($2))
+             OR (subject_kind = 'ORG_NODE' AND subject_key = ANY($3))`,
+      [roles, typeCodes, organizationCodes],
     );
     const overrides: { id: number; module: string; level: AccessLevel; scope: AccessScope }[] =
       await this.dataSource.query(
@@ -301,9 +322,21 @@ export class AccessRightsService {
     const types = await this.dataSource.query(
       `SELECT code, label, "isActive" FROM volunteer_team_types ORDER BY "sortOrder", label`,
     );
+    // Noeuds d'organigramme : seules les equipes classees (commission ou sous-commission) sont reglables.
+    const nodes: { code: string; label: string; kind: string; parentCode: string | null }[] =
+      await this.dataSource.query(
+        `SELECT c.code, c.name AS label, c.organization_kind AS kind, p.code AS "parentCode"
+           FROM volunteer_teams c
+           LEFT JOIN volunteer_teams p ON p.id = c.parent_team_id
+          WHERE c.organization_kind IS NOT NULL AND c."isActive" = true
+          ORDER BY CASE c.organization_kind
+                     WHEN 'COPIL' THEN 0 WHEN 'COMMISSION' THEN 1
+                     WHEN 'SUB_COMMISSION' THEN 2 ELSE 3 END, c.code`,
+      );
     return {
       roles: roles as { code: string; label: string }[],
       teamTypes: types as { code: string; label: string; isActive: boolean }[],
+      organizationNodes: nodes,
     };
   }
 
@@ -315,11 +348,17 @@ export class AccessRightsService {
     const subjects = await this.subjects();
     const validRoles = new Set(subjects.roles.map((r) => r.code));
     const validTypes = new Set(subjects.teamTypes.map((t) => t.code));
+    const validNodes = new Set(subjects.organizationNodes.map((n) => n.code));
     for (const input of inputs) {
       if (!(ACCESS_SUBJECT_KINDS as readonly string[]).includes(input.subjectKind)) {
         throw new BadRequestException(`Sujet inconnu : ${input.subjectKind}`);
       }
-      const known = input.subjectKind === 'ROLE' ? validRoles : validTypes;
+      const known =
+        input.subjectKind === 'ROLE'
+          ? validRoles
+          : input.subjectKind === 'ORG_NODE'
+            ? validNodes
+            : validTypes;
       if (!known.has(input.subjectKey)) {
         throw new BadRequestException(`${input.subjectKind} inconnu : ${input.subjectKey}`);
       }
