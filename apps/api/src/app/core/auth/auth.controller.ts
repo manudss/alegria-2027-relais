@@ -184,6 +184,25 @@ export class AuthController {
     res.redirect(303, cookies?.length ? (surface === 'mobile' ? '/m/' : '/accueil') : `${page}?auth=magic-error`);
   }
 
+  /**
+   * Retour du lien d'acces envoye par un administrateur. Meme forme que le lien de
+   * connexion, sans preuve navigateur : le benevole ouvre le lien depuis son propre
+   * navigateur, pas celui de l'administrateur qui l'a envoye.
+   */
+  @Public()
+  @Get('invite/callback/:surface')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  async inviteCallback(@Param('surface') surface: string, @Req() req: Request, @Res() res: Response) {
+    enabled();
+    const page = loginPage(surface);
+    const verifier = req.query['neon_auth_session_verifier'];
+    const cookies = !req.query['error']
+      ? await this.authService.finishInvitation(verifier).catch(() => null) : null;
+    if (cookies?.length) res.setHeader('Set-Cookie', cookies);
+    res.redirect(303, cookies?.length ? (surface === 'mobile' ? '/m/' : '/accueil') : `${page}?auth=invite-error`);
+  }
+
   /** Methodes reellement servies, pour que l'ecran n'affiche pas un bouton qui echouerait. */
   @Public()
   @Get('methods')
