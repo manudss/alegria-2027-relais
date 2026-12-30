@@ -1,0 +1,5 @@
+---
+# Collections utilisees par les playbooks. Toutes les taches sont aujourd'hui en
+# ansible.builtin.* ; la liste est explicite pour que le premier module de collection
+# soit epingle et installe, au lieu d'echouer a l'execution.
+collections: []
