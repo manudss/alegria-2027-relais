@@ -63,6 +63,8 @@ if [[ -n "$old" ]]; then old_ref=$(docker inspect --format '{{.Config.Image}}' "
 printf 'target=%s\nruntime=%s\nmigration=%s\nprevious=%s\n' "$sha" "$PROD_RUNTIME_IMAGE" "$migration_image" "$old_ref" > .release-pending
 # Use TypeORM directly. Do not invoke db:migrate (it chains the legacy preview wrapper).
 install -d -m 0700 logs
+# Relevés d'activité Neon écrits par l'API (uid 1000 = node dans l'image).
+install -d -m 0750 -o 1000 -g 1000 state
 log=$(mktemp "logs/migration-$sha.XXXXXXXX")
 if ! docker run "${limit[@]}" --env-file migration.env -e NODE_ENV=production \
   -e ALEGRIA_PRODUCTION_STRICT_DB=true "$migration_image" npm run migration:run > "$log" 2>&1; then
