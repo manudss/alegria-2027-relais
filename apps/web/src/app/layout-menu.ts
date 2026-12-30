@@ -22,7 +22,11 @@ export const NAV_GROUPS: MenuGroup[] = [
     label: 'Participants',
     icon: '@tui.clipboard-list',
     items: [
-      { label: 'Inscriptions des familles', path: '/inscriptions-familles', icon: '@tui.clipboard-list' },
+      {
+        label: 'Inscriptions des familles',
+        path: '/inscriptions-familles',
+        icon: '@tui.clipboard-list',
+      },
       { label: 'Participants', path: '/participants', icon: '@tui.users' },
       { label: 'Notes sur les participants', path: '/suivi-notes', icon: '@tui.message-square' },
     ],
@@ -52,7 +56,11 @@ export const NAV_GROUPS: MenuGroup[] = [
       { label: 'Bénévoles', path: '/benevoles', icon: '@tui.user-check' },
       { label: 'Annuaire des commissions', path: '/commissions', icon: '@tui.users' },
       { label: 'Archives des listes', path: '/archives', icon: '@tui.message-square' },
-      { label: 'Répartition des bénévoles', path: '/benevoles/repartition', icon: '@tui.users-round' },
+      {
+        label: 'Répartition des bénévoles',
+        path: '/benevoles/repartition',
+        icon: '@tui.users-round',
+      },
       { label: 'Équipes opérationnelles', path: '/equipes-operationnelles', icon: '@tui.users' },
       { label: 'Missions bénévoles', path: '/missions-benevoles', icon: '@tui.clipboard-list' },
       { label: 'Listes de diffusion', path: '/listes-diffusion', icon: '@tui.mail' },
@@ -69,7 +77,9 @@ export const NAV_GROUPS: MenuGroup[] = [
   {
     label: 'Restauration',
     icon: '@tui.utensils',
-    items: [{ label: 'Restauration : besoins', path: '/restauration-besoins', icon: '@tui.utensils' }],
+    items: [
+      { label: 'Restauration : besoins', path: '/restauration-besoins', icon: '@tui.utensils' },
+    ],
   },
   {
     label: 'Délégations',
@@ -79,7 +89,9 @@ export const NAV_GROUPS: MenuGroup[] = [
   {
     label: 'Santé',
     icon: '@tui.heart-pulse',
-    items: [{ label: 'Dossiers sanitaires', path: '/dossiers-sanitaires', icon: '@tui.heart-pulse' }],
+    items: [
+      { label: 'Dossiers sanitaires', path: '/dossiers-sanitaires', icon: '@tui.heart-pulse' },
+    ],
   },
   {
     label: 'Planifications',
@@ -95,11 +107,19 @@ export const NAV_GROUPS: MenuGroup[] = [
     items: [
       { label: 'Accueil', path: '/accueil', icon: '@tui.house' },
       { label: 'Mon profil', path: '/mon-profil', icon: '@tui.user' },
+      { label: 'Tableau de bord Jour J', path: '/jour-j', icon: '@tui.activity' },
+      { label: 'Incidents et demandes', path: '/incidents', icon: '@tui.triangle-alert' },
+    ],
+  },
+  {
+    // Demande d'Emmanuel du 29/12 : les pages du module Signaler / Suggérer dans leur propre
+    // rubrique. Le suivi n'apparaît qu'aux comptes qui en ont le droit (matrice, module FEEDBACK).
+    label: 'Intranet',
+    icon: '@tui.message-square',
+    items: [
       { label: 'Mes signalements', path: '/mes-signalements', icon: '@tui.message-square' },
       { label: 'Suggestions', path: '/suggestions', icon: '@tui.thumbs-up' },
       { label: 'Suivi des signalements', path: '/suivi-signalements', icon: '@tui.triangle-alert' },
-      { label: 'Tableau de bord Jour J', path: '/jour-j', icon: '@tui.activity' },
-      { label: 'Incidents et demandes', path: '/incidents', icon: '@tui.triangle-alert' },
     ],
   },
   {
@@ -201,12 +221,17 @@ export function filterMenu(
 ): MenuEntry[] {
   const entries: MenuEntry[] = [];
   for (const group of groups) {
-    const items = group.items.filter(
-      (item) => canSee(rolesByPath.get(item.path), hasAnyRole, hasModuleRight(item.path)),
+    const items = group.items.filter((item) =>
+      canSee(rolesByPath.get(item.path), hasAnyRole, hasModuleRight(item.path)),
     );
     if (items.length === 0) continue;
     if (items.length === 1 && group.items.length > 1) {
-      entries.push({ kind: 'link', label: items[0].label, icon: items[0].icon, path: items[0].path });
+      entries.push({
+        kind: 'link',
+        label: items[0].label,
+        icon: items[0].icon,
+        path: items[0].path,
+      });
     } else {
       entries.push({ kind: 'group', label: group.label, icon: group.icon, items });
     }

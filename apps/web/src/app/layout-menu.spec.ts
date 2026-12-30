@@ -15,7 +15,7 @@ function knownPaths(): Set<string> {
 }
 
 describe('NAV_GROUPS (structure du menu)', () => {
-  it('contient les 12 groupes dans l’ordre validé', () => {
+  it('contient les 13 groupes dans l’ordre validé', () => {
     expect(NAV_GROUPS.map((g) => g.label)).toEqual([
       'Participants',
       'Équipes',
@@ -27,6 +27,7 @@ describe('NAV_GROUPS (structure du menu)', () => {
       'Santé',
       'Planifications',
       'Pilotage',
+      'Intranet',
       "Contrôle d'accès",
       'Administration',
     ]);
@@ -58,7 +59,7 @@ describe('filterMenu (droits, même règle que roleGuard)', () => {
     expect(rolesByPath.get('/accueil')).toEqual([]);
   });
 
-  it('avec tous les rôles : les 12 groupes et les 42 entrées, toutes en groupes', () => {
+  it('avec tous les rôles : les 13 groupes et les 42 entrées, toutes en groupes', () => {
     const allRoles = [
       'ADMIN',
       'COORDINATOR',
@@ -71,16 +72,33 @@ describe('filterMenu (droits, même règle que roleGuard)', () => {
       'BADGE_MANAGER',
     ];
     const entries = filterMenu(NAV_GROUPS, rolesByPath, withRoles(allRoles));
-    expect(entries).toHaveLength(12);
+    expect(entries).toHaveLength(13);
     expect(entries.every((entry) => entry.kind === 'group')).toBe(true);
     const items = entries.flatMap((entry) => (entry.kind === 'group' ? entry.items : [entry]));
     expect(items).toHaveLength(42);
   });
 
   it('masque une page sans droit de lecture sur son module, même si le rôle passe', () => {
-    const allRoles = ['ADMIN', 'COORDINATOR', 'HEALTH', 'ANIMATOR', 'VOLUNTEERS', 'LOGISTICS', 'VIEWER', 'CATERING', 'BADGE_MANAGER'];
-    const entries = filterMenu(NAV_GROUPS, rolesByPath, withRoles(allRoles), (path) => path !== '/hebergement');
-    const paths = entries.flatMap((e) => (e.kind === 'group' ? e.items.map((i) => i.path) : [e.path]));
+    const allRoles = [
+      'ADMIN',
+      'COORDINATOR',
+      'HEALTH',
+      'ANIMATOR',
+      'VOLUNTEERS',
+      'LOGISTICS',
+      'VIEWER',
+      'CATERING',
+      'BADGE_MANAGER',
+    ];
+    const entries = filterMenu(
+      NAV_GROUPS,
+      rolesByPath,
+      withRoles(allRoles),
+      (path) => path !== '/hebergement',
+    );
+    const paths = entries.flatMap((e) =>
+      e.kind === 'group' ? e.items.map((i) => i.path) : [e.path],
+    );
     expect(paths).not.toContain('/hebergement');
     expect(paths).toContain('/familles');
   });
@@ -88,7 +106,7 @@ describe('filterMenu (droits, même règle que roleGuard)', () => {
   it("l'admin démo (ADMIN seul) ne voit ni Santé (HEALTH) ni Restauration (CATERING)", () => {
     const entries = filterMenu(NAV_GROUPS, rolesByPath, withRoles(['ADMIN']));
     const labels = entries.map((entry) => entry.label);
-    expect(entries).toHaveLength(10);
+    expect(entries).toHaveLength(11);
     expect(labels).not.toContain('Santé');
     expect(labels).not.toContain('Restauration');
     expect(entries.every((entry) => entry.kind === 'group')).toBe(true);
@@ -172,7 +190,9 @@ describe('droits individuels : exception accordée par un admin', () => {
     const paths = (entries: ReturnType<typeof filterMenu>) =>
       entries.flatMap((e) => (e.kind === 'group' ? e.items.map((i) => i.path) : [e.path]));
     expect(paths(without)).not.toContain('/dossiers-sanitaires');
-    const withRight = filterMenu(NAV_GROUPS, rolesByPath, none, (path) => (path === '/dossiers-sanitaires' ? true : null));
+    const withRight = filterMenu(NAV_GROUPS, rolesByPath, none, (path) =>
+      path === '/dossiers-sanitaires' ? true : null,
+    );
     expect(paths(withRight)).toContain('/dossiers-sanitaires');
   });
 });
