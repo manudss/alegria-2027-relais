@@ -10,7 +10,9 @@ type Catalog = {
   scopes: Opt[];
   roles: Opt[];
   teamTypes: (Opt & { isActive: boolean })[];
+  organizationNodes?: NodeOpt[];
 };
+type NodeOpt = { code: string; label: string; kind: string; parentCode: string | null };
 type Rule = {
   subjectKind: string;
   subjectKey: string;
@@ -102,13 +104,19 @@ export class ParametresRoles implements OnInit {
 
   protected readonly subjectOptions = computed(() => {
     const c = this.catalog();
-    if (!c) return { roles: [], types: [] };
-    return { roles: c.roles, types: c.teamTypes };
+    if (!c) return { roles: [], types: [], nodes: [] as NodeOpt[] };
+    // Les sous-commissions sont decalees pour se lire comme l'arbre de la page Commissions.
+    const nodes: NodeOpt[] = (c.organizationNodes ?? []).map((n) => ({
+      ...n,
+      label: n.parentCode ? `— ${n.label}` : n.label,
+    }));
+    return { roles: c.roles, types: c.teamTypes, nodes };
   });
   protected readonly subjectLabel = computed(() => {
     const [kind, key] = this.subject().split(':');
     const c = this.catalog();
-    const list = kind === 'ROLE' ? c?.roles : c?.teamTypes;
+    const list =
+      kind === 'ROLE' ? c?.roles : kind === 'ORG_NODE' ? c?.organizationNodes : c?.teamTypes;
     return list?.find((x) => x.code === key)?.label ?? key;
   });
   protected readonly userOverrides = computed(() =>
