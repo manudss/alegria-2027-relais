@@ -6,6 +6,7 @@ import { createTypeOrmOptions } from '../database/typeorm.config';
 import { validateEnvironment } from './config/environment';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { DbActivityService } from './db-activity.service';
 import { CoreModule } from './core/core.module';
 
 @Module({
@@ -19,6 +20,6 @@ import { CoreModule } from './core/core.module';
     AccessReportingModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [AppService, DbActivityService],
 })
 export class AppModule {}
