@@ -74,8 +74,16 @@ Le formulaire de production ne change plus (voir PR #274). Les opérations passe
 
 ### Écart connu, non corrigé
 
-Le déploiement de la préproduction servie laisse tourner d'anciens conteneurs candidats (ports 18093 à 18099). Le 30/12, six d'entre eux ont été supprimés à la main pour libérer le disque (84 % → 25 %). À corriger dans le déploiement lui-même.
+Le déploiement de la préproduction servie retire bien l'ancien conteneur candidat, mais pas son répertoire sous `/opt/alegria-managed-neon-preprod` : ils s'accumulent. Le 30/12, six conteneurs puis vingt-trois répertoires et treize images ont été supprimés à la main (34 Go → 16 Go utilisés). À corriger dans le déploiement lui-même.
 
 ## 9. Ce qui se vérifie avant de le dire
 
 Une affirmation sur l'état du dépôt, du serveur ou d'une application se vérifie à la source, pas de mémoire. Si ce n'est pas vérifié, on le dit : « je suppose », « je n'ai pas vérifié ».
+
+## 10. Les API vivent dans `apps/api`
+
+Énoncé par Emmanuel le 30/12/2026 à 22:32 : « Les apis doivent être dans la projet apis pas de services externes isolés. »
+
+- **Une API se livre dans `apps/api`**, jamais comme service séparé à côté : pas de petit serveur Node à part, pas de broker à elle, pas de conteneur dédié sur le serveur pour porter une route.
+- **Ce qui existe déjà en service isolé se porte dans `apps/api`** avant d'être retiré : on lit ce qu'il fait, on l'écrit dans `apps/api` avec ses tests, on le déploie, et seulement ensuite on supprime le service et son code de déploiement.
+- **Toute API lancée comme service séparé se signale**, même ancienne, même à l'arrêt : c'est un écart à corriger, pas une exception tolérée.
