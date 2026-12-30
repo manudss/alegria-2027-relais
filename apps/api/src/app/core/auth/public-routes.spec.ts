@@ -85,6 +85,7 @@ describe('public routes allow-list', () => {
         'POST /auth/password-reset/complete',
         'POST /auth/magic-link/request',
         'GET /auth/magic-link/callback/:surface',
+        'GET /auth/invite/callback/:surface',
         'GET /auth/methods',
         'POST /auth/social/start',
         'GET /auth/social/callback/:surface',
