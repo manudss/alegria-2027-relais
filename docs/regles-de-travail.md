@@ -53,8 +53,8 @@ Le formulaire de production ne change plus (voir PR #274). Les opérations passe
 
 ## 7. Un seul chemin de déploiement : Ansible
 
-- **Toute mise en production et toute mise en préproduction passent par Ansible.** Aucun autre chemin, aucun autre outil, sauf accord explicite d'Emmanuel.
-- Pas de script maison à côté, pas de réglage posé à la main sur le serveur, pas de nouvel outil de déploiement sans son accord.
+- **Toute mise en production et toute mise en préproduction passent par Ansible.** Aucun script maison en parallèle, pas de réglage posé à la main sur le serveur, pas de nouvel outil de déploiement sans son accord explicite.
+- **Tout depuis GitHub est la cible**, pas encore la règle du jour (ses mots, 30/12 18:32) : « une fois tout installé et configuré », on doit pouvoir **tout relancer et tout réinstaller en une seule commande GitHub**. Tant que ce n'est pas bien défini, agir directement est permis — à condition de le lui dire, et que l'action finisse dans le code Ansible.
 - **Écart actuel, non conforme** : la production ne passe pas encore par Ansible. Publier, c'est `vps-production.yml` pour les images puis le formulaire, qui envoie une commande à un compte SSH à commande forcée et à `broker.py` (un script Python qui pilote docker compose et Caddy). La préproduction servie, elle, joue déjà des playbooks Ansible. Réunir les deux est le chantier en cours.
 
 ## 8. Un seul jeu d'environnements
