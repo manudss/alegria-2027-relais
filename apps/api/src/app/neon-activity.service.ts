@@ -1,7 +1,8 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 
 export type NeonSample = {
   at: string;
@@ -40,14 +41,14 @@ const DEFAULT_INTERVAL_MS = 5 * 60 * 1000;
 @Injectable()
 export class NeonActivityService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(NeonActivityService.name);
-  private readonly file: string;
+  private activeFile: string;
   private readonly intervalMs: number;
   private timer: NodeJS.Timeout | null = null;
   private lastError: string | null = null;
   private running = false;
 
   constructor(private readonly config: ConfigService) {
-    this.file = this.config.get<string>('NEON_ACTIVITY_FILE') ?? DEFAULT_FILE;
+    this.activeFile = this.config.get<string>('NEON_ACTIVITY_FILE') ?? DEFAULT_FILE;
     const configured = Number(this.config.get<string>('NEON_ACTIVITY_POLL_MS'));
     this.intervalMs = Number.isFinite(configured) && configured >= 60_000 ? configured : DEFAULT_INTERVAL_MS;
   }
@@ -98,8 +99,7 @@ export class NeonActivityService implements OnModuleInit, OnModuleDestroy {
         endpoint?: { current_state?: string; last_active?: string | null; suspended_at?: string | null };
       };
       const sample = toSample(now, body.endpoint);
-      await mkdir(dirname(this.file), { recursive: true });
-      await appendFile(this.file, `${JSON.stringify(sample)}\n`, { mode: 0o640 });
+      await this.appendSample(sample);
       this.lastError = null;
       return sample;
     } catch (error) {
@@ -119,7 +119,7 @@ export class NeonActivityService implements OnModuleInit, OnModuleDestroy {
 
     return {
       enabled: this.enabled,
-      file: this.file,
+      file: this.activeFile,
       samples: window.length,
       windowHours,
       current: window.length > 0 ? window[window.length - 1] : null,
@@ -130,9 +130,32 @@ export class NeonActivityService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /**
+   * Le fichier de releves vit hors du conteneur en production (volume ./state).
+   * Ailleurs (preprod servie), le chemin par defaut peut ne pas exister ou ne pas
+   * etre inscriptible : dans ce cas on se replie une fois sur un repertoire
+   * temporaire, pour que la surveillance enregistre au lieu de rester muette.
+   */
+  private async appendSample(sample: NeonSample): Promise<void> {
+    const line = `${JSON.stringify(sample)}\n`;
+    try {
+      await mkdir(dirname(this.activeFile), { recursive: true });
+      await appendFile(this.activeFile, line, { mode: 0o640 });
+      return;
+    } catch (error) {
+      const fallback = join(tmpdir(), 'alegria', 'neon-activity.jsonl');
+      if (this.activeFile === fallback) throw error;
+      const reason = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`Releve Neon : ${this.activeFile} inutilisable (${reason}), repli sur ${fallback}.`);
+      this.activeFile = fallback;
+    }
+    await mkdir(dirname(this.activeFile), { recursive: true });
+    await appendFile(this.activeFile, line, { mode: 0o640 });
+  }
+
   private async readSamples(): Promise<NeonSample[]> {
     try {
-      const content = await readFile(this.file, 'utf8');
+      const content = await readFile(this.activeFile, 'utf8');
       return content
         .split('\n')
         .filter((line) => line.trim() !== '')
