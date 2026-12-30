@@ -43,6 +43,15 @@ Avant de rapprocher `prod` et `main` :
 
 C'est ce qui a coûté les commissions à la création d'un membre : le 30/12, des fusions « arbre gardé de `main` » ont effacé ce que `prod` avait et que `main` n'avait jamais reçu. Une PR qui contient un tel commit échoue désormais en CI (voir `.github/workflows/garde-alignement.yml`).
 
+### La même perte peut arriver sans alignement
+
+Le 30/12, la sélection des commissions a été perdue une deuxième fois, cette fois **sur `main` seulement** : la PR #285 avait été construite sur un `main` d'avant #276, et sa fusion a remplacé trois fichiers par sa propre version. L'arbre des commissions et `teamIds` ont disparu ; la CI était verte, parce que le diff d'une PR se lit par rapport à la base de la branche, pas par rapport à `main` tel qu'il est le jour de la fusion.
+
+Deux conséquences, toutes deux appliquées :
+
+1. **Avant de fusionner, on se demande si la branche est à jour.** Une branche créée avant la fusion d'une autre PR peut la réécrire : `git fetch` puis comparer `git diff origin/main...HEAD` **et** `git diff origin/main HEAD` (le second montre ce que la branche ferait disparaître de `main`).
+2. **Une PR vers `main` qui fait disparaître une ligne ajoutée à `main` dans les sept derniers jours échoue** (`.github/workflows/garde-suppressions.yml`). Pour une suppression voulue, la description de la PR doit contenir « suppression assumée » et dire pourquoi.
+
 ## 5. Jamais « prêt » sans avoir rejoué
 
 Annoncer une publication sans l'avoir rejouée en entier, c'est annoncer un espoir. Avant de dire qu'une mise en production est prête : installation à blanc, publication, puis retour arrière, réussis d'affilée.
