@@ -13,10 +13,14 @@ Tel qu'Emmanuel l'a énoncé le 30 décembre 2026 (18:14) :
 1. **Plusieurs fonctionnalités en parallèle** : chacune sur sa branche de feature, déployée sur Render. On peut donc travailler sur plusieurs sujets à la fois, séparément.
 2. **Branche bonne → fusion sur `main`.** `main` déploie une version de test sur Render, **avec remise à zéro (re-seed) des données**.
 3. **Préproduction sur le serveur** : la base de données **n'est pas remise à zéro**, mais **les migrations de données sont jouées**.
-4. **Si c'est bon → release en production** : fusion sur la branche de `prod`, déploiement en prod. **Les données ne sont pas supprimées, les migrations sont jouées.**
+4. **Si c'est bon → release en production** : fusion sur la branche de `prod`, puis déploiement en prod. **Les données ne sont pas supprimées, les migrations sont jouées.**
+   - **Chaque push sur `prod` déploie la production automatiquement** (30/12 18:17) : plus de déploiement à la main.
+   - **Seule une PR venant de `main` peut être fusionnée dans `prod`.** Rien d'autre n'entre dans `prod` : ni une branche de feature, ni un commit poussé directement.
 5. **Prod et préprod doivent avoir la même base et être équivalentes**, à la seule différence des changements pas encore livrés en prod.
 
 Ce cycle est la cible. Tout écart entre ce qui est écrit ici et ce que fait réellement le pipeline est un défaut du pipeline, pas une variante acceptable.
+
+Le formulaire de production reste en place, inchangé, pour le retour arrière et les opérations manuelles.
 
 ## 3. « Terminé » veut dire fini
 
