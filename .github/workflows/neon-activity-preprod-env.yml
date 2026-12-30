@@ -14,10 +14,12 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "on = ecrire le bloc (cle, projet, endpoint) ; off = le retirer"
+        # write/remove, jamais on/off : en YAML, on et off sont des booleens et GitHub
+        # livrait la valeur "true" au job, qui la refusait.
+        description: "write = ecrire le bloc (cle, projet, endpoint) ; remove = le retirer"
         type: choice
-        options: [on, off]
-        default: on
+        options: [write, remove]
+        default: write
 permissions: {}
 concurrency:
   group: alegria-preprod-served-runtime-neon
@@ -101,7 +103,7 @@ jobs:
           API_KEY: ${{ secrets.NEON_API_KEY }}
         run: |
           set -euo pipefail
-          case "$MODE" in on|off) ;; *) echo 'mode doit valoir on ou off.' >&2; exit 1 ;; esac
+          case "$MODE" in write) MODE=on;; remove) MODE=off;; *) echo 'mode doit valoir write ou remove.' >&2; exit 1 ;; esac
           if [ "$MODE" = on ]; then
             printf '%s' "$API_KEY" | grep -Eq '^[A-Za-z0-9_.-]{8,200}$'
             printf '%s' "$PROJECT_ID" | grep -Eq '^[a-z0-9-]{8,64}$'
@@ -110,8 +112,8 @@ jobs:
 
       - name: Appliquer le bloc dans le runtime.env de la preprod servie
         env:
-          MODE: ${{ inputs.mode }}
-          NEON_ACTIVITY_MODE: ${{ inputs.mode }}
+          MODE: ${{ inputs.mode == 'write' && 'on' || 'off' }}
+          NEON_ACTIVITY_MODE: ${{ inputs.mode == 'write' && 'on' || 'off' }}
           NEON_ACTIVITY_API_KEY: ${{ secrets.NEON_API_KEY }}
           NEON_ACTIVITY_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
           NEON_ACTIVITY_ENDPOINT_ID: ${{ vars.PREPROD_NEON_ENDPOINT_ID }}
