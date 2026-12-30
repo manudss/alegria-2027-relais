@@ -1,6 +1,6 @@
 ---
-# Ecrit les variables Neon du runtime de production dans
-# /opt/alegria-production/runtime.env.
+# Ecrit les variables Neon du runtime de production dans le fichier de la pile
+# servie : /opt/alegria-production-neon/runtime.env.
 #
 # La production Neon est un compte distinct de celui de la CI : ce workflow ne
 # reprend ni secrets.NEON_API_KEY ni vars.NEON_PROJECT_ID. Il attend les valeurs
