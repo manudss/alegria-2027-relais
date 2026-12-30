@@ -1,0 +1,13 @@
+---
+# Routes de la preprod servie : les trois amonts applicatifs derriere Caddy.
+# Le role ne connait ni la base ni les conteneurs : il bascule des amonts et sait revenir.
+alegria_preprod_root: /opt/alegria-managed-neon-preprod
+alegria_caddyfile: /etc/caddy/Caddyfile
+alegria_lock: '{{ alegria_preprod_root }}/.deploy.lock'
+alegria_staging: '{{ alegria_preprod_root }}/.candidate-kit'
+alegria_hosts:
+  - test-intranet.alegria2027.fr
+  - test-site.alegria2027.fr
+  - test-m.alegria2027.fr
+alegria_edge_tool: '{{ playbook_dir }}/../preproduction/served_edge.py'
+alegria_prune_tool: '{{ playbook_dir }}/../preproduction/prune_images.py'
