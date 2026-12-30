@@ -31,13 +31,19 @@ state_shape='
     (.previous_sha == null or (.previous_sha | test("^[0-9a-f]{40}$"))) and
     (.withdraw_allowed | type == "boolean") and
     (.operation_run | test("^[1-9][0-9]+$")))'
+# Les operations ont longtemps ete dispatchees depuis preproduction-deploy.yml sur prod ;
+# leurs recus comptent toujours, donc les deux chemins sont lus et le run le plus recent gagne.
+operation_paths='[".github/workflows/vps-production-operations.yml",".github/workflows/preproduction-deploy.yml"]'
 operation_runs() {
-  gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/preproduction-deploy.yml/runs" \
-    -f event=workflow_dispatch -f branch=prod -f status=success -f per_page=20 |
-    jq -cer --arg repo "$GITHUB_REPOSITORY" '[.workflow_runs[] |
+  { gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/vps-production-operations.yml/runs" \
+      -f event=workflow_dispatch -f branch=prod -f status=success -f per_page=20 || true
+    gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/preproduction-deploy.yml/runs" \
+      -f event=workflow_dispatch -f branch=prod -f status=success -f per_page=20 || true
+  } | jq -cs --arg repo "$GITHUB_REPOSITORY" --argjson paths "$operation_paths" '[.[].workflow_runs[] |
       select(.event == "workflow_dispatch" and .head_branch == "prod" and
-             .head_repository.full_name == $repo and .path == ".github/workflows/preproduction-deploy.yml" and
-             .status == "completed" and .conclusion == "success")]'
+             .head_repository.full_name == $repo and
+             ((.path as $p | $paths | index($p)) != null) and
+             .status == "completed" and .conclusion == "success")] | sort_by(.id) | reverse'
 }
 latest_state() {
   local runs run artifact out logs
