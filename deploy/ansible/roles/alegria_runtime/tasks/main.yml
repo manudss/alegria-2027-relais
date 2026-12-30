@@ -1,0 +1,139 @@
+---
+# Role `alegria_runtime` : preparer, demarrer et verifier un slot d API.
+#
+# Mode `--check` : les lectures tournent, les gestes qui changent l etat ne s executent pas.
+# Le rendu du compose se fait dans un repertoire temporaire, puis les deux fichiers sont poses
+# par le module `copy`, qui sait annoncer un changement sans l appliquer. Sur une version deja
+# deployee, `--check --diff` ne propose donc rien.
+
+- name: Refuser des variables de slot incompletes
+  ansible.builtin.assert:
+    that:
+      - alegria_runtime_root is string and alegria_runtime_root | length > 0
+      - alegria_runtime_image is string
+      - alegria_runtime_image is search(alegria_runtime_image_pattern)
+      - alegria_runtime_port | string is search(alegria_runtime_port_pattern)
+      - alegria_runtime_project is string
+      - alegria_runtime_project is search('^alegria-(served-candidate|production|production-b)-[0-9a-f]{8,40}$')
+    fail_msg: 'Refus : racine, image epinglee par digest, port de slot et nom de projet attendus.'
+    quiet: true
+
+- name: Exiger les fichiers d environnement du serveur
+  ansible.builtin.stat:
+    path: '{{ item }}'
+  loop:
+    - '{{ alegria_runtime_env }}'
+    - '{{ alegria_runtime_core_env }}'
+  register: alegria_runtime_inputs
+
+- name: Refuser un hote qui n a pas ces fichiers
+  ansible.builtin.assert:
+    that: alegria_runtime_inputs.results | rejectattr('stat.exists') | list | length == 0
+    fail_msg: >-
+      Refus : {{ alegria_runtime_inputs.results | rejectattr('stat.exists')
+      | map(attribute='item') | join(', ') }} absent. Rien n a ete prepare.
+    quiet: true
+
+- name: Exiger un core.env appartenant a root, sans droit pour les autres
+  ansible.builtin.assert:
+    that:
+      - alegria_runtime_inputs.results[1].stat.pw_name == 'root'
+      - alegria_runtime_inputs.results[1].stat.mode == '0600'
+    fail_msg: 'Refus : core.env doit appartenir a root en 0600.'
+    quiet: true
+
+- name: Creer le repertoire du socket de provisionnement s il manque
+  ansible.builtin.file:
+    path: '{{ alegria_runtime_socket_dir }}'
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Creer le repertoire du kit
+  ansible.builtin.file:
+    path: '{{ alegria_runtime_kit }}'
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Poser le kit de rendu sur l hote
+  ansible.builtin.copy:
+    src: '{{ alegria_runtime_template_src }}/{{ item }}'
+    dest: '{{ alegria_runtime_kit }}/{{ item }}'
+    owner: root
+    group: root
+    mode: '0600'
+  loop: [served_candidate.py, served_candidate.compose.yml]
+
+- name: Creer le repertoire du slot
+  ansible.builtin.file:
+    path: '{{ alegria_runtime_root }}/{{ alegria_runtime_project }}'
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+# Le rendu refuse d ecraser un compose existant : le repertoire temporaire part de zero a
+# chaque passage, ce qui n a aucun effet sur l installation.
+- name: Vider le repertoire de rendu temporaire
+  check_mode: false
+  changed_when: false
+  ansible.builtin.file:
+    path: '/tmp/alegria-runtime-{{ alegria_runtime_project }}'
+    state: absent
+
+- name: Creer le repertoire de rendu temporaire
+  check_mode: false
+  changed_when: false
+  ansible.builtin.file:
+    path: '/tmp/alegria-runtime-{{ alegria_runtime_project }}'
+    state: directory
+    mode: '0700'
+
+# Le script de rendu ecrit deux fichiers a partir du modele. Il ecrit dans un repertoire
+# temporaire : les fichiers reels sont poses ensuite par `copy`, seul juge du changement.
+# En mode --check ce rendu tourne quand meme, sans effet sur l installation.
+- name: Rendre le compose et le bloc Mailman dans un repertoire temporaire
+  check_mode: false
+  ansible.builtin.command:
+    argv:
+      - python3
+      - '{{ alegria_runtime_kit }}/served_candidate.py'
+      - render
+      - --root
+      - '/tmp/alegria-runtime-{{ alegria_runtime_project }}'
+      - --project
+      - '{{ alegria_runtime_project }}'
+      - --image
+      - '{{ alegria_runtime_image }}'
+      - --port
+      - '{{ alegria_runtime_port | string }}'
+      - --runtime-env
+      - '{{ alegria_runtime_env }}'
+      - --mailman-core-env
+      - '{{ alegria_runtime_core_env }}'
+      - --socket-dir
+      - '{{ alegria_runtime_socket_dir }}'
+      - --template
+      - '{{ alegria_runtime_kit }}/served_candidate.compose.yml'
+  changed_when: false
+
+- name: Poser le compose du slot
+  ansible.builtin.copy:
+    src: '/tmp/alegria-runtime-{{ alegria_runtime_project }}/compose.yml'
+    dest: '{{ alegria_runtime_root }}/{{ alegria_runtime_project }}/compose.yml'
+    remote_src: true
+    owner: root
+    group: root
+    mode: '0600'
+
+- name: Poser le bloc Mailman du slot
+  ansible.builtin.copy:
+    src: '/tmp/alegria-runtime-{{ alegria_runtime_project }}/mailman.env'
+    dest: '{{ alegria_runtime_root }}/{{ alegria_runtime_project }}/mailman.env'
+    remote_src: true
+    owner: root
+    group: root
+    mode: '0600'
