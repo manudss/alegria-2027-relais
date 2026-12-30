@@ -1,0 +1,121 @@
+---
+# Pose ou retire le bloc de surveillance Neon dans le runtime.env de la preprod servie.
+#
+# /api/neon-activity (issue de #261) lit NEON_API_KEY, NEON_PROJECT_ID et
+# NEON_ENDPOINT_ID dans l'environnement de l'API. Ces valeurs ne sont ecrites par aucun
+# autre workflow : ce bouton les pose, avec une liste de cles fermee, et ne redemarre
+# rien. Relancer ensuite le deploiement de la preprod servie (stage puis switch) pour que
+# le conteneur relise l'environnement.
+#
+# Aucun secret n'est imprime : les valeurs passent par l'environnement des taches, le
+# playbook les ecrit avec no_log et ne rapporte que les noms de cles.
+name: "Alegria : bloc de surveillance Neon de la preprod servie"
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "on = ecrire le bloc (cle, projet, endpoint) ; off = le retirer"
+        type: choice
+        options: [on, off]
+        default: on
+permissions: {}
+concurrency:
+  group: alegria-preprod-served-runtime-neon
+  cancel-in-progress: false
+jobs:
+  runtime_env:
+    if: github.repository == 'manudss/intranet-allegria-2027' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: alegria-mailman
+    env:
+      ALEGRIA_MAILMAN_SSH_HOST: ${{ secrets.ALEGRIA_MAILMAN_SSH_HOST }}
+      ALEGRIA_MAILMAN_SSH_USER: ${{ secrets.ALEGRIA_MAILMAN_SSH_USER }}
+      ALEGRIA_MAILMAN_SSH_KEY: ${{ secrets.ALEGRIA_MAILMAN_SSH_KEY }}
+      ALEGRIA_MAILMAN_SSH_PASSWORD: ${{ secrets.ALEGRIA_MAILMAN_SSH_PASSWORD }}
+      ALEGRIA_MAILMAN_SSH_KNOWN_HOSTS: ${{ secrets.ALEGRIA_MAILMAN_SSH_KNOWN_HOSTS }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      - name: Mask the password if any
+        if: env.ALEGRIA_MAILMAN_SSH_PASSWORD != ''
+        run: echo "::add-mask::$ALEGRIA_MAILMAN_SSH_PASSWORD"
+
+      - name: Prepare the connection identity
+        env:
+          SSH_DIR: ${{ runner.temp }}/ssh
+        run: |
+          set -euo pipefail
+          umask 077
+          install -d -m 700 "$SSH_DIR"
+          printf '%s\n' "$ALEGRIA_MAILMAN_SSH_KNOWN_HOSTS" > "$SSH_DIR/known_hosts"
+          chmod 600 "$SSH_DIR/known_hosts"
+          python3 - "$SSH_DIR/inventory.json" <<'PY'
+          import json
+          import os
+          import sys
+
+          directory = os.environ['SSH_DIR']
+          key = os.environ.get('ALEGRIA_MAILMAN_SSH_KEY', '').strip()
+          password = os.environ.get('ALEGRIA_MAILMAN_SSH_PASSWORD', '')
+          options = f"-o UserKnownHostsFile={directory}/known_hosts -o StrictHostKeyChecking=yes"
+          variables = {
+              'ansible_host': os.environ['ALEGRIA_MAILMAN_SSH_HOST'],
+              'ansible_user': os.environ['ALEGRIA_MAILMAN_SSH_USER'],
+          }
+          if key:
+              path = f'{directory}/id'
+              with open(path, 'w', encoding='utf-8') as stream:
+                  stream.write(key if key.endswith('\n') else key + '\n')
+              os.chmod(path, 0o600)
+              variables['ansible_ssh_private_key_file'] = path
+          elif password:
+              variables['ansible_password'] = password
+              options += (' -o PreferredAuthentications=password -o PubkeyAuthentication=no'
+                          ' -o NumberOfPasswordPrompts=1')
+          else:
+              sys.exit('Aucun moyen de connexion : ni SSH_KEY ni SSH_PASSWORD.')
+          if password:
+              variables['ansible_become_password'] = password
+          variables['ansible_become_method'] = 'sudo'
+          variables['ansible_ssh_common_args'] = options
+          with open(sys.argv[1], 'w', encoding='utf-8') as stream:
+              json.dump({'alegria': {'hosts': {'mailman': variables}}}, stream)
+          PY
+          chmod 600 "$SSH_DIR/inventory.json"
+
+      - name: Install Ansible into an isolated environment
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/ansible"
+          "$RUNNER_TEMP/ansible/bin/pip" install -r deploy/ansible/requirements.txt
+          echo "$RUNNER_TEMP/ansible/bin" >> "$GITHUB_PATH"
+
+      - name: Exiger les entrees du mode
+        env:
+          MODE: ${{ inputs.mode }}
+          PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+          ENDPOINT_ID: ${{ vars.PREPROD_NEON_ENDPOINT_ID }}
+          API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          set -euo pipefail
+          case "$MODE" in on|off) ;; *) echo 'mode doit valoir on ou off.' >&2; exit 1 ;; esac
+          if [ "$MODE" = on ]; then
+            printf '%s' "$API_KEY" | grep -Eq '^[A-Za-z0-9_.-]{8,200}$'
+            printf '%s' "$PROJECT_ID" | grep -Eq '^[a-z0-9-]{8,64}$'
+            printf '%s' "$ENDPOINT_ID" | grep -Eq '^ep-[a-z0-9-]{4,64}$'
+          fi
+
+      - name: Appliquer le bloc dans le runtime.env de la preprod servie
+        env:
+          MODE: ${{ inputs.mode }}
+          NEON_ACTIVITY_MODE: ${{ inputs.mode }}
+          NEON_ACTIVITY_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_ACTIVITY_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+          NEON_ACTIVITY_ENDPOINT_ID: ${{ vars.PREPROD_NEON_ENDPOINT_ID }}
+        run: |
+          set -euo pipefail
+          ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" \
+            deploy/ansible/preprod-served-runtime-neon-activity.yml
