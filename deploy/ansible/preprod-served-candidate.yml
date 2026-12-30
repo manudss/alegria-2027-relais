@@ -15,7 +15,10 @@
   vars:
     alegria_preprod_root: /opt/alegria-managed-neon-preprod
     alegria_runtime_env: '{{ alegria_preprod_root }}/runtime.env'
-    alegria_socket_dir: '{{ alegria_preprod_root }}/volunteer-v1/socket'
+    # Le socket du provisionnement benevoles vivait dans le repertoire d'un ancien service
+    # pilote. Il a maintenant son propre chemin, cree par ce playbook : une reinstallation a
+    # blanc le recree, et plus rien ne depend des repertoires du pilote.
+    alegria_socket_dir: '{{ alegria_preprod_root }}/volunteer-socket'
     alegria_core_env: /opt/alegria-managed/mailman/core.env
     alegria_staging: '{{ alegria_preprod_root }}/.candidate-kit'
   tasks:
@@ -35,7 +38,6 @@
         path: '{{ item }}'
       loop:
         - '{{ alegria_runtime_env }}'
-        - '{{ alegria_socket_dir }}'
         - '{{ alegria_core_env }}'
       register: alegria_served_inputs
 
@@ -46,6 +48,16 @@
           Refus : {{ alegria_served_inputs.results | rejectattr('stat.exists')
           | map(attribute='item') | join(', ') }} absent. Rien n a ete prepare.
         quiet: true
+
+    # Le candidat monte ce repertoire en lecture seule ; il doit exister avant le rendu du
+    # compose, et c'est ce playbook qui le cree pour qu'une reinstallation a blanc le recree.
+    - name: Creer le repertoire du socket de provisionnement s il manque
+      ansible.builtin.file:
+        path: '{{ alegria_socket_dir }}'
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
 
     # La production chiffre la sante famille avec une cle qui lui est propre ; la preprod n'en
     # avait aucune, donc la fonction n'etait pas testable. La cle de preprod est generee ici,
