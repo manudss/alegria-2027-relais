@@ -7,6 +7,7 @@ import { validateEnvironment } from './config/environment';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { DbActivityService } from './db-activity.service';
+import { NeonActivityService } from './neon-activity.service';
 import { CoreModule } from './core/core.module';
 
 @Module({
@@ -20,6 +21,6 @@ import { CoreModule } from './core/core.module';
     AccessReportingModule,
   ],
   controllers: [AppController],
-  providers: [AppService, DbActivityService],
+  providers: [AppService, DbActivityService, NeonActivityService],
 })
 export class AppModule {}

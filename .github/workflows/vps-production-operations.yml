@@ -1,0 +1,124 @@
+# Harnais d'operation de la production. Ce fichier a le meme contenu sur `main` et
+# sur `prod` : l'alignement de prod sur l'arbre de main ne peut donc plus l'effacer,
+# contrairement a la version qui vivait dans preproduction-deploy.yml, partagee avec
+# la preprod de main. Dispatch uniquement, et chaque job refuse toute reference autre
+# que `prod`. Le contrat est verifie par scripts/check-prod-operations-harness.test.mjs.
+name: "Alegria : operer la production"
+on:
+  workflow_dispatch:
+    inputs:
+      # Choisir l'opération suffit : les autres champs sont des dérogations
+      # facultatives, résolues à partir de GitHub et du dernier reçu du broker
+      # par resolve-inputs.sh, puis recontrôlées par verify-request.sh et l'hôte.
+      operation:
+        description: "L'opération à exécuter. C'est le seul choix nécessaire. deploy enchaîne prepare, validate puis activate et s'arrête au premier refus."
+        type: choice
+        options: [status, probe, prepare, validate, activate, deploy, rollback]
+        default: status
+        required: true
+      migration_policy:
+        description: "Facultatif, prepare seulement : auto applique expand-only si la publication du SHA en tête porte la preuve de répétition, sinon no-pending."
+        type: choice
+        options: [auto, no-pending, expand-only]
+        default: auto
+      publication_run:
+        description: "Facultatif : vide = dernière publication réussie du SHA en tête de prod."
+        type: string
+        required: false
+      expected_active:
+        description: "Facultatif : vide = SHA actif du dernier reçu d'opération, contrôlé et jamais deviné."
+        type: string
+        required: false
+      migration_evidence:
+        description: "Facultatif : vide = URL du run de publication retenu."
+        type: string
+        required: false
+permissions: {}
+concurrency:
+  group: alegria-production-release-operations
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'manudss/intranet-allegria-2027' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/prod'
+    outputs:
+      # The public check only makes sense when the three hosts are expected to answer.
+      public_check: ${{ steps.resolve.outputs.public_check }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Resolve the defaults of the chosen operation (head publication, active revision, migration proof)
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OP: ${{ inputs.operation }}
+          PUBLICATION: ${{ inputs.publication_run }}
+          ACTIVE: ${{ inputs.expected_active }}
+          MIGRATION_POLICY: ${{ inputs.migration_policy }}
+          MIGRATION_EVIDENCE: ${{ inputs.migration_evidence }}
+        run: bash deploy/production/release-cycle/resolve-inputs.sh
+      - name: Verify the exact prod publication and prepare the bounded request (no SSH)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OP: ${{ inputs.operation }}
+        run: bash deploy/production/release-cycle/verify-request.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alegria-release-request-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/alegria-release-request.json
+          if-no-files-found: error
+          retention-days: 7
+  operate:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    environment: alegria-vps-production
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: alegria-release-request-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/request
+      - name: Run the release chain prepare, validate, activate
+        if: inputs.operation == 'deploy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SSH_HOST: ${{ secrets.ALEGRIA_RELEASE_CYCLE_SSH_HOST }}
+          SSH_KEY: ${{ secrets.ALEGRIA_RELEASE_CYCLE_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.ALEGRIA_RELEASE_CYCLE_SSH_KNOWN_HOSTS }}
+        run: bash deploy/production/release-cycle/send-chain.sh
+      - name: Execute the single dedicated VPS operation
+        if: inputs.operation != 'deploy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SSH_HOST: ${{ secrets.ALEGRIA_RELEASE_CYCLE_SSH_HOST }}
+          SSH_KEY: ${{ secrets.ALEGRIA_RELEASE_CYCLE_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.ALEGRIA_RELEASE_CYCLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          # The broker prints the resulting state on stdout; it is the only receipt the
+          # next dispatch reads, so it is published only when it is a complete state report.
+          receipt="$RUNNER_TEMP/alegria-release-state.json"
+          bash deploy/production/release-cycle/send-request.sh | tee "$receipt.tmp"
+          jq -e '.operation_run and .active_sha' "$receipt.tmp" > /dev/null
+          mv "$receipt.tmp" "$receipt"
+      - name: Check production DNS, TLS and each public host from the runner
+        if: needs.verify.outputs.public_check == 'true'
+        run: bash deploy/production/release-cycle/check-public.sh
+      - name: Record the resulting release state for the next dispatch
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: alegria-release-state-${{ github.run_id }}
+          path: ${{ runner.temp }}/alegria-release-state.json
+          if-no-files-found: ignore
+          retention-days: 30

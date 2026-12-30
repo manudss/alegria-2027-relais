@@ -17,6 +17,10 @@ services:
       FAMILY_PREVIEW_MAIL_ENABLED: ''
     ports:
       - '127.0.0.1:18086:3000'
+    volumes:
+      # Relevés d'activité Neon : conservés hors du conteneur pour survivre aux
+      # redéploiements (aucune requête vers la base, voir NeonActivityService).
+      - ./state:/var/lib/alegria
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]

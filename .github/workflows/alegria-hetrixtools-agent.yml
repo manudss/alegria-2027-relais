@@ -1,0 +1,147 @@
+---
+# Installe l'agent de surveillance serveur HetrixTools sur l'hote declare, avec ses
+# propres identifiants. Ce workflow ne touche ni a l'application, ni aux conteneurs,
+# ni a la base : il ne gere que le service de l'agent.
+# `mode: check` (defaut) valide l'entree et n'ouvre aucune connexion.
+name: Alegria HetrixTools agent (declared host)
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check = valide sans hote ; install = installe l'agent ; remove = le retire ; verify = controle son etat"
+        type: choice
+        options: [check, install, remove, verify]
+        default: check
+permissions:
+  contents: read
+concurrency:
+  group: alegria-hetrixtools-agent
+  cancel-in-progress: false
+jobs:
+  agent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: alegria-hetrixtools
+    env:
+      HETRIXTOOLS_SSH_HOST: ${{ secrets.HETRIXTOOLS_SSH_HOST }}
+      HETRIXTOOLS_SSH_USER: ${{ secrets.HETRIXTOOLS_SSH_USER }}
+      HETRIXTOOLS_SSH_KEY: ${{ secrets.HETRIXTOOLS_SSH_KEY }}
+      HETRIXTOOLS_SSH_PASSWORD: ${{ secrets.HETRIXTOOLS_SSH_PASSWORD }}
+      HETRIXTOOLS_SSH_KNOWN_HOSTS: ${{ secrets.HETRIXTOOLS_SSH_KNOWN_HOSTS }}
+      HETRIXTOOLS_SERVER_ID: ${{ secrets.HETRIXTOOLS_SERVER_ID }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      - name: Validate the input without opening a connection
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          mode = os.environ['INPUT_MODE']
+          if mode not in ('check', 'install', 'remove', 'verify'):
+              sys.exit('mode inconnu : ' + mode)
+
+          host = os.environ.get('HETRIXTOOLS_SSH_HOST', '')
+          user = os.environ.get('HETRIXTOOLS_SSH_USER', '')
+          server_id = os.environ.get('HETRIXTOOLS_SERVER_ID', '')
+          has_key = bool(os.environ.get('HETRIXTOOLS_SSH_KEY', '').strip())
+          has_password = bool(os.environ.get('HETRIXTOOLS_SSH_PASSWORD', '').strip())
+
+          if mode != 'check':
+              if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9.-]*', host or ''):
+                  sys.exit('HETRIXTOOLS_SSH_HOST manquant ou invalide')
+              if not re.fullmatch(r'[a-z_][a-z0-9_-]{0,31}', user or ''):
+                  sys.exit('HETRIXTOOLS_SSH_USER manquant ou invalide')
+              if not (has_key or has_password):
+                  sys.exit('il faut HETRIXTOOLS_SSH_KEY ou HETRIXTOOLS_SSH_PASSWORD')
+              if not os.environ.get('HETRIXTOOLS_SSH_KNOWN_HOSTS', '').strip():
+                  sys.exit('HETRIXTOOLS_SSH_KNOWN_HOSTS manquant')
+          if mode in ('install', 'remove') and not re.fullmatch(r'[A-Za-z0-9]{8,64}', server_id or ''):
+              sys.exit('HETRIXTOOLS_SERVER_ID manquant ou invalide (identifiant fourni par HetrixTools)')
+
+          print('mode :', mode)
+          print('hote :', host or '(aucun)')
+          print('utilisateur :', user or '(aucun)')
+          print('identifiant de serveur :', 'present' if server_id else 'absent')
+          print('authentification :', 'cle' if has_key else ('mot de passe' if has_password else 'aucune'))
+          PY
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+
+      - name: Build the inventory without echoing a secret
+        if: inputs.mode != 'check'
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/ssh"
+          printf '%s\n' "$HETRIXTOOLS_SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/ssh/known_hosts"
+          chmod 600 "$RUNNER_TEMP/ssh/known_hosts"
+          key_path=''
+          if [ -n "${HETRIXTOOLS_SSH_KEY:-}" ]; then
+            printf '%s\n' "$HETRIXTOOLS_SSH_KEY" > "$RUNNER_TEMP/ssh/id"
+            chmod 600 "$RUNNER_TEMP/ssh/id"
+            key_path="$RUNNER_TEMP/ssh/id"
+          fi
+          python3 - "$RUNNER_TEMP/ssh/inventory.json" "$key_path" <<'PY'
+          import json
+          import os
+          import sys
+
+          path, key_path = sys.argv[1], sys.argv[2]
+          variables = {
+              'ansible_host': os.environ['HETRIXTOOLS_SSH_HOST'],
+              'ansible_user': os.environ['HETRIXTOOLS_SSH_USER'],
+              'ansible_become_method': 'sudo',
+              'ansible_ssh_common_args': '-o UserKnownHostsFile=' + os.path.join(os.path.dirname(path), 'known_hosts'),
+          }
+          if key_path:
+              variables['ansible_ssh_private_key_file'] = key_path
+          password = os.environ.get('HETRIXTOOLS_SSH_PASSWORD', '')
+          if password:
+              variables['ansible_password'] = password
+              variables['ansible_become_password'] = password
+          inventory = {'alegria': {'hosts': {os.environ['HETRIXTOOLS_SSH_HOST']: variables}}}
+          with open(path, 'w', encoding='utf-8') as stream:
+              json.dump(inventory, stream)
+          PY
+          chmod 600 "$RUNNER_TEMP/ssh/inventory.json"
+        env:
+          HETRIXTOOLS_SSH_HOST: ${{ secrets.HETRIXTOOLS_SSH_HOST }}
+          HETRIXTOOLS_SSH_USER: ${{ secrets.HETRIXTOOLS_SSH_USER }}
+          HETRIXTOOLS_SSH_KEY: ${{ secrets.HETRIXTOOLS_SSH_KEY }}
+          HETRIXTOOLS_SSH_PASSWORD: ${{ secrets.HETRIXTOOLS_SSH_PASSWORD }}
+          HETRIXTOOLS_SSH_KNOWN_HOSTS: ${{ secrets.HETRIXTOOLS_SSH_KNOWN_HOSTS }}
+
+      - name: Install the reviewed Ansible toolchain
+        if: inputs.mode != 'check'
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/ansible"
+          "$RUNNER_TEMP/ansible/bin/pip" install --disable-pip-version-check -r deploy/ansible/requirements.txt
+
+      - name: Apply the agent role
+        if: inputs.mode != 'check'
+        run: |
+          set -euo pipefail
+          state=present
+          if [ "$INPUT_MODE" = 'remove' ]; then state=absent; fi
+          "$RUNNER_TEMP/ansible/bin/ansible-playbook" \
+            -i "$RUNNER_TEMP/ssh/inventory.json" \
+            deploy/ansible/hetrixtools-agent.yml \
+            -e "alegria_hetrixtools_state=$state" \
+            -e "alegria_hetrixtools_server_id=$HETRIXTOOLS_SERVER_ID"
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+          HETRIXTOOLS_SERVER_ID: ${{ secrets.HETRIXTOOLS_SERVER_ID }}
+
+      - name: Remove the private key and inventory
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$RUNNER_TEMP/ssh"

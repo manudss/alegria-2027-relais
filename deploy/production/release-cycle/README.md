@@ -1,6 +1,6 @@
 # Alegria : cycle de mise en production sur le nouveau VPS
 
-`prod` construit et **publie** ; elle ne déploie pas automatiquement. Après la CI réussie du SHA exact, le workflow `vps-production.yml` teste deux images sur PostgreSQL jetable, contrôle l'inventaire du runtime et publie deux références GHCR par digest (runtime et migrateur). On utilise le fichier `release.json` du run réussi, pas un tag mobile. Le workflow `preproduction-deploy.yml` exécuté **sur `prod`** pilote cinq opérations distinctes. Ce nom de fichier est aussi présent sur `main`, condition de GitHub pour `workflow_dispatch`. Sa version sur `main`, son workflow Render et leurs secrets ne changent pas. Ne jamais oublier `--ref prod`.
+`prod` construit et **publie** ; elle ne déploie pas automatiquement. Après la CI réussie du SHA exact, le workflow `vps-production.yml` teste deux images sur PostgreSQL jetable, contrôle l'inventaire du runtime et publie deux références GHCR par digest (runtime et migrateur). On utilise le fichier `release.json` du run réussi, pas un tag mobile. Le workflow `vps-production-operations.yml` exécuté **sur `prod`** pilote cinq opérations distinctes. Ce nom de fichier est aussi présent sur `main`, condition de GitHub pour `workflow_dispatch`. Sa version sur `main`, son workflow Render et leurs secrets ne changent pas. Ne jamais oublier `--ref prod`.
 
 Seuls les ports loopback `18090` et `18091` du projet Neon dédié sont concernés. Les environnements de test, l'ancien slot, Render, l'apex, les trois outils annexes et leurs règles d'accès restent séparés. Ce guide ne transfère aucune donnée et n'initialise aucun compte.
 
@@ -28,7 +28,7 @@ Le formulaire ne demande qu'un choix : l'opération. `resolve-inputs.sh` déduit
 
 ```bash
 repo=manudss/intranet-allegria-2027
-workflow=preproduction-deploy.yml
+workflow=vps-production-operations.yml
 # Une seule valeur à choisir. Les identifiants sont résolus puis recontrôlés, jamais devinés.
 gh workflow run "$workflow" -R "$repo" --ref prod -f operation=status
 gh workflow run "$workflow" -R "$repo" --ref prod -f operation=prepare
@@ -71,4 +71,4 @@ Il y a deux slots. Tant que le précédent sert de retour arrière, `prepare` l'
 
 ## Vérification hors production
 
-Les contrats hors ligne se rejouent seuls : `test_verify_request.sh` (publication exacte), `test_resolve_inputs.sh` (défauts d'une opération), `test_find_prior.sh` et `test_rehearsal_restart.sh`. `CADDY_BIN=/chemin/caddy PYTHONDONTWRITEBYTECODE=1 python3 deploy/production/release-cycle/test_broker.py` lance les essais d'état et, si Caddy est présent, la vérification de trois vhosts sur deux origines loopback avec vrai rechargement Caddy. `actionlint .github/workflows/vps-production.yml .github/workflows/preproduction-deploy.yml` contrôle les deux workflows. Les runs de PR testent aussi les vraies images et la base jetable, sans publier ni contacter l'hôte. Aucun essai isolé n'est un reçu d'exécution VPS, GitHub ou Neon réel.
+Les contrats hors ligne se rejouent seuls : `test_verify_request.sh` (publication exacte), `test_resolve_inputs.sh` (défauts d'une opération), `test_find_prior.sh` et `test_rehearsal_restart.sh`. `CADDY_BIN=/chemin/caddy PYTHONDONTWRITEBYTECODE=1 python3 deploy/production/release-cycle/test_broker.py` lance les essais d'état et, si Caddy est présent, la vérification de trois vhosts sur deux origines loopback avec vrai rechargement Caddy. `actionlint .github/workflows/vps-production.yml .github/workflows/vps-production-operations.yml .github/workflows/preproduction-deploy.yml` contrôle les deux workflows. Les runs de PR testent aussi les vraies images et la base jetable, sans publier ni contacter l'hôte. Aucun essai isolé n'est un reçu d'exécution VPS, GitHub ou Neon réel.
