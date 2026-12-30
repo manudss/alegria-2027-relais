@@ -61,6 +61,8 @@ jobs:
         run: |
           set -euo pipefail
           for playbook in *.yml; do
+            # requirements.yml decrit des collections, ce n'est pas un playbook.
+            case "$playbook" in requirements.yml) continue;; esac
             echo "--- $playbook"
             ansible-playbook -i tests/inventory.ini --syntax-check "$playbook"
           done
