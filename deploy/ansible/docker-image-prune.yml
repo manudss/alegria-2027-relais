@@ -3,7 +3,7 @@
 # sont utilisees par aucun conteneur et qui ont plus de 48 h.
 # Ne touche jamais aux volumes, aux conteneurs, aux donnees, ni aux images
 # recentes : un retour arriere re-tire l'image depuis GHCR par empreinte
-# (deploy/production/deploy.sh fait docker pull "$repo@$digest").
+# (le broker de production fait docker pull "$repo@$digest").
 - name: Entretien hebdomadaire des images Docker
   hosts: alegria
   become: true
