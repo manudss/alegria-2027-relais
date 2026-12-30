@@ -81,7 +81,11 @@ type AccessRequest = {
     .group { display: grid; gap: .75rem; padding-block: .75rem; border-top: 1px solid var(--tui-border-normal, #ddd); }
     .group h3 { margin: 0; font-size: 1rem; }
     .created-label { margin: 0; }
+    /* Une adresse longue ne doit pas sortir de l'écran : elle se coupe au besoin (390 px). */
+    .created-title { overflow-wrap: anywhere; word-break: break-word; }
     .created-password { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+    /* Les deux boutons restent cote a cote quand la ligne se coupe. */
+    .created-actions { display: flex; gap: .5rem; }
     .created-value { font-family: ui-monospace, monospace; font-size: 1rem; user-select: all; }
     .created-hint { margin: 0; color: var(--tui-text-secondary, #666); font-size: .875rem; }
     /* Volet plein écran sur téléphone : les champs restent atteignables au pouce. */
@@ -114,15 +118,17 @@ type AccessRequest = {
 
       @if (created(); as c) {
         <div tuiNotification appearance="positive" role="status">
-          <h3 class="tui-notification-title">Compte créé pour {{ c.email }}</h3>
+          <h3 class="tui-notification-title created-title">Compte créé pour {{ c.email }}</h3>
           @if (c.password) {
             <p class="created-label">Mot de passe provisoire, à communiquer vous-même :</p>
             <div class="created-password">
               <code class="created-value">{{ c.password }}</code>
-              <button tuiButton size="s" appearance="secondary" type="button" (click)="copyPassword(c.password)">
-                {{ copied() ? 'Copié' : 'Copier' }}
-              </button>
-              <button tuiButton size="s" appearance="flat" type="button" (click)="hideCreated()">Masquer</button>
+              <div class="created-actions">
+                <button tuiButton size="s" appearance="secondary" type="button" (click)="copyPassword(c.password)">
+                  {{ copied() ? 'Copié' : 'Copier' }}
+                </button>
+                <button tuiButton size="s" appearance="flat" type="button" (click)="hideCreated()">Masquer</button>
+              </div>
             </div>
             <p class="created-hint">Affiché une seule fois. Ce message disparaît dans {{ secondsLeft() }} s.</p>
           } @else {
