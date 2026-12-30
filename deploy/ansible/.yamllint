@@ -1,8 +1,11 @@
 ---
 extends: default
 rules:
+  # Les commandes shell et les expressions Jinja longues sont courantes dans un playbook.
+  # On les signale sans bloquer : la forme est contrôlée, le contenu reste lisible.
   line-length:
     max: 200
+    level: warning
   comments:
     min-spaces-from-content: 1
   truthy:
