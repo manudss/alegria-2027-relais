@@ -126,7 +126,15 @@ export class UsersController {
   @AccessModule('ADMIN')
   @Post('admin/volunteers')
   addVolunteer(
-    @Body() body: { firstName?: string; lastName?: string; email?: string; phone?: string; createAccount?: boolean },
+    @Body()
+    body: {
+      firstName?: string;
+      lastName?: string;
+      email?: string;
+      phone?: string;
+      createAccount?: boolean;
+      teamIds?: number[];
+    },
   ) {
     return this.usersService.addVolunteer(body ?? {});
   }
@@ -134,8 +142,11 @@ export class UsersController {
   @ApiOperation({ summary: "Créer le compte d'une fiche bénévole (ADMIN)" })
   @AccessModule('ADMIN')
   @Post('admin/volunteers/:id/account')
-  createAccountFor(@Param('id', ParseIntPipe) id: number, @Body() body: { email?: string }) {
-    return this.usersService.createAccountFor(id, body?.email);
+  createAccountFor(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { email?: string; teamIds?: number[] },
+  ) {
+    return this.usersService.createAccountFor(id, body?.email, body?.teamIds);
   }
 
   @ApiOperation({ summary: 'Candidatures bénévoles à valider (ADMIN)' })
