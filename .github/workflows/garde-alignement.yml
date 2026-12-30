@@ -4,8 +4,9 @@
 #  1. une PR qui contient un commit « arbre gardé d'un seul côté » (tree kept from) :
 #     ce genre de fusion remplace l'arbre d'une branche par celui de l'autre et efface
 #     silencieusement ce que l'autre côté avait ;
-#  2. une PR vers `prod` dont la description ne liste pas les changements présents
-#     d'un seul côté (section « Changements d'un seul côté »).
+#  2. une PR vers `prod` qui ne vient pas de `main` et dont la description ne liste pas
+#     les changements présents d'un seul côté (section « Changements d'un seul côté »).
+#     Les PR de release (main -> prod) ne sont pas concernées : c'est le chemin normal.
 #
 # Voir docs/regles-de-travail.md.
 name: Garde d'alignement
@@ -37,8 +38,10 @@ jobs:
             exit 1
           fi
           echo "Aucune fusion « arbre gardé d'un seul côté » dans cette PR."
+      # Une PR de release vient de main : elle n'a pas à décrire de changements d'un seul côté.
+      # La règle ne vise que les PR vers prod qui ne viennent pas de main (alignements, correctifs).
       - name: Exiger la liste des changements d'un seul côté avant prod
-        if: github.base_ref == 'prod'
+        if: github.base_ref == 'prod' && github.head_ref != 'main'
         shell: bash
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
