@@ -7,6 +7,7 @@
 # Ne touche ni aux conteneurs, ni a l'application, ni a la base.
 - name: Agent de surveillance serveur HetrixTools
   hosts: alegria
+  become: true
   gather_facts: true
   any_errors_fatal: true
   serial: 1
@@ -44,32 +45,20 @@
         fail_msg: 'Refus : cet hote ne tourne pas sous systemd.'
         quiet: true
 
-    # Lecture seule : nom reel de l unite deja installee, s'il y en a une.
-    - name: Chercher une unite HetrixTools deja installee
+    # L'installateur HetrixTools pose une tache cron pour l'utilisateur
+    # 'hetrixtools' (une execution par minute) : c'est ce marqueur qui dit si
+    # l'agent est deja en place.
+    - name: Chercher une installation existante
       ansible.builtin.shell: >-
-        systemctl list-units --type=service --all --no-legend
-        | awk '{print $1}' | grep -i hetrix | head -1 | sed 's/\.service$//'
-      register: alegria_hetrixtools_present_unit
+        crontab -u hetrixtools -l 2>/dev/null | grep -q hetrixtools_agent.sh && echo installed || echo absent
+      register: alegria_hetrixtools_present
       changed_when: false
       failed_when: false
-
-    - name: Retenir l unite trouvee
-      ansible.builtin.set_fact:
-        alegria_hetrixtools_unit: '{{ alegria_hetrixtools_present_unit.stdout | trim }}'
-      when: alegria_hetrixtools_present_unit.stdout | default('') | trim != ''
-
-    - name: Relever l etat du service existant
-      ansible.builtin.command:
-        argv: ['systemctl', 'is-active', '{{ alegria_hetrixtools_unit }}']
-      register: alegria_hetrixtools_active
-      changed_when: false
-      failed_when: false
-      when: alegria_hetrixtools_present_unit.stdout | default('') | trim != ''
 
     - name: Installer l agent quand il ne tourne pas encore
       when:
         - alegria_hetrixtools_state == 'present'
-        - alegria_hetrixtools_active.stdout | default('') != 'active'
+        - alegria_hetrixtools_present.stdout | default('') | trim != 'installed'
       block:
         - name: Ecrire l installateur dans un fichier temporaire
           ansible.builtin.get_url:
@@ -101,29 +90,19 @@
             path: /tmp/hetrixtools_install.sh
             state: absent
 
-    # L'installateur nomme son unite lui-meme : on releve le nom reel plutot que
-    # de le supposer, pour ne pas laisser l'agent installe mais arrete.
-    - name: Relever le nom de l unite installee
+    - name: Verifier que la tache cron de l agent est en place
       ansible.builtin.shell: >-
-        systemctl list-units --type=service --all --no-legend
-        | awk '{print $1}' | grep -i hetrix | head -1 | sed 's/\.service$//'
-      register: alegria_hetrixtools_discovered
+        crontab -u hetrixtools -l 2>/dev/null | grep -c hetrixtools_agent.sh || true
+      register: alegria_hetrixtools_cron
       changed_when: false
-      failed_when: false
       when: alegria_hetrixtools_state == 'present'
 
-    - name: Retenir le nom de l unite
-      ansible.builtin.set_fact:
-        alegria_hetrixtools_unit: '{{ alegria_hetrixtools_discovered.stdout | trim }}'
-      when:
-        - alegria_hetrixtools_state == 'present'
-        - alegria_hetrixtools_discovered.stdout | default('') | trim != ''
-
-    - name: Demarrer le service quand il existe et ne tourne pas
-      ansible.builtin.service:
-        name: '{{ alegria_hetrixtools_unit }}'
-        state: started
-        enabled: true
+    - name: Refuser une installation sans tache cron
+      ansible.builtin.assert:
+        that:
+          - alegria_hetrixtools_cron.stdout | default('0') | int > 0
+        fail_msg: "L'agent est installe mais aucune tache cron ne le relance."
+        quiet: true
       when: alegria_hetrixtools_state == 'present'
 
     - name: Retirer l agent
@@ -136,18 +115,19 @@
             enabled: false
           failed_when: false
 
-        - name: Retirer l unite systemd
-          ansible.builtin.file:
-            path: '/etc/systemd/system/{{ alegria_hetrixtools_unit }}.service'
-            state: absent
+        - name: Retirer la tache cron de l agent
+          ansible.builtin.shell: >-
+            crontab -u hetrixtools -l 2>/dev/null | grep -v hetrixtools_agent.sh | crontab -u hetrixtools -
+          changed_when: true
+          failed_when: false
 
-    - name: Relever l etat final du service
-      ansible.builtin.command:
-        argv: ['systemctl', 'is-active', '{{ alegria_hetrixtools_unit }}']
+    - name: Relever l etat final
+      ansible.builtin.shell: >-
+        crontab -u hetrixtools -l 2>/dev/null | grep -c hetrixtools_agent.sh || true
       register: alegria_hetrixtools_final
       changed_when: false
       failed_when: false
 
     - name: Afficher l etat final
       ansible.builtin.debug:
-        msg: 'agent HetrixTools : {{ alegria_hetrixtools_final.stdout | default("inconnu") }}'
+        msg: "agent HetrixTools : {{ 'installe (cron actif)' if (alegria_hetrixtools_final.stdout | default('0') | int > 0) else 'absent' }}"
