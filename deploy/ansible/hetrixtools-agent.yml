@@ -44,13 +44,27 @@
         fail_msg: 'Refus : cet hote ne tourne pas sous systemd.'
         quiet: true
 
-    # Lecture seule : etat courant du service, sans rien modifier.
+    # Lecture seule : nom reel de l unite deja installee, s'il y en a une.
+    - name: Chercher une unite HetrixTools deja installee
+      ansible.builtin.shell: >-
+        systemctl list-units --type=service --all --no-legend
+        | awk '{print $1}' | grep -i hetrix | head -1 | sed 's/\.service$//'
+      register: alegria_hetrixtools_present_unit
+      changed_when: false
+      failed_when: false
+
+    - name: Retenir l unite trouvee
+      ansible.builtin.set_fact:
+        alegria_hetrixtools_unit: '{{ alegria_hetrixtools_present_unit.stdout | trim }}'
+      when: alegria_hetrixtools_present_unit.stdout | default('') | trim != ''
+
     - name: Relever l etat du service existant
       ansible.builtin.command:
         argv: ['systemctl', 'is-active', '{{ alegria_hetrixtools_unit }}']
       register: alegria_hetrixtools_active
       changed_when: false
       failed_when: false
+      when: alegria_hetrixtools_present_unit.stdout | default('') | trim != ''
 
     - name: Installer l agent quand il ne tourne pas encore
       when:
@@ -86,6 +100,24 @@
           ansible.builtin.file:
             path: /tmp/hetrixtools_install.sh
             state: absent
+
+    # L'installateur nomme son unite lui-meme : on releve le nom reel plutot que
+    # de le supposer, pour ne pas laisser l'agent installe mais arrete.
+    - name: Relever le nom de l unite installee
+      ansible.builtin.shell: >-
+        systemctl list-units --type=service --all --no-legend
+        | awk '{print $1}' | grep -i hetrix | head -1 | sed 's/\.service$//'
+      register: alegria_hetrixtools_discovered
+      changed_when: false
+      failed_when: false
+      when: alegria_hetrixtools_state == 'present'
+
+    - name: Retenir le nom de l unite
+      ansible.builtin.set_fact:
+        alegria_hetrixtools_unit: '{{ alegria_hetrixtools_discovered.stdout | trim }}'
+      when:
+        - alegria_hetrixtools_state == 'present'
+        - alegria_hetrixtools_discovered.stdout | default('') | trim != ''
 
     - name: Demarrer le service quand il existe et ne tourne pas
       ansible.builtin.service:
