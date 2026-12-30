@@ -34,6 +34,8 @@ case "$1" in
           'INSERT INTO participants '*) touch "$FIXTURE/participant" ;;
           'SELECT "firstName", "lastName", type FROM participants '*) echo 'Fixture|Cycle release|JEUNE' ;;
           'SELECT count(*) FROM migrations') echo 53 ;;
+          'CREATE TABLE IF NOT EXISTS "migrations"'*) : ;;
+          'INSERT INTO "migrations" '*) [[ "$statement" == *NeonManagedIdentity1792100000000* ]] ;;
           'CREATE SCHEMA candidate_rehearsal;'*) touch "$FIXTURE/sentinel" ;;
           'SELECT id FROM candidate_rehearsal.sentinel') [[ -f "$FIXTURE/sentinel" ]]; echo 907 ;;
           *) exit 15 ;;

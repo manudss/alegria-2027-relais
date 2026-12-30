@@ -66,10 +66,30 @@ verify_fixture() {
   [[ $(sql 'SELECT "firstName", "lastName", type FROM participants WHERE id = 990117') == 'Fixture|Cycle release|JEUNE' ]]
 }
 
+# La lignée de production d'origine n'est plus reconstructible depuis l'arbre : ses
+# migrations ne font plus partie du dépôt, et la dernière publication prod est l'arbre de
+# main, où NeonManagedIdentity1792100000000 passe avant ProdManagedIdentity1792200000000.
+# Rejouée sur une base vide, la publication précédente s'arrête donc sur
+# NeonManagedIdentity, qui exige une connexion Neon absente de cette répétition, et toute
+# la transaction est annulée.
+#
+# La production, elle, a déjà cette migration à son registre : elle s'y est enregistrée
+# sans transformation, les colonnes d'identité managée étant déjà posées par
+# ProdManagedIdentity1792200000000. La répétition part donc du même registre :
+# NeonManagedIdentity y est marquée appliquée, et ProdManagedIdentity pose ensuite la
+# paire de colonnes que la production possède, avec exactement son DDL (celui qui a
+# tourné lors de la publication du 30/12 à 00:11 : neon_auth_id varchar(128),
+# neon_auth_issuer text, CHK_users_managed_identity_pair, UQ_users_managed_identity).
+seed_prod_managed_identity_registry() {
+  sql 'CREATE TABLE IF NOT EXISTS "migrations" ("id" serial PRIMARY KEY, "timestamp" bigint NOT NULL, "name" varchar NOT NULL)'
+  sql "INSERT INTO \"migrations\" (\"timestamp\", \"name\") SELECT 1792100000000, 'NeonManagedIdentity1792100000000' WHERE NOT EXISTS (SELECT 1 FROM \"migrations\" WHERE \"name\" = 'NeonManagedIdentity1792100000000')"
+}
+
 if [[ -n ${PREVIOUS_SHA-} ]]; then
   [[ "$PREVIOUS_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
   [[ "$PREVIOUS_RUNTIME" =~ ^ghcr\.io/manudss/intranet-allegria-2027-vps-production@sha256:[a-f0-9]{64}$ &&
      "$PREVIOUS_MIGRATION" =~ ^ghcr\.io/manudss/intranet-allegria-2027-vps-production@sha256:[a-f0-9]{64}$ ]]
+  seed_prod_managed_identity_registry
   migrate "$PREVIOUS_MIGRATION"
   previous_base="http://$(launch "$project-previous" "$PREVIOUS_RUNTIME")"
   smoke "$previous_base"
