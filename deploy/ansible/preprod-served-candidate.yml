@@ -68,40 +68,64 @@
 
     # La production a un compte de service Neon (NEON_AUTH_SERVICE_EMAIL/PASSWORD) qui cree les
     # comptes a la volee. La preprod n'en avait pas : cocher « creer aussi son compte » repondait
-    # 503 « Gestion des comptes Neon non configuree ». Le compte est cree ici, une seule fois, sur
-    # la branche Neon de la preprod, avec un mot de passe tire sur l hote : jamais celui de la
-    # production, jamais dans le depot.
+    # 503 « Gestion des comptes Neon non configuree ». Le compte est cree ici, une seule fois, avec
+    # un mot de passe tire sur l hote : jamais celui de la production, jamais dans le depot.
+    #
+    # L authentification de la preprod vit dans SON projet Neon (alegria-ovh-preproduction-auth),
+    # pas dans celui des previsualisations : le passage en administrateur doit donc viser ce
+    # projet-la, sinon l API repond 404 « branch not found ». Le projet se lit dans
+    # NEON_AUTH_PROJECT_ID et la cle qui le voit dans NEON_AUTH_API_KEY (a defaut NEON_API_KEY).
+    # La branche se deduit de l endpoint que l application appelle ; OVH_AUTH_TARGET_BRANCH ne
+    # sert que de repli, parce qu il survit a une branche recreee.
     - name: Poser le compte de service Neon de la preprod s il manque
       ansible.builtin.shell: |
         set -euo pipefail
         f="{{ alegria_runtime_env }}"
-        if grep -q '^NEON_AUTH_SERVICE_EMAIL=.' "$f"; then
+        if grep -q '^NEON_AUTH_SERVICE_EMAIL=.' "$f" && grep -q '^NEON_AUTH_SERVICE_PASSWORD=.' "$f"; then
           echo 'deja present'
           exit 0
         fi
         set -a; . "$f"; set +a
         email="emmanuel+alegria-service-preprod@dss.name"
+        project="${NEON_AUTH_PROJECT_ID:-}"
+        key="${NEON_AUTH_API_KEY:-$NEON_API_KEY}"
+        if [ -z "$project" ]; then
+          echo "NEON_AUTH_PROJECT_ID absent de $f : le projet Neon de l authentification est inconnu."
+          exit 1
+        fi
+        api="https://console.neon.tech/api/v2/projects/$project"
+        code=$(curl -sS -o /tmp/alegria-auth.json -w '%{http_code}' "$api/auth/integrations" -H "authorization: Bearer $key")
+        if [ "$code" != "200" ]; then
+          echo "la cle ne voit pas le projet $project (HTTP $code) : poser NEON_AUTH_API_KEY pour ce projet."
+          exit 1
+        fi
+        ep=$(printf '%s' "$NEON_AUTH_BASE_URL" | sed -E 's#^https://([^./]+)\..*$#\1#')
+        branch=$(python3 -c "import json;d=json.load(open('/tmp/alegria-auth.json'));print(next((str(e.get('branch_id')) for e in d.get('data',[]) if '$ep' in str(e.get('jwks_url',''))),''))")
+        if [ -z "$branch" ]; then branch="${OVH_AUTH_TARGET_BRANCH:-}"; fi
+        if [ -z "$branch" ]; then
+          echo "branche de l authentification introuvable pour l endpoint $ep dans le projet $project."
+          exit 1
+        fi
         password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
-        code=$(curl -sS -o /tmp/alegria-signup.json -w '%{http_code}' -X POST "$NEON_AUTH_BASE_URL/sign-up/email" \
-          -H 'content-type: application/json' -H "origin: $NEON_AUTH_APP_ORIGIN" \
-          --data "{\"email\":\"$email\",\"password\":\"$password\",\"name\":\"Service preprod Alegria\"}")
+        code=$(curl -sS -o /tmp/alegria-signup.json -w '%{http_code}' -X POST "$NEON_AUTH_BASE_URL/sign-up/email" -H 'content-type: application/json' -H "origin: $NEON_AUTH_APP_ORIGIN" --data "{\"email\":\"$email\",\"password\":\"$password\",\"name\":\"Service preprod Alegria\"}")
+        if [ "$code" = "422" ] || [ "$code" = "409" ]; then
+          echo "un compte existe deja pour $email (HTTP $code) et son mot de passe est perdu : le supprimer (projet $project, Auth, utilisateurs, ou la table neon_auth.\"user\" de la base allegria_auth_preprod) puis relancer."
+          exit 1
+        fi
         if [ "$code" != "200" ] && [ "$code" != "201" ]; then
           echo "refus a l inscription : $code"
           exit 1
         fi
         uid=$(python3 -c 'import json; print(json.load(open("/tmp/alegria-signup.json"))["user"]["id"])')
-        api="https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID/branches/$OVH_AUTH_TARGET_BRANCH"
-        code2=$(curl -sS -o /tmp/alegria-role.json -w '%{http_code}' -X PUT "$api/auth/users/$uid/role" \
-          -H "authorization: Bearer $NEON_API_KEY" -H 'content-type: application/json' \
-          --data '{"roles":["admin"]}')
+        code2=$(curl -sS -o /tmp/alegria-role.json -w '%{http_code}' -X PUT "$api/branches/$branch/auth/users/$uid/role" -H "authorization: Bearer $key" -H 'content-type: application/json' --data '{"roles":["admin"]}')
         if [ "$code2" != "200" ]; then
-          echo "refus au passage en administrateur : $code2"
+          echo "refus au passage en administrateur : $code2 (projet $project, branche $branch)"
           exit 1
         fi
         printf 'NEON_AUTH_SERVICE_EMAIL=%s\nNEON_AUTH_SERVICE_PASSWORD=%s\n' "$email" "$password" >> "$f"
         chown root:root "$f"
         chmod 0600 "$f"
-        rm -f /tmp/alegria-signup.json /tmp/alegria-role.json
+        rm -f /tmp/alegria-signup.json /tmp/alegria-role.json /tmp/alegria-auth.json
         echo 'compte de service cree'
       register: alegria_neon_service
       changed_when: "'compte de service cree' in alegria_neon_service.stdout"
