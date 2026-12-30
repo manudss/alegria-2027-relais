@@ -19,6 +19,8 @@ set -euo pipefail
 all="$*"
 case "$all" in
   *"git/ref/heads/prod"*) printf '%s\n' "$GITHUB_SHA"; exit 0;;
+  *"workflows/vps-production-operations.yml/runs"*)
+    printf '{"workflow_runs": []}\n'; exit 0;;
   *"workflows/preproduction-deploy.yml/runs"*)
     jq -n --argjson n "$([[ "$STATE" == none ]] && echo 0 || echo 1)" \
       '{workflow_runs: [range(0;$n) | {id: 800, event: "workflow_dispatch", head_branch: "prod",
