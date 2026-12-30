@@ -9,7 +9,6 @@ import { TuiChip } from '@taiga-ui/kit';
 import { MODULE_LABELS } from '../../core/route-modules';
 import { DataTableAction, DataTableActionEvent, DataTableColumn } from '../../shared/data-table';
 import { SelectFieldComponent, SelectOption } from '../../shared/select-field.component';
-import { OrganizationNodeOption, OrganizationNodeTreeComponent } from '../../shared/organization-node-tree.component';
 import { SHARED_IMPORTS } from '../../shared/shared-imports';
 
 type Person = {
@@ -68,7 +67,7 @@ type AccessRequest = {
 @Component({
   selector: 'app-utilisateurs',
   standalone: true,
-  imports: [FormsModule, TuiChip, TuiTabs, TuiCheckbox, TuiNotification, SelectFieldComponent, OrganizationNodeTreeComponent, ...SHARED_IMPORTS],
+  imports: [FormsModule, TuiChip, TuiTabs, TuiCheckbox, TuiNotification, SelectFieldComponent, ...SHARED_IMPORTS],
   styleUrls: ['../../shared/crud.scss'],
   styles: `
     .toolbar { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; }
@@ -166,6 +165,13 @@ type AccessRequest = {
             <button tuiButton type="button" [disabled]="busy()" (click)="createAccount(p)">Créer le compte</button>
           </div>
         } @else if (p.userId) {
+          @if (canSendLink()) {
+            <div class="group">
+              <h3>Lien d’accès</h3>
+              <p class="muted">Un seul courriel, à l’adresse du compte : le bénévole clique, entre, et son adresse est validée du même geste.</p>
+              <button tuiButton type="button" [disabled]="busy()" (click)="sendAccessLink(p)">Envoyer un lien d’accès par e-mail</button>
+            </div>
+          }
           <div class="group">
             <h3>Rôles</h3>
             <div class="roles-grid">
@@ -242,33 +248,6 @@ type AccessRequest = {
             <input tuiInput id="nv-tel" name="ph" [(ngModel)]="newPhone" />
           </tui-textfield>
           <label class="check"><input type="checkbox" tuiCheckbox size="s" name="acc" [(ngModel)]="newAccount" /> Créer aussi son compte (rôle Animateur, e-mail nécessaire)</label>
-          <div class="group">
-            <h3>Équipes / commissions</h3>
-            @if (nodeOptions().length) {
-              <app-organization-node-tree
-                [nodes]="nodeOptions()"
-                [selected]="codesFor(newTeams())"
-                (picked)="toggleNewTeamByCode($event)"
-              />
-            }
-            @if (otherTeams().length) {
-              <div class="roles-grid">
-                @for (t of otherTeams(); track t.id) {
-                  <label class="check">
-                    <input
-                      type="checkbox"
-                      tuiCheckbox
-                      size="s"
-                      [checked]="newTeams().includes(t.id)"
-                      (change)="toggleNewTeam(t.id)"
-                    />
-                    {{ t.name }}
-                  </label>
-                }
-              </div>
-            }
-            <p class="muted">Les commissions cochées donnent leurs droits dès l’ajout. Rien n’est obligatoire.</p>
-          </div>
           <p class="muted">Aucun e-mail n’est envoyé : le mot de passe provisoire s’affiche une fois.</p>
           <footer>
             <button tuiButton appearance="flat" type="button" (click)="closeDrawer()">Annuler</button>
@@ -337,6 +316,9 @@ export class UtilisateursPage implements OnInit {
   protected readonly request = computed(() => this.requests().find((r) => r.id === this.selectedKey()) ?? null);
   protected readonly created = signal<{ email: string; password: string | null } | null>(null);
   protected readonly accountEmail = signal('');
+  /** Méthodes de connexion réellement servies : le bouton d'envoi de lien n'apparaît que si l'e-mail est configuré. */
+  protected readonly authMethods = signal<{ magicLink: boolean } | null>(null);
+  protected readonly canSendLink = computed(() => this.authMethods()?.magicLink === true);
   protected readonly grantModule = signal('');
   protected readonly grantLevel = signal('VIEW');
   protected readonly moduleOptions: SelectOption<string>[] = Object.entries(MODULE_LABELS).map(([value, label]) => ({ value, label }));
@@ -350,26 +332,6 @@ export class UtilisateursPage implements OnInit {
   protected newEmail = '';
   protected newPhone = '';
   protected newAccount = true;
-  /** Equipes et commissions proposees a la creation (organigramme du serveur). */
-  protected readonly teams = signal<
-    { id: number; name: string; code: string; organizationKind: string | null; parentTeamId: number | null }[]
-  >([]);
-  /** Commissions cochees pour le benevole en cours de creation. */
-  protected readonly newTeams = signal<number[]>([]);
-  /** Arbre des commissions et sous-commissions, tel que le composant partage l'affiche. */
-  protected readonly nodeOptions = computed<OrganizationNodeOption[]>(() => {
-    const known = new Set(this.teams().map((t) => t.id));
-    return this.teams()
-      .filter((t) => !!t.organizationKind)
-      .map((t) => ({
-        code: String(t.id),
-        label: t.name,
-        kind: t.organizationKind as string,
-        parentCode: t.parentTeamId !== null && known.has(t.parentTeamId) ? String(t.parentTeamId) : null,
-      }));
-  });
-  /** Equipes sans commission : elles restent proposees a part de l'arbre. */
-  protected readonly otherTeams = computed(() => this.teams().filter((t) => !t.organizationKind));
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   protected readonly userColumns: readonly DataTableColumn<Person>[] = [
@@ -443,30 +405,19 @@ export class UtilisateursPage implements OnInit {
   ngOnInit(): void {
     this.reload();
     this.http.get<RoleOpt[]>('/api/roles').subscribe((r) => this.roles.set(r));
-    this.loadTeams();
-  }
-
-  /** Organigramme des equipes : c'est lui qui alimente l'arbre des commissions du formulaire. */
-  private loadTeams(): void {
     this.http
-      .get<
-        { id: number; name: string; code: string; organizationKind: string | null; parentTeamId: number | null }[]
-      >('/api/volunteer-teams/organization')
-      .subscribe({ next: (t) => this.teams.set(t ?? []), error: () => this.teams.set([]) });
+      .get<{ magicLink: boolean }>('/api/auth/methods')
+      .subscribe({ next: (m) => this.authMethods.set(m), error: () => this.authMethods.set(null) });
   }
 
-  protected codesFor(ids: number[]): string[] {
-    return ids.map((id) => String(id));
-  }
-
-  /** L'arbre signale un noeud par son code : on bascule l'equipe correspondante. */
-  protected toggleNewTeamByCode(code: string): void {
-    const id = Number(code);
-    if (Number.isInteger(id) && id > 0) this.toggleNewTeam(id);
-  }
-
-  protected toggleNewTeam(id: number): void {
-    this.newTeams.update((list) => (list.includes(id) ? list.filter((t) => t !== id) : [...list, id]));
+  /** Envoie un lien de connexion à l'adresse du compte : aucun mot de passe ne circule. */
+  protected sendAccessLink(p: Person): void {
+    if (!p.userId) return;
+    this.run(
+      this.http.post(`/api/users/${p.userId}/send-access-link`, { surface: 'web' }),
+      'Lien envoyé à l’adresse du compte.',
+      'Envoi impossible.',
+    );
   }
 
   protected moduleLabel(code: string): string {
@@ -602,14 +553,12 @@ export class UtilisateursPage implements OnInit {
     this.run(
       this.http.post<Created>('/api/users/admin/volunteers', {
         firstName: this.newFirst, lastName: this.newLast, email, phone: this.newPhone, createAccount: this.newAccount,
-        teamIds: this.newTeams(),
       }),
       'Bénévole ajouté.',
       'Ajout impossible.',
       (r) => {
         if (r.userId) this.showCreated(email, r);
         this.newFirst = this.newLast = this.newEmail = this.newPhone = '';
-        this.newTeams.set([]);
       },
       true,
     );
