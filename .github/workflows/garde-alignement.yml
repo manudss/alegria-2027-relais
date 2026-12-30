@@ -1,0 +1,54 @@
+# Garde d'alignement : empêche de refaire ce qui a coûté les commissions le 30/12/2026.
+#
+# Deux refus, et seulement deux :
+#  1. une PR qui contient un commit « arbre gardé d'un seul côté » (tree kept from) :
+#     ce genre de fusion remplace l'arbre d'une branche par celui de l'autre et efface
+#     silencieusement ce que l'autre côté avait ;
+#  2. une PR vers `prod` qui ne vient pas de `main` et dont la description ne liste pas
+#     les changements présents d'un seul côté (section « Changements d'un seul côté »).
+#     Les PR de release (main -> prod) ne sont pas concernées : c'est le chemin normal.
+#
+# Voir docs/regles-de-travail.md.
+name: Garde d'alignement
+on:
+  pull_request:
+    branches: [main, prod]
+permissions:
+  contents: read
+jobs:
+  garde:
+    name: Aucun côté écrasé sans le voir
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Refuser une fusion qui garde l'arbre d'un seul côté
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="origin/${GITHUB_BASE_REF}"
+          head="origin/${GITHUB_HEAD_REF}"
+          if ! git rev-parse --verify --quiet "$head" >/dev/null; then
+            head="$GITHUB_SHA"
+          fi
+          messages="$(git log --format='%s%n%b' "$base..$head")"
+          if printf '%s' "$messages" | grep -qiE 'tree kept from|arbre garde de|arbre gardé de'; then
+            echo "::error::Cette PR contient une fusion qui garde l'arbre d'un seul côté (« tree kept from »). C'est exactement ce qui a supprimé les commissions à la création d'un membre le 30/12. Reprenez la fusion à la main : listez les changements d'un seul côté, puis reportez-les un par un."
+            exit 1
+          fi
+          echo "Aucune fusion « arbre gardé d'un seul côté » dans cette PR."
+      # Une PR de release vient de main : elle n'a pas à décrire de changements d'un seul côté.
+      # La règle ne vise que les PR vers prod qui ne viennent pas de main (alignements, correctifs).
+      - name: Exiger la liste des changements d'un seul côté avant prod
+        if: github.base_ref == 'prod' && github.head_ref != 'main'
+        shell: bash
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "${PR_BODY:-}" | grep -qiE "changements d'un seul côté|changements d’un seul côté"; then
+            echo "::error::Une PR vers prod doit décrire les changements présents d'un seul côté (section « Changements d'un seul côté ») : ce que main n'a pas, ce que prod n'a pas, et ce qu'on décide pour chacun."
+            exit 1
+          fi
+          echo "La description liste les changements d'un seul côté."
