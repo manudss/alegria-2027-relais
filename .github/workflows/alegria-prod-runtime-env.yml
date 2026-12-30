@@ -1,0 +1,169 @@
+---
+# Ecrit les variables Neon du runtime de production dans
+# /opt/alegria-production/runtime.env.
+#
+# La production Neon est un compte distinct de celui de la CI : ce workflow ne
+# reprend ni secrets.NEON_API_KEY ni vars.NEON_PROJECT_ID. Il attend les valeurs
+# du compte de production sous des noms propres, fournis par l'environnement
+# GitHub `alegria-production-env` :
+#   secret  NEON_MONITORING_API_KEY       (cle projet-scopee "Instinct monitoring")
+#   var     NEON_MONITORING_PROJECT_ID    (late-water-58881299 par defaut)
+#   var     NEON_MONITORING_ENDPOINT_ID   (ep-gentle-dawn-bhqub7pb par defaut)
+# Si l'une manque, le playbook echoue avant d'ecrire quoi que ce soit.
+#
+# Ce workflow ne redemarre rien et ne publie rien : les variables seront lues a
+# la prochaine publication. La cle n'est jamais affichee (no_log cote Ansible,
+# passage par l'environnement du job, pas d'argument de ligne de commande).
+# `mode: check` (defaut) valide l'entree et n'ouvre aucune connexion.
+name: Alegria production runtime env (Neon)
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check = valide sans hote ; apply = ecrit les trois variables ; verify = controle le fichier"
+        type: choice
+        options: [check, apply, verify]
+        default: check
+permissions:
+  contents: read
+concurrency:
+  group: alegria-prod-runtime-env
+  cancel-in-progress: false
+jobs:
+  env:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: alegria-production-env
+    env:
+      ALEGRIA_PROD_ENV_SSH_HOST: ${{ secrets.ALEGRIA_PROD_ENV_SSH_HOST }}
+      ALEGRIA_PROD_ENV_SSH_USER: ${{ secrets.ALEGRIA_PROD_ENV_SSH_USER }}
+      ALEGRIA_PROD_ENV_SSH_KEY: ${{ secrets.ALEGRIA_PROD_ENV_SSH_KEY }}
+      ALEGRIA_PROD_ENV_SSH_PASSWORD: ${{ secrets.ALEGRIA_PROD_ENV_SSH_PASSWORD }}
+      ALEGRIA_PROD_ENV_SSH_KNOWN_HOSTS: ${{ secrets.ALEGRIA_PROD_ENV_SSH_KNOWN_HOSTS }}
+      NEON_MONITORING_API_KEY: ${{ secrets.NEON_MONITORING_API_KEY }}
+      NEON_MONITORING_PROJECT_ID: ${{ vars.NEON_MONITORING_PROJECT_ID }}
+      NEON_MONITORING_ENDPOINT_ID: ${{ vars.NEON_MONITORING_ENDPOINT_ID }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      - name: Validate the input without opening a connection
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          mode = os.environ['INPUT_MODE']
+          if mode not in ('check', 'apply', 'verify'):
+              sys.exit('mode inconnu : ' + mode)
+
+          # Valeurs de production par defaut pour les deux identifiants non secrets.
+          project = os.environ.get('NEON_MONITORING_PROJECT_ID') or 'late-water-58881299'
+          endpoint = os.environ.get('NEON_MONITORING_ENDPOINT_ID') or 'ep-gentle-dawn-bhqub7pb'
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as out:
+              out.write('NEON_MONITORING_PROJECT_ID=' + project + '\n')
+              out.write('NEON_MONITORING_ENDPOINT_ID=' + endpoint + '\n')
+
+          host = os.environ.get('ALEGRIA_PROD_ENV_SSH_HOST', '')
+          user = os.environ.get('ALEGRIA_PROD_ENV_SSH_USER', '')
+          has_key = bool(os.environ.get('ALEGRIA_PROD_ENV_SSH_KEY', '').strip())
+          has_password = bool(os.environ.get('ALEGRIA_PROD_ENV_SSH_PASSWORD', '').strip())
+          has_project = bool(re.fullmatch(r'[a-z0-9-]{4,64}', project))
+          has_endpoint = bool(re.fullmatch(r'ep-[a-z0-9-]{4,64}', endpoint))
+          has_api_key = bool(re.fullmatch(r'[A-Za-z0-9_-]{20,200}', os.environ.get('NEON_MONITORING_API_KEY', '') or ''))
+
+          if mode != 'check':
+              if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9.-]*', host or ''):
+                  sys.exit('ALEGRIA_PROD_ENV_SSH_HOST manquant ou invalide')
+              if not re.fullmatch(r'[a-z_][a-z0-9_-]{0,31}', user or ''):
+                  sys.exit('ALEGRIA_PROD_ENV_SSH_USER manquant ou invalide')
+              if not (has_key or has_password):
+                  sys.exit('il faut ALEGRIA_PROD_ENV_SSH_KEY ou ALEGRIA_PROD_ENV_SSH_PASSWORD')
+              if not os.environ.get('ALEGRIA_PROD_ENV_SSH_KNOWN_HOSTS', '').strip():
+                  sys.exit('ALEGRIA_PROD_ENV_SSH_KNOWN_HOSTS manquant')
+
+          # La cle de production est exigee pour check, apply et verify : sans
+          # elle, rien ne doit etre ecrit et l'etat ne doit pas etre annonce bon.
+          if not has_api_key:
+              sys.exit('NEON_MONITORING_API_KEY manquant (compte Neon de production)')
+          if not has_project:
+              sys.exit('NEON_MONITORING_PROJECT_ID manquant ou invalide')
+          if not has_endpoint:
+              sys.exit('NEON_MONITORING_ENDPOINT_ID manquant ou invalide (ep-...)')
+
+          print('mode :', mode)
+          print('hote :', host or '(aucun)')
+          print('utilisateur :', user or '(aucun)')
+          print('authentification :', 'cle' if has_key else ('mot de passe' if has_password else 'aucune'))
+          print('NEON_MONITORING_API_KEY :', 'presente')
+          print('NEON_MONITORING_PROJECT_ID :', project)
+          print('NEON_MONITORING_ENDPOINT_ID :', endpoint)
+          PY
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+
+      - name: Build the inventory without echoing a secret
+        if: inputs.mode != 'check'
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/ssh"
+          printf '%s\n' "$ALEGRIA_PROD_ENV_SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/ssh/known_hosts"
+          chmod 600 "$RUNNER_TEMP/ssh/known_hosts"
+          key_path=''
+          if [ -n "${ALEGRIA_PROD_ENV_SSH_KEY:-}" ]; then
+            printf '%s\n' "$ALEGRIA_PROD_ENV_SSH_KEY" > "$RUNNER_TEMP/ssh/id"
+            chmod 600 "$RUNNER_TEMP/ssh/id"
+            key_path="$RUNNER_TEMP/ssh/id"
+          fi
+          python3 - "$RUNNER_TEMP/ssh/inventory.json" "$key_path" <<'PY'
+          import json
+          import os
+          import sys
+
+          path, key_path = sys.argv[1], sys.argv[2]
+          variables = {
+              'ansible_host': os.environ['ALEGRIA_PROD_ENV_SSH_HOST'],
+              'ansible_user': os.environ['ALEGRIA_PROD_ENV_SSH_USER'],
+              'ansible_become_method': 'sudo',
+              'ansible_ssh_common_args': '-o UserKnownHostsFile=' + os.path.join(os.path.dirname(path), 'known_hosts'),
+          }
+          if key_path:
+              variables['ansible_ssh_private_key_file'] = key_path
+          password = os.environ.get('ALEGRIA_PROD_ENV_SSH_PASSWORD', '')
+          if password:
+              variables['ansible_password'] = password
+              variables['ansible_become_password'] = password
+          inventory = {'alegria': {'hosts': {os.environ['ALEGRIA_PROD_ENV_SSH_HOST']: variables}}}
+          with open(path, 'w', encoding='utf-8') as stream:
+              json.dump(inventory, stream)
+          PY
+          chmod 600 "$RUNNER_TEMP/ssh/inventory.json"
+
+      - name: Install the reviewed Ansible toolchain
+        if: inputs.mode != 'check'
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/ansible"
+          "$RUNNER_TEMP/ansible/bin/pip" install --disable-pip-version-check -r deploy/ansible/requirements.txt
+
+      - name: Apply the runtime env playbook
+        if: inputs.mode != 'check'
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/ansible/bin/ansible-playbook" \
+            -i "$RUNNER_TEMP/ssh/inventory.json" \
+            deploy/ansible/prod-runtime-env.yml \
+            -e "alegria_runtime_env_state=$INPUT_MODE"
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+
+      - name: Remove the private key and inventory
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$RUNNER_TEMP/ssh"

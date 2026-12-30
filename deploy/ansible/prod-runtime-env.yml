@@ -1,0 +1,147 @@
+---
+# Ecrit les variables Neon lues par l'API de production dans le fichier
+# d'environnement du runtime de production, sans redemarrer ni publier quoi que
+# ce soit.
+#
+# Important : la production Neon est un compte distinct de celui utilise par la
+# CI. Les entrees de ce playbook portent donc des noms propres a la surveillance
+# (NEON_MONITORING_*) et sont ecrites dans runtime.env sous les noms que l
+# application lit deja (NEON_API_KEY, NEON_PROJECT_ID, NEON_ENDPOINT_ID). Aucune
+# valeur de la CI n'est reprise.
+#
+# Le fichier vise est celui que deploy.sh exige a cote de compose.yml :
+# /opt/alegria-production/runtime.env, proprietaire root, mode 600, une cle par
+# ligne, pas de CRLF. Ce playbook ne touche qu'a ces trois lignes : il ne relit
+# pas l'application, ne relance aucun conteneur et n'ecrit aucune valeur dans la
+# sortie (les taches d'ecriture sont en no_log).
+#
+# Entrees (environnement du processus Ansible, jamais en argument de ligne de
+# commande) :
+#   NEON_MONITORING_API_KEY, NEON_MONITORING_PROJECT_ID, NEON_MONITORING_ENDPOINT_ID
+#   alegria_runtime_env_state = check (defaut), apply ou verify
+- name: Variables Neon du runtime de production
+  hosts: alegria
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  serial: 1
+  vars:
+    alegria_runtime_env_state: check
+    alegria_runtime_env_path: /opt/alegria-production/runtime.env
+    # nom dans runtime.env -> nom de l'entree cote Ansible
+    alegria_runtime_env_map:
+      NEON_API_KEY: NEON_MONITORING_API_KEY
+      NEON_PROJECT_ID: NEON_MONITORING_PROJECT_ID
+      NEON_ENDPOINT_ID: NEON_MONITORING_ENDPOINT_ID
+  tasks:
+    - name: Refuser un etat inconnu
+      ansible.builtin.assert:
+        that:
+          - alegria_runtime_env_state in ['check', 'apply', 'verify']
+        fail_msg: 'Refus : alegria_runtime_env_state doit valoir check, apply ou verify.'
+        quiet: true
+
+    - name: Refuser une entree absente ou mal formee
+      ansible.builtin.assert:
+        that:
+          - lookup('env', 'NEON_MONITORING_API_KEY') is match('^[A-Za-z0-9_-]{20,200}$')
+          - lookup('env', 'NEON_MONITORING_PROJECT_ID') is match('^[a-z0-9-]{4,64}$')
+          - lookup('env', 'NEON_MONITORING_ENDPOINT_ID') is match('^ep-[a-z0-9-]{4,64}$')
+        fail_msg: >-
+          Refus : NEON_MONITORING_API_KEY, NEON_MONITORING_PROJECT_ID et
+          NEON_MONITORING_ENDPOINT_ID doivent etre fournis dans l'environnement,
+          sans espace ni retour a la ligne. Ce sont les valeurs du compte Neon de
+          production, pas celles de la CI.
+        quiet: true
+
+    - name: Verifier le fichier d'environnement du runtime
+      ansible.builtin.stat:
+        path: '{{ alegria_runtime_env_path }}'
+      register: alegria_runtime_env_stat
+
+    - name: Refuser un fichier absent ou mal protege
+      ansible.builtin.assert:
+        that:
+          - alegria_runtime_env_stat.stat.exists
+          - alegria_runtime_env_stat.stat.isreg
+          - alegria_runtime_env_stat.stat.pw_name == 'root'
+          - alegria_runtime_env_stat.stat.mode == '0600'
+        fail_msg: >-
+          Refus : {{ alegria_runtime_env_path }} doit exister, appartenir a root
+          et etre en mode 600 (c'est ce que deploy.sh exige).
+        quiet: true
+
+    - name: Relever les cles deja presentes (noms seulement)
+      ansible.builtin.shell: >-
+        grep -cE '^(NEON_API_KEY|NEON_PROJECT_ID|NEON_ENDPOINT_ID)=' {{ alegria_runtime_env_path }} || true
+      register: alegria_runtime_env_present
+      changed_when: false
+
+    - name: Afficher l etat des cles Neon
+      ansible.builtin.debug:
+        msg: >-
+          cles Neon deja presentes dans runtime.env :
+          {{ alegria_runtime_env_present.stdout | trim }} / 3
+
+    - name: Ecrire les trois variables Neon
+      ansible.builtin.lineinfile:
+        path: '{{ alegria_runtime_env_path }}'
+        regexp: '^{{ item.key }}='
+        line: '{{ item.key }}={{ lookup(''env'', item.value) }}'
+        state: present
+        backup: true
+      loop: "{{ alegria_runtime_env_map | dict2items }}"
+      loop_control:
+        label: '{{ item.key }}'
+      no_log: true
+      when: alegria_runtime_env_state == 'apply'
+
+    - name: Verifier le fichier apres ecriture
+      when: alegria_runtime_env_state in ['apply', 'verify']
+      block:
+        - name: Relever les cles Neon apres ecriture
+          ansible.builtin.shell: >-
+            grep -cE '^(NEON_API_KEY|NEON_PROJECT_ID|NEON_ENDPOINT_ID)=' {{ alegria_runtime_env_path }} || true
+          register: alegria_runtime_env_after
+          changed_when: false
+
+        - name: Refuser un fichier sans les trois cles
+          ansible.builtin.assert:
+            that:
+              - alegria_runtime_env_after.stdout | trim | int == 3
+            fail_msg: >-
+              Les trois cles Neon ne sont pas toutes presentes dans runtime.env.
+            quiet: true
+
+        - name: Relever les cles en double
+          ansible.builtin.shell: >-
+            awk -F= '/^[[:space:]]*($|#)/{next} { if (seen[$1]++) print $1 }' {{ alegria_runtime_env_path }} | head -5
+          register: alegria_runtime_env_dups
+          changed_when: false
+
+        - name: Refuser un fichier avec des cles en double
+          ansible.builtin.assert:
+            that:
+              - alegria_runtime_env_dups.stdout | trim == ''
+            fail_msg: 'Refus : runtime.env contient des cles en double.'
+            quiet: true
+
+        - name: Relever les retours chariot
+          ansible.builtin.shell: >-
+            awk '/\r/{c++} END{print c+0}' {{ alegria_runtime_env_path }}
+          register: alegria_runtime_env_crlf
+          changed_when: false
+
+        - name: Refuser un fichier en CRLF
+          ansible.builtin.assert:
+            that:
+              - alegria_runtime_env_crlf.stdout | trim | int == 0
+            fail_msg: 'Refus : runtime.env contient des retours chariot.'
+            quiet: true
+
+    - name: Rappeler que rien n a ete redemarre
+      ansible.builtin.debug:
+        msg: >-
+          runtime.env a jour (etat : {{ alegria_runtime_env_state }}).
+          Aucun conteneur relance : les variables seront lues a la prochaine
+          publication.
