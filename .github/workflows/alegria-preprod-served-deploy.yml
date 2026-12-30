@@ -222,6 +222,18 @@ jobs:
           ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" deploy/ansible/preprod-served-switch.yml \
             -e "alegria_port=$CHOSEN_PORT" -e "alegria_candidate_project=$PROJECT"
 
+      - name: Exiger que la bascule ait eu lieu avant de retirer l ancien
+        if: inputs.mode == 'auto'
+        run: |
+          set -euo pipefail
+          served=$(ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" deploy/ansible/preprod-served-port.yml \
+            | sed -n 's/.*port=\([0-9]*\).*/\1/p' | head -1)
+          if [ "$served" != "$CHOSEN_PORT" ]; then
+            echo "Bascule non faite : Caddy sert ${served:-rien}, attendu $CHOSEN_PORT. L ancien candidat n a pas ete retire."
+            exit 1
+          fi
+          echo "Caddy sert bien $CHOSEN_PORT"
+
       - name: "Retirer l'ancien candidat, une seule preprod doit tourner"
         if: inputs.mode == 'auto'
         env:

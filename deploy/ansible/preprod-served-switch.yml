@@ -9,6 +9,11 @@
   become: true
   any_errors_fatal: true
   serial: 1
-  roles:
-    - role: alegria_routes
-      tasks_from: switch
+  tasks:
+    # `roles:` avec `tasks_from` ne charge aucune tache avec ansible-core 2.16 : le play
+    # sortait avec un recapitulatif vide et la bascule n avait pas lieu, alors que l etape
+    # suivante retirait deja l ancien candidat. import_role, lui, charge bien le fichier.
+    - name: Basculer les amonts et verifier, avec retour arriere automatique
+      ansible.builtin.import_role:
+        name: alegria_routes
+        tasks_from: switch
