@@ -1,13 +1,17 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
-import { neonConfig, neonCookie } from './neon-auth';
+import { neonConfig, neonCookie, siblingMobileOrigin } from './neon-auth';
 import { durableDemoSignInTarget, isDurableDemoOrigin, isDurableAuthCanary, isDurableSignupAddress } from './ovh-durable-auth';
 
 export function assertAuthOrigin(request: Pick<Request, 'headers'>) {
-  const allowed = durableDemoSignInTarget()
-    ? isDurableDemoOrigin(request.headers.origin, request.headers.host)
-    : request.headers.origin === neonConfig().origin;
+  let allowed: boolean;
+  if (durableDemoSignInTarget()) {
+    allowed = isDurableDemoOrigin(request.headers.origin, request.headers.host);
+  } else {
+    const appOrigin = neonConfig().origin;
+    allowed = request.headers.origin === appOrigin || request.headers.origin === siblingMobileOrigin(appOrigin);
+  }
   if (!allowed) throw new ForbiddenException('Origine non autorisée.');
 }
 
