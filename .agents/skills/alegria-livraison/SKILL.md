@@ -59,9 +59,11 @@ Règles de fond : `docs/regles-de-travail.md`. Contrôle automatique : `.github/
 4. Reporter chaque changement un par un, avec ses tests.
 5. Vérifier après fusion que le contenu attendu est bien dans l'arbre (pas seulement dans l'historique : un commit peut être ancêtre d'une branche sans que son contenu y soit encore — c'est exactement ce qui a fait disparaître les commissions le 30/12).
 
-## Déploiement : Ansible, et rien d'autre
+## Déploiement : Ansible, et tout depuis GitHub comme cible
 
 Toute mise en préproduction et toute mise en production passent par Ansible. Pas de script maison en parallèle, pas de réglage posé à la main sur le serveur, pas de nouvel outil de déploiement sans l'accord explicite d'Emmanuel.
+
+**« Tout depuis GitHub » est la cible, pas la règle du jour** (ses mots, 30/12 18:32) : une fois tout installé et configuré, on doit pouvoir **tout relancer et tout réinstaller en une seule commande GitHub**. Tant que ce n'est pas bien défini, agir directement sur le serveur est permis — en le lui disant, et en faisant entrer l'action dans le code Ansible pour qu'elle ne reste pas manuelle.
 
 **La production ne respecte pas encore cette règle** (30/12) : publier, c'est `vps-production.yml` pour les images, puis le formulaire de production, qui envoie une commande à un compte SSH à commande forcée et à `broker.py` (docker compose et Caddy). La préproduction servie joue déjà des playbooks Ansible. Ne pas présenter la production comme « déployée par Ansible » tant que ce n'est pas vrai.
 
