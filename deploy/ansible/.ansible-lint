@@ -1,0 +1,16 @@
+---
+# Regles coupees volontairement, avec leur raison.
+profile: min
+skip_list:
+  # Les playbooks pilotent docker compose par commande : le module community.docker
+  # n'est pas installe et le passage a un module est un chantier a part.
+  - command-instead-of-module
+  - command-instead-of-shell
+  # Les noms de taches sont en francais, sans prefixe de role.
+  - name[casing]
+  - name[template]
+  # Les variables sont injectees par le workflow, pas par un inventaire versionne.
+  - var-naming[no-role-prefix]
+warn_list:
+  - no-changed-when
+  - risky-shell-pipe

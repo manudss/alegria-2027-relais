@@ -1,0 +1,66 @@
+---
+# Controles statiques de la couche Ansible, sur chaque PR qui la touche.
+#
+# Le banc de repetition existant (alegria-ansible-rehearsal.yml) ne se declenchait
+# que sur une branche de revue : aucune PR ne passait ces controles. Ce workflow les
+# rend obligatoires pour tout changement dans deploy/ansible.
+name: "Alegria : controles Ansible"
+
+on:
+  pull_request:
+    paths:
+      - 'deploy/ansible/**'
+      - '.github/workflows/alegria-ansible-checks.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/ansible/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alegria-ansible-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    if: github.repository == 'manudss/intranet-allegria-2027'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Installer Ansible et les controles
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/ansible"
+          "$RUNNER_TEMP/ansible/bin/pip" install --quiet --upgrade pip
+          "$RUNNER_TEMP/ansible/bin/pip" install --quiet -r deploy/ansible/requirements.txt
+          "$RUNNER_TEMP/ansible/bin/pip" install --quiet 'ansible-lint>=24.12,<26' 'yamllint>=1.35,<2'
+          echo "$RUNNER_TEMP/ansible/bin" >> "$GITHUB_PATH"
+
+      - name: Installer les collections declarees
+        run: ansible-galaxy collection install -r deploy/ansible/requirements.yml --collections-path deploy/ansible/collections
+
+      - name: Tests unitaires des scripts d'aide
+        run: python3 -B -m unittest discover -s deploy/ansible/tests -v
+
+      - name: yamllint
+        working-directory: deploy/ansible
+        run: yamllint -c .yamllint .
+
+      - name: ansible-lint
+        working-directory: deploy/ansible
+        run: ansible-lint
+
+      - name: Verifier la syntaxe de tous les playbooks
+        working-directory: deploy/ansible
+        run: |
+          set -euo pipefail
+          for playbook in *.yml; do
+            echo "--- $playbook"
+            ansible-playbook -i tests/inventory.ini --syntax-check "$playbook"
+          done
