@@ -71,6 +71,7 @@ describe('public routes allow-list', () => {
         'GET /',
         'GET /health',
         'GET /db-status',
+        'GET /neon-activity',
         'POST /auth/login',
         'POST /auth/logout',
         'GET /auth/test-account',

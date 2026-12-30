@@ -1,6 +1,7 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Query } from '@nestjs/common';
 import { AppService } from './app.service';
 import { DbActivityService } from './db-activity.service';
+import { NeonActivityService } from './neon-activity.service';
 import { Public } from './core/auth/public.decorator';
 
 @Public()
@@ -9,6 +10,7 @@ export class AppController {
   constructor(
     private readonly appService: AppService,
     private readonly dbActivity: DbActivityService,
+    private readonly neonActivity: NeonActivityService,
   ) {}
 
   @Get()
@@ -26,5 +28,14 @@ export class AppController {
   @Get('db-status')
   getDatabaseStatus() {
     return this.dbActivity.snapshot();
+  }
+
+  // Activite du compute Neon relevee sur le plan de controle : cette route lit
+  // un fichier de releves et ne fait aucune requete vers la base.
+  @Get('neon-activity')
+  getNeonActivity(@Query('hours') hours?: string) {
+    const parsed = Number(hours);
+    const windowHours = Number.isFinite(parsed) && parsed > 0 && parsed <= 168 ? parsed : 24;
+    return this.neonActivity.summary(windowHours);
   }
 }
