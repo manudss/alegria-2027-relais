@@ -1,0 +1,135 @@
+---
+# Entretien hebdomadaire des images Docker de l'hote : supprime les images qui ne
+# sont utilisees par aucun conteneur et qui ont plus de 48 h.
+# Ne touche jamais aux volumes, aux conteneurs, aux donnees, ni aux images
+# recentes : un retour arriere re-tire l'image depuis GHCR par empreinte
+# (deploy/production/deploy.sh fait docker pull "$repo@$digest").
+- name: Entretien hebdomadaire des images Docker
+  hosts: alegria
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  serial: 1
+  vars:
+    alegria_docker_prune_state: present
+    alegria_docker_prune_script: /usr/local/bin/alegria-docker-prune.sh
+    alegria_docker_prune_service: alegria-docker-prune
+    alegria_docker_prune_keep_hours: 48
+  tasks:
+    - name: Refuser un etat inconnu
+      ansible.builtin.assert:
+        that:
+          - alegria_docker_prune_state in ['present', 'absent']
+        fail_msg: 'Refus : alegria_docker_prune_state doit valoir present ou absent.'
+        quiet: true
+
+    - name: Refuser une duree de conservation trop courte
+      ansible.builtin.assert:
+        that:
+          - alegria_docker_prune_keep_hours | int >= 24
+        fail_msg: 'Refus : conserver au moins 24 h pour laisser une chance au retour arriere.'
+        quiet: true
+
+    - name: Verifier la presence de docker
+      ansible.builtin.stat:
+        path: /usr/bin/docker
+      register: alegria_docker_prune_docker
+      when: alegria_docker_prune_state == 'present'
+
+    - name: Refuser un hote sans docker
+      ansible.builtin.assert:
+        that:
+          - alegria_docker_prune_docker.stat.exists | default(false)
+        fail_msg: 'Refus : docker est absent de cet hote.'
+        quiet: true
+      when: alegria_docker_prune_state == 'present'
+
+    - name: Ecrire le script d entretien
+      ansible.builtin.copy:
+        dest: '{{ alegria_docker_prune_script }}'
+        mode: '0750'
+        owner: root
+        group: root
+        content: |
+          #!/bin/sh
+          # Installe par Ansible. Supprime uniquement les images inutilisees de
+          # plus de {{ alegria_docker_prune_keep_hours }} h. Jamais de volume,
+          # jamais de conteneur, jamais de donnee.
+          set -eu
+          exec /usr/bin/docker image prune -a -f --filter 'until={{ alegria_docker_prune_keep_hours }}h'
+      when: alegria_docker_prune_state == 'present'
+
+    - name: Ecrire l unite systemd
+      ansible.builtin.copy:
+        dest: '/etc/systemd/system/{{ alegria_docker_prune_service }}.service'
+        mode: '0644'
+        owner: root
+        group: root
+        content: |
+          [Unit]
+          Description=Entretien des images Docker Alegria (images inutilisees de plus de {{ alegria_docker_prune_keep_hours }} h)
+          Documentation=https://github.com/manudss/intranet-allegria-2027
+
+          [Service]
+          Type=oneshot
+          ExecStart={{ alegria_docker_prune_script }}
+          Nice=10
+      when: alegria_docker_prune_state == 'present'
+
+    - name: Ecrire le minuteur hebdomadaire
+      ansible.builtin.copy:
+        dest: '/etc/systemd/system/{{ alegria_docker_prune_service }}.timer'
+        mode: '0644'
+        owner: root
+        group: root
+        content: |
+          [Unit]
+          Description=Entretien hebdomadaire des images Docker Alegria
+
+          [Timer]
+          OnCalendar=Sun *-*-* 04:30:00
+          Persistent=true
+
+          [Install]
+          WantedBy=timers.target
+      when: alegria_docker_prune_state == 'present'
+
+    - name: Activer le minuteur
+      ansible.builtin.systemd:
+        name: '{{ alegria_docker_prune_service }}.timer'
+        enabled: true
+        state: started
+        daemon_reload: true
+      when: alegria_docker_prune_state == 'present'
+
+    - name: Retirer le minuteur et ses fichiers
+      when: alegria_docker_prune_state == 'absent'
+      block:
+        - name: Arreter et desactiver le minuteur
+          ansible.builtin.systemd:
+            name: '{{ alegria_docker_prune_service }}.timer'
+            enabled: false
+            state: stopped
+          failed_when: false
+
+        - name: Retirer les fichiers
+          ansible.builtin.file:
+            path: '{{ item }}'
+            state: absent
+          loop:
+            - '/etc/systemd/system/{{ alegria_docker_prune_service }}.service'
+            - '/etc/systemd/system/{{ alegria_docker_prune_service }}.timer'
+            - '{{ alegria_docker_prune_script }}'
+
+    - name: Relever le prochain passage
+      ansible.builtin.command:
+        argv: ['systemctl', 'list-timers', '{{ alegria_docker_prune_service }}.timer', '--no-legend']
+      register: alegria_docker_prune_next
+      changed_when: false
+      failed_when: false
+      when: alegria_docker_prune_state == 'present'
+
+    - name: Afficher le prochain passage
+      ansible.builtin.debug:
+        msg: '{{ alegria_docker_prune_next.stdout | default("minuteur non liste") }}'
+      when: alegria_docker_prune_state == 'present'
