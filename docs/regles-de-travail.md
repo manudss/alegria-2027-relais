@@ -51,7 +51,13 @@ Annoncer une publication sans l'avoir rejouée en entier, c'est annoncer un espo
 
 Le formulaire de production ne change plus (voir PR #274). Les opérations passent par les workflows.
 
-## 7. Un seul jeu d'environnements
+## 7. Un seul chemin de déploiement : Ansible
+
+- **Toute mise en production et toute mise en préproduction passent par Ansible.** Aucun autre chemin, aucun autre outil, sauf accord explicite d'Emmanuel.
+- Pas de script maison à côté, pas de réglage posé à la main sur le serveur, pas de nouvel outil de déploiement sans son accord.
+- **Écart actuel, non conforme** : la production ne passe pas encore par Ansible. Publier, c'est `vps-production.yml` pour les images puis le formulaire, qui envoie une commande à un compte SSH à commande forcée et à `broker.py` (un script Python qui pilote docker compose et Caddy). La préproduction servie, elle, joue déjà des playbooks Ansible. Réunir les deux est le chantier en cours.
+
+## 8. Un seul jeu d'environnements
 
 - Exactement **une préproduction**, **une production**, plus **la production précédente** gardée pour le retour arrière.
 - Un déploiement supprime automatiquement tout ce qui est plus ancien : conteneurs, images et volumes non servis.
@@ -61,6 +67,6 @@ Le formulaire de production ne change plus (voir PR #274). Les opérations passe
 
 Le déploiement de la préproduction servie laisse tourner d'anciens conteneurs candidats (ports 18093 à 18099). Le 30/12, six d'entre eux ont été supprimés à la main pour libérer le disque (84 % → 25 %). À corriger dans le déploiement lui-même.
 
-## 8. Ce qui se vérifie avant de le dire
+## 9. Ce qui se vérifie avant de le dire
 
 Une affirmation sur l'état du dépôt, du serveur ou d'une application se vérifie à la source, pas de mémoire. Si ce n'est pas vérifié, on le dit : « je suppose », « je n'ai pas vérifié ».
