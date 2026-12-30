@@ -66,6 +66,46 @@
       register: alegria_health_key
       changed_when: "'cle generee' in alegria_health_key.stdout"
 
+    # La production a un compte de service Neon (NEON_AUTH_SERVICE_EMAIL/PASSWORD) qui cree les
+    # comptes a la volee. La preprod n'en avait pas : cocher « creer aussi son compte » repondait
+    # 503 « Gestion des comptes Neon non configuree ». Le compte est cree ici, une seule fois, sur
+    # la branche Neon de la preprod, avec un mot de passe tire sur l hote : jamais celui de la
+    # production, jamais dans le depot.
+    - name: Poser le compte de service Neon de la preprod s il manque
+      ansible.builtin.shell: |
+        set -euo pipefail
+        f="{{ alegria_runtime_env }}"
+        if grep -q '^NEON_AUTH_SERVICE_EMAIL=.' "$f"; then
+          echo 'deja present'
+          exit 0
+        fi
+        set -a; . "$f"; set +a
+        email="emmanuel+alegria-service-preprod@dss.name"
+        password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+        code=$(curl -sS -o /tmp/alegria-signup.json -w '%{http_code}' -X POST "$NEON_AUTH_BASE_URL/sign-up/email" \
+          -H 'content-type: application/json' -H "origin: $NEON_AUTH_APP_ORIGIN" \
+          --data "{\"email\":\"$email\",\"password\":\"$password\",\"name\":\"Service preprod Alegria\"}")
+        if [ "$code" != "200" ] && [ "$code" != "201" ]; then
+          echo "refus a l inscription : $code"
+          exit 1
+        fi
+        uid=$(python3 -c 'import json; print(json.load(open("/tmp/alegria-signup.json"))["user"]["id"])')
+        api="https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID/branches/$OVH_AUTH_TARGET_BRANCH"
+        code2=$(curl -sS -o /tmp/alegria-role.json -w '%{http_code}' -X PUT "$api/auth/users/$uid/role" \
+          -H "authorization: Bearer $NEON_API_KEY" -H 'content-type: application/json' \
+          --data '{"roles":["admin"]}')
+        if [ "$code2" != "200" ]; then
+          echo "refus au passage en administrateur : $code2"
+          exit 1
+        fi
+        printf 'NEON_AUTH_SERVICE_EMAIL=%s\nNEON_AUTH_SERVICE_PASSWORD=%s\n' "$email" "$password" >> "$f"
+        chown root:root "$f"
+        chmod 0600 "$f"
+        rm -f /tmp/alegria-signup.json /tmp/alegria-role.json
+        echo 'compte de service cree'
+      register: alegria_neon_service
+      changed_when: "'compte de service cree' in alegria_neon_service.stdout"
+
     - name: Exiger un core.env appartenant a root, sans droit pour les autres
       ansible.builtin.assert:
         that:
