@@ -130,6 +130,44 @@
       register: alegria_neon_service
       changed_when: "'compte de service cree' in alegria_neon_service.stdout"
 
+    # Deux reglages du fournisseur d authentification ne se posent pas depuis ce playbook
+    # sans une cle Neon portee sur le projet de l authentification (la preprod a le sien).
+    # Ils se verifient pourtant d ici, par le service lui-meme : sans cette verification, la
+    # creation de compte repond 503 « Gestion des comptes Neon indisponible » et le lien
+    # d acces 503 « Envoi du lien indisponible », deux pannes muettes jusqu au test a l ecran.
+    - name: Verifier que le compte de service peut se connecter
+      ansible.builtin.shell: |
+        set -euo pipefail
+        f="{{ alegria_runtime_env }}"
+        if ! grep -q '^NEON_AUTH_SERVICE_EMAIL=.' "$f"; then echo 'compte de service absent'; exit 0; fi
+        set -a; . "$f"; set +a
+        code=$(curl -sS -o /tmp/alegria-signin.json -w '%{http_code}' -X POST "$NEON_AUTH_BASE_URL/sign-in/email" \
+          -H 'content-type: application/json' -H "origin: $NEON_AUTH_APP_ORIGIN" \
+          --data "{\"email\":\"$NEON_AUTH_SERVICE_EMAIL\",\"password\":\"$NEON_AUTH_SERVICE_PASSWORD\"}")
+        if [ "$code" = "200" ]; then echo 'connexion du compte de service : ok'; exit 0; fi
+        detail=$(python3 -c 'import json;print(json.load(open("/tmp/alegria-signin.json")).get("code",""))' 2>/dev/null || true)
+        rm -f /tmp/alegria-signin.json
+        if [ "$code" = "403" ] && [ "$detail" = "EMAIL_NOT_VERIFIED" ]; then
+          echo "compte de service non verifie : passer emailVerified a true pour $NEON_AUTH_SERVICE_EMAIL dans neon_auth.\"user\" (base allegria_auth_preprod, projet Neon de l authentification), puis relancer."
+        else
+          echo "connexion du compte de service refusee : HTTP $code $detail"
+        fi
+        exit 1
+      register: alegria_service_signin
+      changed_when: false
+
+    - name: Verifier que le fournisseur accepte un lien d acces
+      ansible.builtin.shell: |
+        set -euo pipefail
+        set -a; . "{{ alegria_runtime_env }}"; set +a
+        code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$NEON_AUTH_BASE_URL/sign-in/magic-link" \
+          -H 'content-type: application/json' -H "origin: $NEON_AUTH_APP_ORIGIN" \
+          --data "{\"email\":\"controle.lien@test.alegria2027.fr\",\"callbackURL\":\"$NEON_AUTH_APP_ORIGIN/api/auth/magic-link/callback/desktop\",\"errorCallbackURL\":\"$NEON_AUTH_APP_ORIGIN/login?auth=magic-error\"}")
+        if [ "$code" = "200" ]; then echo 'lien d acces : accepte par le fournisseur'; exit 0; fi
+        echo "AVERTISSEMENT : le fournisseur refuse un lien d acces (HTTP $code). Activer le greffon magic link de la branche d authentification (expiration 5 minutes, creation de compte interdite par ce chemin), sinon le bouton « envoyer le lien » repondra 503."
+      register: alegria_magic_preflight
+      changed_when: false
+
     - name: Exiger un core.env appartenant a root, sans droit pour les autres
       ansible.builtin.assert:
         that:
