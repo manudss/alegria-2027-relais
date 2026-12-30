@@ -10,11 +10,12 @@ describe('volunteerIdsForScopes OWN_TEAM sur données', () => {
       await db.exec(`
         CREATE TABLE volunteers(id int PRIMARY KEY, user_id int);
         CREATE TABLE volunteer_team_types(id int PRIMARY KEY, code text, "isActive" bool);
-        CREATE TABLE volunteer_teams(id int PRIMARY KEY, type_id int, "isActive" bool);
+        CREATE TABLE volunteer_teams(id int PRIMARY KEY, type_id int, "isActive" bool, code text, organization_kind text);
         CREATE TABLE volunteer_team_memberships(volunteer_id int, volunteer_team_id int, "startAt" date, "endAt" date);
         INSERT INTO volunteers VALUES (1,100),(2,NULL),(3,NULL),(4,NULL),(5,NULL),(6,NULL),(7,NULL),(8,NULL),(9,NULL),(10,NULL);
         INSERT INTO volunteer_team_types VALUES (1,'A',true),(2,'B',false);
-        INSERT INTO volunteer_teams VALUES (10,1,true),(11,1,false),(12,2,true),(13,NULL,true);
+        INSERT INTO volunteer_teams(id, type_id, "isActive", code, organization_kind) VALUES
+          (10,1,true,'TEAM-10',NULL),(11,1,false,'TEAM-11',NULL),(12,2,true,'TEAM-12',NULL),(13,NULL,true,'TEAM-13',NULL);
         -- équipe 10 (active) : moi + coéquipiers
         INSERT INTO volunteer_team_memberships VALUES
           (1,10,NULL,NULL),
@@ -48,7 +49,7 @@ describe('droit de modifier sa commission', () => {
       await db.exec(`
         CREATE TABLE volunteers(id int PRIMARY KEY, user_id int);
         CREATE TABLE volunteer_team_types(id int PRIMARY KEY, code text, "isActive" bool);
-        CREATE TABLE volunteer_teams(id int PRIMARY KEY, type_id int, "isActive" bool);
+        CREATE TABLE volunteer_teams(id int PRIMARY KEY, type_id int, "isActive" bool, code text, organization_kind text);
         CREATE TABLE volunteer_team_memberships(volunteer_id int, volunteer_team_id int,
           "startAt" date, "endAt" date, role text);
         CREATE TABLE access_rules(subject_kind text, subject_key text, module text,
@@ -57,7 +58,8 @@ describe('droit de modifier sa commission', () => {
           level text, scope text, expires_at timestamptz);
         INSERT INTO volunteers VALUES (1,100),(2,101),(3,102);
         INSERT INTO volunteer_team_types VALUES (1,'A',true);
-        INSERT INTO volunteer_teams VALUES (10,1,true),(11,1,true);
+        INSERT INTO volunteer_teams(id, type_id, "isActive", code, organization_kind) VALUES
+          (10,1,true,'COMMISSION-10','COMMISSION'),(11,1,true,'COMMISSION-11','COMMISSION');
         -- 100 est responsable de la commission 10, simple membre de la 11.
         -- 101 est responsable d une commission terminee : aucun droit.
         -- 102 n a aucune appartenance.
