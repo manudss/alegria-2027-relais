@@ -8,6 +8,9 @@
   become: true
   any_errors_fatal: true
   serial: 1
-  roles:
-    - role: alegria_routes
-      tasks_from: rollback
+  tasks:
+    # Meme piege que la bascule : `roles:` avec `tasks_from` ne charge aucune tache.
+    - name: Restaurer la copie precedente du Caddyfile
+      ansible.builtin.import_role:
+        name: alegria_routes
+        tasks_from: rollback
