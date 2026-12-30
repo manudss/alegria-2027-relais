@@ -47,6 +47,25 @@
           | map(attribute='item') | join(', ') }} absent. Rien n a ete prepare.
         quiet: true
 
+    # La production chiffre la sante famille avec une cle qui lui est propre ; la preprod n'en
+    # avait aucune, donc la fonction n'etait pas testable. La cle de preprod est generee ici,
+    # une seule fois, et reste sur l'hote : jamais celle de la production, jamais dans le depot.
+    - name: Poser la cle de chiffrement de la sante famille de la preprod si elle manque
+      ansible.builtin.shell: |
+        set -euo pipefail
+        f="{{ alegria_runtime_env }}"
+        if grep -q '^FAMILY_HEALTH_ENCRYPTION_KEY=.' "$f"; then
+          echo 'deja presente'
+          exit 0
+        fi
+        key=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+        printf 'FAMILY_HEALTH_ENCRYPTION_KEY=%s\n' "$key" >> "$f"
+        chown root:root "$f"
+        chmod 0600 "$f"
+        echo 'cle generee'
+      register: alegria_health_key
+      changed_when: "'cle generee' in alegria_health_key.stdout"
+
     - name: Exiger un core.env appartenant a root, sans droit pour les autres
       ansible.builtin.assert:
         that:
