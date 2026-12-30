@@ -246,11 +246,39 @@ export class UsersService {
     return randomBytes(9).toString('base64url');
   }
 
+  /**
+   * Inscrit la fiche dans les équipes / commissions demandées, sans doublon.
+   * Utilisé à la création d'un bénévole et à la création de son compte, pour que
+   * les commissions choisies dans le formulaire donnent leurs droits tout de suite.
+   */
+  private async applyTeams(
+    manager: import('typeorm').EntityManager,
+    volunteerId: number,
+    teamIds?: number[] | null,
+  ): Promise<number[]> {
+    const wanted = (teamIds ?? [])
+      .map((t) => Number(t))
+      .filter((t) => Number.isInteger(t) && t > 0);
+    for (const teamId of wanted) {
+      const [team] = await manager.query(`SELECT id FROM volunteer_teams WHERE id = $1`, [teamId]);
+      if (!team) throw new BadRequestException(`Équipe ${teamId} introuvable.`);
+      await manager.query(
+        `INSERT INTO volunteer_team_memberships (volunteer_id, volunteer_team_id)
+         SELECT $1, $2
+          WHERE NOT EXISTS (SELECT 1 FROM volunteer_team_memberships
+                             WHERE volunteer_id = $1 AND volunteer_team_id = $2)`,
+        [volunteerId, teamId],
+      );
+    }
+    return wanted;
+  }
+
   /** Crée (ou retrouve par email) le compte d'une fiche, lui donne le rôle ANIMATOR et le lie. */
   private async createAccountForVolunteer(
     manager: import('typeorm').EntityManager,
     volunteerId: number,
     email: string,
+    teamIds?: number[] | null,
   ): Promise<{ userId: number; provisionalPassword: string | null }> {
     assertIdentityWritesEnabled();
     const mail = email.toLowerCase().trim();
@@ -278,11 +306,12 @@ export class UsersService {
       `INSERT INTO user_roles (user_id, role_id) SELECT $1, id FROM roles WHERE code = 'ANIMATOR' ON CONFLICT DO NOTHING`,
       [userId],
     );
+    await this.applyTeams(manager, volunteerId, teamIds);
     return { userId, provisionalPassword: provisional };
   }
 
   /** Crée le compte d'une fiche existante (rôle ANIMATOR par défaut, comme les bénévoles validés). */
-  async createAccountFor(volunteerId: number, email?: string) {
+  async createAccountFor(volunteerId: number, email?: string, teamIds?: number[] | null) {
     assertIdentityWritesEnabled();
     return this.usersRepository.manager.transaction(async (manager) => {
       const [vol] = await manager.query(`SELECT id, email, user_id FROM volunteers WHERE id = $1 FOR UPDATE`, [volunteerId]);
@@ -290,12 +319,19 @@ export class UsersService {
       if (vol.user_id !== null) throw new ConflictException('Cette fiche a déjà un compte.');
       const mail = email ?? vol.email;
       if (!mail) throw new BadRequestException("Un email est nécessaire pour créer le compte.");
-      return this.createAccountForVolunteer(manager, volunteerId, mail);
+      return this.createAccountForVolunteer(manager, volunteerId, mail, teamIds);
     });
   }
 
   /** Ajoute un nouveau bénévole (fiche), avec compte si un email est donné. */
-  async addVolunteer(input: { firstName?: string; lastName?: string; email?: string; phone?: string; createAccount?: boolean }) {
+  async addVolunteer(input: {
+    firstName?: string;
+    lastName?: string;
+    email?: string;
+    phone?: string;
+    createAccount?: boolean;
+    teamIds?: number[] | null;
+  }) {
     const firstName = String(input.firstName ?? '').trim().slice(0, 120);
     const lastName = String(input.lastName ?? '').trim().slice(0, 120);
     if (!firstName || !lastName) throw new BadRequestException('Prénom et nom obligatoires.');
@@ -309,9 +345,10 @@ export class UsersService {
       );
       const volunteerId = Number(row.id);
       if (input.createAccount && email) {
-        const acc = await this.createAccountForVolunteer(manager, volunteerId, email);
+        const acc = await this.createAccountForVolunteer(manager, volunteerId, email, input.teamIds);
         return { volunteerId, ...acc };
       }
+      await this.applyTeams(manager, volunteerId, input.teamIds);
       return { volunteerId, userId: null, provisionalPassword: null };
     });
   }
