@@ -1,0 +1,148 @@
+---
+# Demarre un slot de production sur une release donnee, sans toucher aux routes.
+#
+# Le cycle de livraison de la production fait tourner deux slots : l un sert, l autre
+# est en attente. Deployer, c est mettre la nouvelle release dans le slot en attente,
+# la demarrer, verifier qu elle repond, puis basculer les routes (prod-slot-switch.yml)
+# et revenir en arriere si besoin.
+#
+# Ce playbook ne fait que la deuxieme etape : poser l image de la release dans le
+# compose du slot et demarrer le slot. Il ne bascule rien, ne touche ni a Caddy ni
+# aux donnees, et refuse d ecrire sans accord explicite.
+#
+# En mode --check : il lit, calcule le compose propose, montre l ecart et s arrete.
+- name: Demarrer un slot de production sur une release
+  hosts: alegria
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  vars:
+    alegria_prod_root: /opt/alegria-production-neon
+    alegria_prod_slot: b
+    alegria_prod_project: 'alegria-production-neon{{ "" if alegria_prod_slot == "a" else "-b" }}'
+    alegria_prod_port: '{{ 18090 if alegria_prod_slot == "a" else 18091 }}'
+    alegria_prod_compose: '{{ alegria_prod_root }}/release-cycle/compose-{{ alegria_prod_slot }}.json'
+    # Image runtime de la release a demarrer, epinglee par digest.
+    alegria_prod_runtime_image: ''
+    alegria_prod_write_confirmed: false
+  tasks:
+    - name: Refuser un slot inconnu
+      ansible.builtin.assert:
+        that: alegria_prod_slot in ['a', 'b']
+        fail_msg: 'Refus : slot de production attendu, a ou b.'
+        quiet: true
+
+    - name: Refuser une image qui n est pas epinglee par digest
+      ansible.builtin.assert:
+        that: alegria_prod_runtime_image is search('^ghcr[.]io/manudss/intranet-allegria-2027-vps-production@sha256:[0-9a-f]{64}$')
+        fail_msg: 'Refus : image runtime attendue, epinglee par digest.'
+        quiet: true
+
+    - name: Refuser une ecriture non confirmee
+      ansible.builtin.assert:
+        that: ansible_check_mode or alegria_prod_write_confirmed | bool
+        fail_msg: >-
+          Ce playbook demarre un slot de production. Il ne tourne qu en --check,
+          ou avec alegria_prod_write_confirmed=true quand le deploiement a ete annonce.
+        quiet: true
+
+    - name: Lire l image que porte le compose actuel du slot
+      ansible.builtin.shell: |
+        set -uo pipefail
+        python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["services"]["api"]["image"])' '{{ alegria_prod_compose }}' 2>/dev/null || echo 'compose absent'
+      register: alegria_prod_compose_now
+      changed_when: false
+      check_mode: false
+
+    - name: Calculer le compose propose (script sur l hote)
+      ansible.builtin.shell: |
+        set -euo pipefail
+        python3 - '{{ alegria_prod_compose }}' '{{ alegria_prod_runtime_image }}' <<'PY'
+        import json, sys
+        path, image = sys.argv[1], sys.argv[2]
+        try:
+            data = json.load(open(path))
+        except FileNotFoundError:
+            sys.exit('compose du slot introuvable : ' + path)
+        data.setdefault('services', {}).setdefault('api', {})['image'] = image
+        json.dump(data, sys.stdout, sort_keys=True)
+        print()
+        PY
+      register: alegria_prod_proposed
+      changed_when: false
+      check_mode: false
+
+    - name: Montrer ce que le demarrage changerait
+      ansible.builtin.debug:
+        msg:
+          - 'slot {{ alegria_prod_slot }} : projet {{ alegria_prod_project }}, port {{ alegria_prod_port }}'
+          - 'image demandee : {{ alegria_prod_runtime_image }}'
+          - 'image du compose actuel : {{ alegria_prod_compose_now.stdout | trim }}'
+          - '{{ "deja a cette image : rien a changer" if alegria_prod_compose_now.stdout | trim == alegria_prod_runtime_image else "le compose du slot sera mis a cette image" }}'
+
+    - name: Ecrire et demarrer le slot
+      when: not ansible_check_mode
+      block:
+        - name: Sauvegarder le compose du slot
+          ansible.builtin.copy:
+            src: '{{ alegria_prod_compose }}'
+            dest: '{{ alegria_prod_compose }}.avant-{{ alegria_prod_slot }}-{{ lookup("pipe", "date -u +%Y%m%dT%H%M%SZ") }}'
+            remote_src: true
+            mode: '0600'
+          when: alegria_prod_compose_now.stdout | trim != 'compose absent'
+
+        - name: Poser le compose de la release
+          ansible.builtin.copy:
+            content: '{{ alegria_prod_proposed.stdout }}'
+            dest: '{{ alegria_prod_compose }}'
+            mode: '0600'
+
+        - name: Demarrer le slot
+          ansible.builtin.shell: |
+            set -euo pipefail
+            docker compose -p '{{ alegria_prod_project }}' -f '{{ alegria_prod_compose }}' up -d 2>&1 | tail -5
+
+        - name: Attendre un conteneur sain
+          ansible.builtin.shell: |
+            set -uo pipefail
+            for i in $(seq 1 24); do
+              s=$(docker inspect --format '{{ "{{" }}.State.Health.Status{{ "}}" }}' '{{ alegria_prod_project }}-api-1' 2>/dev/null || echo absent)
+              [ "$s" = healthy ] && { echo "$s"; exit 0; }
+              sleep 5
+            done
+            echo "$s"; exit 1
+          register: alegria_prod_health
+          changed_when: false
+          failed_when: false
+
+        - name: Verifier le slot en boucle locale
+          ansible.builtin.shell: |
+            set -uo pipefail
+            curl -sS -o /dev/null -w '%{http_code}' --max-time 8 'http://127.0.0.1:{{ alegria_prod_port }}/api'
+          register: alegria_prod_local
+          changed_when: false
+          failed_when: false
+          when: alegria_prod_health.rc == 0
+
+        - name: Revenir au compose precedent si le slot ne demarre pas
+          when: alegria_prod_health.rc != 0 or (alegria_prod_local.stdout | default('')) | trim != '200'
+          block:
+            - name: Remettre le compose precedent
+              ansible.builtin.shell: |
+                set -euo pipefail
+                last=$(ls -1t '{{ alegria_prod_compose }}'.avant-{{ alegria_prod_slot }}-* 2>/dev/null | head -1)
+                [ -n "$last" ] || { echo 'aucune sauvegarde'; exit 1; }
+                cp -f "$last" '{{ alegria_prod_compose }}'
+                docker compose -p '{{ alegria_prod_project }}' -f '{{ alegria_prod_compose }}' up -d 2>&1 | tail -3
+
+            - name: Arreter le demarrage
+              ansible.builtin.fail:
+                msg: >-
+                  Le slot {{ alegria_prod_slot }} n a pas demarre sain ({{ alegria_prod_health.stdout | default('?') | trim }},
+                  boucle locale {{ alegria_prod_local.stdout | default('?') | trim }}). Le compose precedent a ete remis.
+
+        - name: Dire l etat apres demarrage
+          ansible.builtin.debug:
+            msg:
+              - 'conteneur : {{ alegria_prod_health.stdout | default("?") | trim }}'
+              - 'boucle locale /api : {{ alegria_prod_local.stdout | default("?") | trim }}'
