@@ -58,13 +58,11 @@ jobs:
       - name: Rehearse the state machine and the release evidence checks
         run: |
           set -euo pipefail
-          PYTHONDONTWRITEBYTECODE=1 python3 deploy/production/release-cycle/test_broker.py
+          # Le broker et ses scripts d envoi ont ete retires le 31/12 : la production
+          # se deploie par le formulaire et les playbooks Ansible. Il ne reste ici que
+          # ce qui sert encore a la publication.
           for script in deploy/production/release-cycle/*.sh; do bash -n "$script"; done
-          bash deploy/production/release-cycle/test_verify_request.sh
-          bash deploy/production/release-cycle/test_resolve_inputs.sh
-          bash deploy/production/release-cycle/test_send_chain.sh
           bash deploy/production/release-cycle/test_find_prior.sh
-          bash deploy/production/release-cycle/test_rehearsal_restart.sh
 
   candidate:
     name: Production images and isolated migration check
