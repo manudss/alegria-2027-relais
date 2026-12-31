@@ -5,9 +5,9 @@ Cette installation (compose unique, `deploy.sh`, `install.sh`, clé SSH de dépl
 Le chemin en service est décrit dans [`release-cycle/README.md`](release-cycle/README.md) :
 
 1. un push sur `prod` construit et publie la paire d'images par digest (`vps-production.yml`) ;
-2. le formulaire « Alegria : operer la production » exécute `prepare`, `validate`, `activate` (ou `deploy`, qui enchaîne les trois) depuis la branche `prod` ;
-3. `rollback` ramène le slot précédent, sans republier.
+2. le formulaire « Alegria : operer la production » déploie depuis la branche `prod` en jouant les playbooks Ansible de `deploy/ansible/` sur l'hôte (`deploy` = cycle complet, `status` = lecture seule) ;
+3. `rollback` rebascule les routes sur le slot précédent, sans republier.
 
-Ce qui reste dans ce dossier appartient au cycle en service : `release-cycle/` (broker, envoi des requêtes, vérifications), `smoke.sh`, `check-database.cjs` et `runtime/` (installés sur l'hôte par `install-broker.sh`).
+Ce qui reste dans ce dossier appartient à la publication : `release-cycle/` (`publish.sh`, `find-prior.sh`, `migration-inventory.cjs`), `smoke.sh`, `check-database.cjs` et `runtime/`.
 
-Ne pas recréer de compose unique ni de clé de déploiement séparée : le compte à commande forcée et le broker sont ce qui garantit la publication exacte du SHA en tête de `prod`.
+Ne pas recréer de compose unique ni de clé de déploiement séparée. Le déploiement n'a plus qu'une entrée, le formulaire, et le broker qui vivait ici a été retiré le 31 décembre 2026.

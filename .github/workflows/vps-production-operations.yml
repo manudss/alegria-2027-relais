@@ -1,145 +1,279 @@
-# Harnais d'operation de la production. Ce fichier a le meme contenu sur `main` et
-# sur `prod` : l'alignement de prod sur l'arbre de main ne peut donc plus l'effacer,
-# contrairement a la version qui vivait dans preproduction-deploy.yml, partagee avec
-# la preprod de main. Dispatch uniquement, et chaque job refuse toute reference autre
-# que `prod`. Le contrat est verifie par scripts/check-prod-operations-harness.test.mjs.
-name: "Alegria : operer la production"
+# Opérer la production. Un seul chemin : ce formulaire, qui appelle les playbooks
+# Ansible de `deploy/ansible/` sur l'hôte. Le broker, ses scripts et l'ancien
+# harnais ont été retirés le 2026-12-31 : ils doublaient ce chemin et pouvaient
+# laisser croire qu'une autre route existait.
+#
+# Trois opérations, et rien d'autre :
+#   deploy   publie puis déploie la tête de la branche choisie, par le cycle
+#            complet (migrations, démarrage du slot en attente, vérification,
+#            bascule des routes, enregistrement de l'état, nettoyage) ;
+#   rollback rebascule les routes sur le slot précédent, celui que le dernier
+#            déploiement a laissé en place, et l'enregistre comme actif ;
+#   status   lecture seule : l'état des deux slots, l'état du cycle, les routes.
+#
+# La branche est une liste fermée, `prod` ou `main`. `main` n'est déployable que
+# si sa tête a déjà une publication de production réussie, c'est-à-dire juste
+# après une fusion : la production ne reçoit jamais un arbre qui n'a pas passé
+# la porte de publication.
+name: "Alegria : opérer la production"
 on:
   workflow_dispatch:
     inputs:
-      # Choisir l'opération suffit : les autres champs sont des dérogations
-      # facultatives, résolues à partir de GitHub et du dernier reçu du broker
-      # par resolve-inputs.sh, puis recontrôlées par verify-request.sh et l'hôte.
       operation:
-        description: "L'opération à exécuter. C'est le seul choix nécessaire. deploy enchaîne prepare, validate puis activate et s'arrête au premier refus."
+        description: "L'opération à exécuter."
         type: choice
-        options: [status, probe, prepare, validate, activate, deploy, rollback]
+        options: [status, deploy, rollback]
         default: status
         required: true
-      migration_policy:
-        description: "Facultatif, prepare seulement : auto applique expand-only si la publication du SHA en tête porte la preuve de répétition, sinon no-pending."
+      branch:
+        description: "Branche à déployer. Liste fermée : prod, ou main après une fusion."
         type: choice
-        options: [auto, no-pending, expand-only]
-        default: auto
-      publication_run:
-        description: "Facultatif : vide = dernière publication réussie du SHA en tête de prod."
-        type: string
-        required: false
-      expected_active:
-        description: "Facultatif : vide = SHA actif du dernier reçu d'opération, contrôlé et jamais deviné."
-        type: string
-        required: false
-      migration_evidence:
-        description: "Facultatif : vide = URL du run de publication retenu."
+        options: [prod, main]
+        default: prod
+        required: true
+      expected_sha:
+        description: "Facultatif : le commit attendu. Vide = la tête de la branche. Renseigné, il doit correspondre exactement, sinon rien ne se fait."
         type: string
         required: false
 permissions: {}
 concurrency:
-  group: alegria-production-release-operations
+  group: alegria-production-operations
   cancel-in-progress: false
 jobs:
-  verify:
-    if: github.repository == 'manudss/intranet-allegria-2027' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/prod'
-    outputs:
-      # The public check only makes sense when the three hosts are expected to answer.
-      public_check: ${{ steps.resolve.outputs.public_check }}
+  operate:
+    if: >-
+      github.repository == 'manudss/intranet-allegria-2027'
+      && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 60
+    environment: production
     permissions:
       actions: read
       contents: read
+      packages: read
+    env:
+      ALEGRIA_MAILMAN_SSH_HOST: ${{ secrets.ALEGRIA_MAILMAN_SSH_HOST }}
+      ALEGRIA_MAILMAN_SSH_USER: ${{ secrets.ALEGRIA_MAILMAN_SSH_USER }}
+      ALEGRIA_MAILMAN_SSH_KEY: ${{ secrets.ALEGRIA_MAILMAN_SSH_KEY }}
+      ALEGRIA_MAILMAN_SSH_PASSWORD: ${{ secrets.ALEGRIA_MAILMAN_SSH_PASSWORD }}
+      ALEGRIA_MAILMAN_SSH_KNOWN_HOSTS: ${{ secrets.ALEGRIA_MAILMAN_SSH_KNOWN_HOSTS }}
+      OPERATION: ${{ inputs.operation }}
+      BRANCH: ${{ inputs.branch }}
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      GH_TOKEN: ${{ github.token }}
+      SSH_DIR: ${{ runner.temp }}/ssh
+      INVENTORY: ${{ runner.temp }}/ssh/inventory.json
+      ROOT: /opt/alegria-production-neon
     steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - name: Resolve the defaults of the chosen operation (head publication, active revision, migration proof)
-        id: resolve
-        env:
-          GH_TOKEN: ${{ github.token }}
-          OP: ${{ inputs.operation }}
-          PUBLICATION: ${{ inputs.publication_run }}
-          ACTIVE: ${{ inputs.expected_active }}
-          MIGRATION_POLICY: ${{ inputs.migration_policy }}
-          MIGRATION_EVIDENCE: ${{ inputs.migration_evidence }}
-        run: bash deploy/production/release-cycle/resolve-inputs.sh
-      - name: Verify the exact prod publication and prepare the bounded request (no SSH)
-        env:
-          GH_TOKEN: ${{ github.token }}
-          OP: ${{ inputs.operation }}
-        run: bash deploy/production/release-cycle/verify-request.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: alegria-release-request-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/alegria-release-request.json
-          if-no-files-found: error
-          retention-days: 7
-  operate:
-    needs: verify
-    runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    permissions:
-      contents: read
-    environment: alegria-vps-production
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: alegria-release-request-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/request
-      - name: Run the release chain prepare, validate, activate
-        if: inputs.operation == 'deploy'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SSH_HOST: ${{ secrets.ALEGRIA_RELEASE_CYCLE_SSH_HOST }}
-          SSH_KEY: ${{ secrets.ALEGRIA_RELEASE_CYCLE_SSH_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.ALEGRIA_RELEASE_CYCLE_SSH_KNOWN_HOSTS }}
-        run: bash deploy/production/release-cycle/send-chain.sh
-      - name: Execute the single dedicated VPS operation
-        if: inputs.operation != 'deploy'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SSH_HOST: ${{ secrets.ALEGRIA_RELEASE_CYCLE_SSH_HOST }}
-          SSH_KEY: ${{ secrets.ALEGRIA_RELEASE_CYCLE_SSH_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.ALEGRIA_RELEASE_CYCLE_SSH_KNOWN_HOSTS }}
+      - name: Refuser toute demande hors du contrat
         run: |
-          set -euo pipefail
-          # The broker prints the resulting state on stdout; it is the only receipt the
-          # next dispatch reads, so it is published only when it is a complete state report.
-          receipt="$RUNNER_TEMP/alegria-release-state.json"
-          bash deploy/production/release-cycle/send-request.sh | tee "$receipt.tmp"
-          jq -e '.operation_run and .active_sha' "$receipt.tmp" > /dev/null
-          mv "$receipt.tmp" "$receipt"
-      - name: Check production DNS, TLS and each public host from the runner
-        if: needs.verify.outputs.public_check == 'true'
-        run: bash deploy/production/release-cycle/check-public.sh
-      - name: Record the resulting release state for the next dispatch
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: alegria-release-state-${{ github.run_id }}
-          path: ${{ runner.temp }}/alegria-release-state.json
-          if-no-files-found: ignore
-          retention-days: 30
+          set -eu
+          case "$OPERATION" in
+            status|deploy|rollback) ;;
+            *) echo "Refus : operation attendue parmi status, deploy, rollback (recu: $OPERATION)." >&2; exit 1 ;;
+          esac
+          case "$BRANCH" in
+            prod|main) ;;
+            *) echo "Refus : branche attendue parmi prod, main (recu: $BRANCH)." >&2; exit 1 ;;
+          esac
+          if [ -n "$EXPECTED_SHA" ]; then
+            printf '%s' "$EXPECTED_SHA" | grep -Eq '^[0-9a-f]{40}$' \
+              || { echo "Refus : le commit attendu doit etre un sha complet de 40 caracteres hexadecimaux." >&2; exit 1; }
+          fi
 
-      # Trace de la mise a jour dans #alegria_alerts. Le message part de GitHub, pas
-      # d un agent : version, slot servi, date, resultat et lien du run. Tant que le
-      # secret du webhook n existe pas, le script le dit et ne poste rien ; une
-      # release ne doit pas echouer pour un canal non branche. En revanche, un
-      # webhook present qui refuse le message fait echouer cette etape, pour qu on
-      # ne croie pas la trace ecrite alors qu elle ne l est pas.
-      - name: Notify #alegria_alerts
-        if: always()
-        env:
-          SLACK_ALEGRIA_ALERTS_WEBHOOK: ${{ secrets.SLACK_ALEGRIA_ALERTS_WEBHOOK }}
-          RELEASE_OUTCOME: ${{ job.status }}
-          RELEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.branch }}
+          persist-credentials: false
+
+      - name: Verifier le commit attendu
         run: |
-          set -uo pipefail
-          receipt="$RUNNER_TEMP/alegria-release-state.json"
-          sha="$(jq -r '.active_sha // empty' "$receipt" 2>/dev/null || true)"
-          slot="$(jq -r '.active // empty' "$receipt" 2>/dev/null || true)"
-          export RELEASE_SHA="${sha:-${GITHUB_SHA}}"
-          export RELEASE_SLOT="${slot:-inconnu}"
-          node scripts/notify-slack-release.mjs
+          set -eu
+          head="$(git rev-parse HEAD)"
+          echo "tete de $BRANCH : $head"
+          if [ -n "$EXPECTED_SHA" ] && [ "$EXPECTED_SHA" != "$head" ]; then
+            echo "Refus : la tete de $BRANCH est $head, le commit attendu etait $EXPECTED_SHA. Rien n a ete fait." >&2
+            exit 1
+          fi
+          echo "SHA=$head" >> "$GITHUB_ENV"
+
+      - name: Preparer la connexion SSH a l hote
+        run: |
+          set -eu
+          umask 077
+          install -d -m 700 "$SSH_DIR"
+          printf '%s\n' "$ALEGRIA_MAILMAN_SSH_KNOWN_HOSTS" > "$SSH_DIR/known_hosts"
+          chmod 600 "$SSH_DIR/known_hosts"
+          python3 - "$INVENTORY" <<'PY'
+          import json
+          import os
+          import sys
+
+          directory = os.environ['SSH_DIR']
+          key = os.environ.get('ALEGRIA_MAILMAN_SSH_KEY', '').strip()
+          password = os.environ.get('ALEGRIA_MAILMAN_SSH_PASSWORD', '')
+          options = f"-o UserKnownHostsFile={directory}/known_hosts -o StrictHostKeyChecking=yes"
+          variables = {
+              'ansible_host': os.environ['ALEGRIA_MAILMAN_SSH_HOST'],
+              'ansible_user': os.environ['ALEGRIA_MAILMAN_SSH_USER'],
+          }
+          if key:
+              path = f'{directory}/id'
+              with open(path, 'w', encoding='utf-8') as stream:
+                  stream.write(key if key.endswith('\n') else key + '\n')
+              os.chmod(path, 0o600)
+              variables['ansible_ssh_private_key_file'] = path
+          elif password:
+              variables['ansible_password'] = password
+              options += (' -o PreferredAuthentications=password -o PubkeyAuthentication=no'
+                          ' -o NumberOfPasswordPrompts=1')
+          else:
+              sys.exit('Aucun moyen de connexion : ni SSH_KEY ni SSH_PASSWORD.')
+          if password:
+              variables['ansible_become_password'] = password
+          variables['ansible_become_method'] = 'sudo'
+          variables['ansible_ssh_common_args'] = options
+          with open(sys.argv[1], 'w', encoding='utf-8') as stream:
+              json.dump({'alegria': {'hosts': {'production': variables}}}, stream)
+          PY
+          chmod 600 "$INVENTORY"
+
+      - name: Installer Ansible dans un environnement isole
+        run: |
+          set -eu
+          python3 -m venv "$RUNNER_TEMP/ansible"
+          "$RUNNER_TEMP/ansible/bin/pip" install --quiet -r deploy/ansible/requirements.txt
+          echo "$RUNNER_TEMP/ansible/bin" >> "$GITHUB_PATH"
+
+      - name: Lire l etat du cycle de livraison (lecture seule)
+        run: |
+          set -eu
+          ansible alegria -i "$INVENTORY" -m ansible.builtin.command \
+            -a "cat $ROOT/release-cycle/state.json" > "$RUNNER_TEMP/state-raw.txt"
+          python3 - "$RUNNER_TEMP/state-raw.txt" <<'PY'
+          import json
+          import os
+          import sys
+
+          raw = open(sys.argv[1], encoding='utf-8').read()
+          start = raw.find('{')
+          if start < 0:
+              sys.exit("Etat du cycle illisible : aucun objet JSON dans la sortie.")
+          state = json.loads(raw[start:])
+          active = state.get('active_slot') or state.get('active')
+          slots = state.get('slots', {})
+          if active not in ('a', 'b'):
+              sys.exit(f"Etat du cycle illisible : slot actif inattendu ({active!r}).")
+          other = 'b' if active == 'a' else 'a'
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as stream:
+              stream.write(f"ACTIVE_SLOT={active}\n")
+              stream.write(f"TARGET_SLOT={other}\n")
+              stream.write(f"ACTIVE_PORT={18090 if active == 'a' else 18091}\n")
+              stream.write(f"TARGET_PORT={18090 if other == 'a' else 18091}\n")
+              for name, slot in (('ACTIVE', active), ('PREVIOUS', other)):
+                  record = slots.get(slot, {})
+                  stream.write(f"{name}_SHA={record.get('sha', '')}\n")
+                  stream.write(f"{name}_RUNTIME={record.get('runtime_digest', '')}\n")
+                  stream.write(f"{name}_MIGRATION={record.get('migration_digest', '')}\n")
+                  stream.write(f"{name}_PUBLICATION={record.get('publication_run', '')}\n")
+                  stream.write(f"{name}_CI={record.get('ci_run', '')}\n")
+          print(f"slot actif {active} (port {18090 if active == 'a' else 18091}), slot en attente {other}")
+          PY
+
+      - name: Statut des deux slots
+        if: inputs.operation == 'status'
+        run: |
+          set -eu
+          ansible-playbook -i "$INVENTORY" deploy/ansible/prod-slot-verify.yml -e alegria_prod_slot=a
+          ansible-playbook -i "$INVENTORY" deploy/ansible/prod-slot-verify.yml -e alegria_prod_slot=b
+          ansible alegria -i "$INVENTORY" -m ansible.builtin.command \
+            -a "grep -oE '127[.]0[.]0[.]1:1809[01]' /etc/caddy/alegria-production-neon.caddy | sort -u"
+
+      - name: Retrouver la publication de production du SHA
+        if: inputs.operation == 'deploy'
+        run: |
+          set -eu
+          run_id="$(curl -sS --max-time 30 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/vps-production.yml/runs?head_sha=$SHA&per_page=20" \
+            | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          ok = [r for r in data.get("workflow_runs", []) if r.get("conclusion") == "success"]
+          ok.sort(key=lambda r: r.get("created_at", ""), reverse=True)
+          print(ok[0]["id"] if ok else "")
+          ')"
+          if [ -z "$run_id" ]; then
+            echo "Refus : aucune publication de production reussie pour $SHA sur la branche $BRANCH." >&2
+            echo "La production ne recoit qu un arbre publie : fusionne d abord vers prod, laisse la publication passer, puis relance." >&2
+            exit 1
+          fi
+          echo "publication $run_id pour $SHA"
+          echo "PUBLICATION_RUN=$run_id" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/release"
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
+            --name "alegria-prod-release-$SHA" --dir "$RUNNER_TEMP/release"
+          python3 - "$RUNNER_TEMP/release/release.json" <<'PY'
+          import json
+          import os
+          import sys
+
+          release = json.load(open(sys.argv[1], encoding='utf-8'))
+          runtime = release.get('runtime_digest', '')
+          migration = release.get('migration_digest', '')
+          if not runtime.startswith('sha256:') or not migration.startswith('sha256:'):
+              sys.exit(f"Recu de publication incomplet : {release}")
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as stream:
+              stream.write(f"RUNTIME_DIGEST={runtime}\n")
+              stream.write(f"MIGRATION_DIGEST={migration}\n")
+              stream.write(f"CI_RUN={release.get('ci_run', '')}\n")
+          print(f"runtime {runtime}")
+          print(f"migration {migration}")
+          PY
+
+      - name: Deployer sur le slot en attente (migrations, demarrage, verification, bascule, etat, nettoyage)
+        if: inputs.operation == 'deploy'
+        run: |
+          set -eu
+          test -n "${RUNTIME_DIGEST:-}" -a -n "${MIGRATION_DIGEST:-}"
+          ansible-playbook -i "$INVENTORY" deploy/ansible/prod-release.yml \
+            -e "alegria_prod_slot=$TARGET_SLOT" \
+            -e "alegria_prod_target_port=$TARGET_PORT" \
+            -e "alegria_prod_runtime_image=ghcr.io/manudss/intranet-allegria-2027-vps-production@$RUNTIME_DIGEST" \
+            -e "alegria_prod_migration_image=ghcr.io/manudss/intranet-allegria-2027-vps-production-migrations@$MIGRATION_DIGEST" \
+            -e "alegria_prod_sha=$SHA" \
+            -e "alegria_prod_publication_run=$PUBLICATION_RUN" \
+            -e "alegria_prod_ci_run=$CI_RUN" \
+            -e alegria_prod_write_confirmed=true
+
+      - name: Rebascule sur le slot precedent (retour arriere)
+        if: inputs.operation == 'rollback'
+        run: |
+          set -eu
+          if [ -z "${PREVIOUS_SHA:-}" ]; then
+            echo "Refus : le slot $TARGET_SLOT n a pas de release enregistree, il n y a rien ou revenir." >&2
+            exit 1
+          fi
+          echo "retour arriere vers le slot $TARGET_SLOT (port $TARGET_PORT), release $PREVIOUS_SHA"
+          ansible-playbook -i "$INVENTORY" deploy/ansible/prod-slot-verify.yml -e "alegria_prod_slot=$TARGET_SLOT"
+          ansible-playbook -i "$INVENTORY" deploy/ansible/prod-slot-switch.yml \
+            -e "alegria_prod_target_port=$TARGET_PORT" \
+            -e "alegria_prod_release_sha=$PREVIOUS_SHA" \
+            -e alegria_prod_write_confirmed=true
+          ansible-playbook -i "$INVENTORY" deploy/ansible/prod-slot-record.yml \
+            -e "alegria_prod_slot=$TARGET_SLOT" \
+            -e "alegria_prod_branch=prod" \
+            -e "alegria_prod_sha=$PREVIOUS_SHA" \
+            -e "alegria_prod_runtime_image=@$PREVIOUS_RUNTIME" \
+            -e "alegria_prod_migration_image=@$PREVIOUS_MIGRATION" \
+            -e "alegria_prod_publication_run=$PREVIOUS_PUBLICATION" \
+            -e "alegria_prod_ci_run=$PREVIOUS_CI" \
+            -e alegria_prod_write_confirmed=true
+
+      - name: Controler la production servie
+        if: inputs.operation != 'status'
+        run: |
+          set -eu
+          ansible-playbook -i "$INVENTORY" deploy/ansible/prod-slot-verify.yml -e "alegria_prod_slot=$TARGET_SLOT"
+          ansible alegria -i "$INVENTORY" -m ansible.builtin.command \
+            -a "curl -sS --max-time 8 http://127.0.0.1:$TARGET_PORT/api/version"
