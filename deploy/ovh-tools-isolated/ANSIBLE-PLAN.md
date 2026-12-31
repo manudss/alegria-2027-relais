@@ -65,3 +65,27 @@ L'ancien projet compose reste en place jusqu'à la recette validée. Le retour a
 - Fenêtre de bascule pour Nextcloud (données utilisateur) : cette nuit ou une fenêtre dédiée.
 - Mailpit `capture` et `mx` : deux rôles distincts de la même app, à garder ou à fusionner.
 - Mailman : le SSO s'ajoute-t-il au core existant, ou passe-t-il par une passerelle comme Mailpit ?
+
+## 8. Décisions prises (1er janvier, 00:41)
+
+- **Mailpit** : on garde les deux rôles, capture et mx. Ce ne sont pas des doublons, ils ont des fonctions distinctes. Pas de fusion.
+- **Mailman** : le SSO passe par une passerelle, comme Mailpit. Mailman core ne parle pas Better Auth ; on reste sur le motif déjà en place.
+- **Nextcloud** : aucune bascule de données cette nuit. Le rôle s'écrit, se recette à blanc, tout est préparé ; la bascule attend le feu vert, dans le rapport du matin. Pendant le rodage on casse sans demander, mais pas une migration de données réelles sans surveillance.
+
+Programme de la nuit : Mailpit, Jitsi, préparation Nextcloud sans bascule, Mailman en passerelle.
+
+## 9. Spécification du rôle `tools_mailpit` (à écrire)
+
+Source : `/opt/alegria-mailpit/{compose.yml,smtp.yml}` sur le serveur, copie de référence dans `compose-actuels.txt`.
+
+Ce que le rôle doit produire, à l'identique fonctionnellement :
+
+- **Deux services, jamais fusionnés** (décision du 1er janvier) : `capture` (bac à sable de test, UI sur 127.0.0.1:18085, SMTP local 1025, base sqlite `/data/capture.sqlite`) et `mx` (bord d'entrée, SMTP 0.0.0.0:1025 relayé vers la poignée de main interne, base `/data/edge.sqlite`).
+- **Image** : `axllent/mailpit:v1.35.1@sha256:1f1a1099…`, épinglée par digest dans les defaults, jamais un tag flottant.
+- **Durcissement** (déjà en place, à conserver tel quel) : `read_only`, `cap_drop: [ALL]`, `no-new-privileges`, `user 10485:10485`, `pids_limit 64`, tmpfs `/tmp` borné, cpus 0.25, mem 192m, journaux bornés 5m×2.
+- **Volumes** : `/var/lib/alegria-mailpit/{data,edge,auth,tls}` créés par le rôle, propriété de l'UID du conteneur pour les données, lecture seule pour `auth` et `tls`.
+- **Authentification native** : `web.htpasswd` (UI), `smtp.htpasswd` (SMTP), `edge-handoff.yaml` (relais). Générés par le rôle à partir de secrets fournis, jamais en clair dans le dépôt.
+- **TLS** : certificats dans `/var/lib/alegria-mailpit/tls/current`, renouvellement hors rôle (déjà fait par `sync-tls.py`), le rôle vérifie seulement la présence et la date.
+- **Passerelle SSO** : `gate.mjs` et `identity.mjs` du dépôt (`deploy/ovh-tools-isolated/mailpit/`), `Caddyfile.example` comme modèle, `MAILPIT_BROWSER_UPSTREAM_AUTHORIZATION` injecté côté service, Send API fermée côté navigateur, SMTP jamais routé par la passerelle.
+- **Ordre des tâches** : répertoires → secrets → compose rendu → `docker compose up -d` → attente de santé → vérification que l'UI répond en boucle locale et que le SMTP accepte une connexion.
+- **Idempotence** : un second passage ne doit rien changer (même digest, mêmes fichiers), et le rôle ne touche jamais à `/opt/alegria-mailpit` tant que la nouvelle disposition n'est pas servie.
