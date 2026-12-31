@@ -6,7 +6,8 @@ describe('AppService', () => {
     expect(new AppService().getData()).toEqual({ message: 'Hello API' });
   });
 
-  const KEYS = ['ALEGRIA_RELEASE_SHA', 'ALEGRIA_RELEASE_BUILT_AT', 'ALEGRIA_DEPLOYED_AT', 'ALEGRIA_SLOT'];
+  const KEYS = ['ALEGRIA_RELEASE_SHA', 'ALEGRIA_RELEASE_BUILT_AT', 'ALEGRIA_DEPLOYED_AT', 'ALEGRIA_SLOT',
+    'ALEGRIA_ENVIRONMENT', 'NODE_ENV'];
 
   const withEnv = (values: Record<string, string | undefined>, run: () => void): void => {
     const saved = new Map(KEYS.map((key) => [key, process.env[key]]));
@@ -38,6 +39,26 @@ describe('AppService', () => {
         expect(version.builtAt).toBe('2026-12-30T16:20:00Z');
         expect(version.deployedAt).toBe('2026-12-31T09:00:00Z');
         expect(version.slot).toBe('b');
+      },
+    );
+  });
+
+  it('names the environment it was told, even when NODE_ENV says production', () => {
+    withEnv(
+      { ALEGRIA_ENVIRONMENT: 'preprod', NODE_ENV: 'production' },
+      () => {
+        const version = new AppService(undefined as never).getVersion();
+        expect(version.environment).toBe('preprod');
+      },
+    );
+  });
+
+  it('falls back to NODE_ENV when no environment is named', () => {
+    withEnv(
+      { ALEGRIA_ENVIRONMENT: undefined, NODE_ENV: 'production' },
+      () => {
+        const version = new AppService(undefined as never).getVersion();
+        expect(version.environment).toBe('production');
       },
     );
   });

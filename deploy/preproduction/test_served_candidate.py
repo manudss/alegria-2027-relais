@@ -117,6 +117,42 @@ class TestRendering(Fixture):
         self.assertIn('external: true', text)
         self.assertNotIn(REST_FIXTURE, text)
 
+    def test_compose_annonce_l_environnement_le_sha_le_slot_et_la_date(self):
+        text = candidate.render_compose(candidate.TEMPLATE.read_text(encoding='utf-8'), PROJECT, DIGEST,
+                                        18094, '/opt/partage/runtime.env',
+                                        '/opt/candidat/mailman.env', '/opt/partage/socket',
+                                        environment='preprod',
+                                        release_sha='46c8ae5216274c8db262bc5a3a84d15e847965ce',
+                                        deployed_at='2026-12-31T10:00:00Z',
+                                        slot='preprod-18094')
+        self.assertIsNone(candidate.PLACEHOLDER.search(text))
+        self.assertIn("ALEGRIA_ENVIRONMENT: 'preprod'", text)
+        self.assertIn("ALEGRIA_RELEASE_SHA: '46c8ae5216274c8db262bc5a3a84d15e847965ce'", text)
+        self.assertIn("ALEGRIA_DEPLOYED_AT: '2026-12-31T10:00:00Z'", text)
+        self.assertIn("ALEGRIA_SLOT: 'preprod-18094'", text)
+        # NODE_ENV reste production : la recette doit se comporter comme la production.
+        self.assertIn('NODE_ENV: production', text)
+
+    def test_compose_sans_sha_ecrit_inconnu_et_date_le_rendu(self):
+        text = candidate.render_compose(candidate.TEMPLATE.read_text(encoding='utf-8'), PROJECT, DIGEST,
+                                        18093, '/a', '/b', '/c')
+        self.assertIn("ALEGRIA_RELEASE_SHA: '" + candidate.UNKNOWN + "'", text)
+        self.assertIn("ALEGRIA_SLOT: 'preprod-18093'", text)
+        self.assertRegex(text, "ALEGRIA_DEPLOYED_AT: '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'")
+
+    def test_marqueurs_inattendus_refuses(self):
+        template = candidate.TEMPLATE.read_text(encoding='utf-8')
+        for arguments in ({'environment': 'recette'},
+                          {'release_sha': '46c8ae52'},
+                          {'release_sha': 'Z' * 40},
+                          {'deployed_at': 'hier'},
+                          {'slot': 'Préprod 18093'}):
+            with self.subTest(arguments=arguments), self.assertRaises(candidate.Refused):
+                base = dict(project=PROJECT, image=DIGEST, port=18093, runtime_env='/a', mailman_env='/b',
+                            socket_dir='/c')
+                base.update(arguments)
+                candidate.render_compose(template, **base)
+
     def test_entrees_inattendues_refusees(self):
         template = candidate.TEMPLATE.read_text(encoding='utf-8')
         for arguments in ({'image': 'ghcr.io/manudss/intranet-allegria-2027-preproduction:latest'},
