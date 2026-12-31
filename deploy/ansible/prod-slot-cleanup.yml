@@ -35,7 +35,7 @@
             (f'{root}/release-cycle/state.json.avant-*', 1, 'sauvegardes de l etat'),
             (f'{routes}.avant-bascule-*', 1, 'sauvegardes des routes'),
             ('/tmp/alegria-prod-routes-*.caddy', 0, 'fichiers temporaires de validation'),
-            ('/tmp/alegria-runtime-*', 0, 'rendus temporaires du role'),
+            ('/tmp/alegria-runtime-*alegria-production-neon*', 0, 'rendus temporaires du role, production seulement'),
         ]
         report = {'delete': [], 'keep': []}
         for pattern, keep, label in families:
@@ -71,7 +71,7 @@
             (f'{root}/release-cycle/state.json.avant-*', 1),
             (f'{routes}.avant-bascule-*', 1),
             ('/tmp/alegria-prod-routes-*.caddy', 0),
-            ('/tmp/alegria-runtime-*', 0),
+            ('/tmp/alegria-runtime-*alegria-production-neon*', 0),
         ]
         removed = []
         for pattern, keep in families:
