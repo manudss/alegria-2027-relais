@@ -1,0 +1,57 @@
+---
+# Constat des apps externes, sans ecrire.
+#
+# Ce playbook ne fait que lire : projets compose, conteneurs, images en usage,
+# fichiers de configuration, ports publies, espace disque. Il sert de premier
+# pas du plan `deploy/ovh-tools-isolated/ANSIBLE-PLAN.md` : avant d'installer
+# quoi que ce soit par Ansible, il faut voir exactement ce qui tourne.
+#
+# Aucune variable n'est requise, aucun secret n'est lu, rien n'est modifie.
+- name: Constater les apps externes
+  hosts: alegria
+  gather_facts: false
+  tasks:
+    - name: Lister les projets compose
+      ansible.builtin.command: docker compose ls --format json
+      register: tools_compose_ls
+      changed_when: false
+      check_mode: false
+
+    - name: Lister les conteneurs en service
+      ansible.builtin.command: >-
+        docker ps --format
+        '{% raw %}{{ .Names }}|{{ .Image }}|{{ .Status }}|{{ .Ports }}{% endraw %}'
+      register: tools_ps
+      changed_when: false
+      check_mode: false
+
+    - name: Lister les conteneurs arretes
+      ansible.builtin.command: docker ps -a --filter status=exited --format '{% raw %}{{ .Names }}|{{ .Image }}|{{ .Status }}{% endraw %}'
+      register: tools_ps_stopped
+      changed_when: false
+      check_mode: false
+
+    - name: Lister les images presentes
+      ansible.builtin.command: docker images --format '{% raw %}{{ .Repository }}:{{ .Tag }}|{{ .ID }}|{{ .Size }}{% endraw %}'
+      register: tools_images
+      changed_when: false
+      check_mode: false
+
+    - name: Mesurer l espace disque
+      ansible.builtin.command: df -h /
+      register: tools_df
+      changed_when: false
+      check_mode: false
+
+    - name: Dire ce qui tourne
+      ansible.builtin.debug:
+        msg:
+          - "projets compose : {{ tools_compose_ls.stdout_lines | length }}"
+          - "{{ tools_compose_ls.stdout_lines }}"
+          - "conteneurs en service : {{ tools_ps.stdout_lines | length }}"
+          - "{{ tools_ps.stdout_lines }}"
+          - "conteneurs arretes : {{ tools_ps_stopped.stdout_lines | length }}"
+          - "{{ tools_ps_stopped.stdout_lines }}"
+          - "images : {{ tools_images.stdout_lines | length }}"
+          - "{{ tools_images.stdout_lines }}"
+          - "{{ tools_df.stdout_lines }}"
