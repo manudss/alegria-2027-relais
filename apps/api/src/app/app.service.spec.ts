@@ -6,7 +6,7 @@ describe('AppService', () => {
     expect(new AppService().getData()).toEqual({ message: 'Hello API' });
   });
 
-  const KEYS = ['ALEGRIA_RELEASE_SHA', 'ALEGRIA_RELEASE_BUILT_AT', 'ALEGRIA_DEPLOYED_AT', 'ALEGRIA_SLOT',
+  const KEYS = ['ALEGRIA_RELEASE_NUMBER', 'ALEGRIA_RELEASE_SHA', 'ALEGRIA_RELEASE_BUILT_AT', 'ALEGRIA_DEPLOYED_AT', 'ALEGRIA_SLOT',
     'ALEGRIA_ENVIRONMENT', 'NODE_ENV'];
 
   const withEnv = (values: Record<string, string | undefined>, run: () => void): void => {
@@ -28,6 +28,7 @@ describe('AppService', () => {
   it('renders the deployed version from the environment, never a default', () => {
     withEnv(
       {
+        ALEGRIA_RELEASE_NUMBER: '312',
         ALEGRIA_RELEASE_SHA: '46c8ae5216274c8db262bc5a3a84d15e847965ce',
         ALEGRIA_RELEASE_BUILT_AT: '2026-12-30T16:20:00Z',
         ALEGRIA_DEPLOYED_AT: '2026-12-31T09:00:00Z',
@@ -35,6 +36,7 @@ describe('AppService', () => {
       },
       () => {
         const version = new AppService(undefined as never).getVersion();
+        expect(version.number).toBe('312');
         expect(version.sha).toBe('46c8ae5216274c8db262bc5a3a84d15e847965ce');
         expect(version.builtAt).toBe('2026-12-30T16:20:00Z');
         expect(version.deployedAt).toBe('2026-12-31T09:00:00Z');
@@ -66,6 +68,7 @@ describe('AppService', () => {
   it('says null rather than inventing a value when the environment is empty', () => {
     withEnv(
       {
+        ALEGRIA_RELEASE_NUMBER: undefined,
         ALEGRIA_RELEASE_SHA: undefined,
         ALEGRIA_RELEASE_BUILT_AT: undefined,
         ALEGRIA_DEPLOYED_AT: undefined,
@@ -73,6 +76,7 @@ describe('AppService', () => {
       },
       () => {
         const version = new AppService(undefined as never).getVersion();
+        expect(version.number).toBeNull();
         expect(version.sha).toBeNull();
         expect(version.builtAt).toBeNull();
         expect(version.deployedAt).toBeNull();

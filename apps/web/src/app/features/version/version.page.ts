@@ -3,6 +3,7 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 
 /** Ce que l'API rend sur /api/version. */
 interface DeployedVersion {
+  number: string | null;
   sha: string | null;
   builtAt: string | null;
   deployedAt: string | null;
@@ -27,7 +28,9 @@ interface DeployedVersion {
       } @else if (version(); as v) {
         <dl>
           <dt>Version</dt>
-          <dd><code>{{ v.sha ?? 'inconnue' }}</code></dd>
+          <dd><code>{{ releaseLabel(v) }}</code></dd>
+          <dt>Commit</dt>
+          <dd><code>{{ v.sha ?? 'inconnu' }}</code></dd>
           <dt>Mise en production</dt>
           <dd>{{ v.deployedAt ?? 'inconnue' }}</dd>
           <dt>Image construite</dt>
@@ -75,6 +78,18 @@ interface DeployedVersion {
   ],
 })
 export class VersionPage implements OnInit {
+  /**
+   * Le numero incremental d'abord, le commit court ensuite : « 312 · e45af2fc ».
+   * Sans numero, on montre le commit court seul plutot qu'un numero invente.
+   */
+  protected releaseLabel(version: DeployedVersion): string {
+    const commit = version.sha ? version.sha.slice(0, 8) : null;
+    if (version.number && commit) {
+      return `${version.number} · ${commit}`;
+    }
+    return commit ?? version.number ?? 'inconnue';
+  }
+
   private readonly http = inject(HttpClient);
   protected readonly version = signal<DeployedVersion | null>(null);
   protected readonly error = signal<string | null>(null);

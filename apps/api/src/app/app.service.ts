@@ -20,6 +20,7 @@ export class AppService {
    * est rendue a null plutot que devinee.
    */
   getVersion(): {
+    number: string | null;
     sha: string | null;
     builtAt: string | null;
     deployedAt: string | null;
@@ -31,6 +32,8 @@ export class AppService {
       return value.length > 0 ? value : null;
     };
     return {
+      // Numero de version incremental, pose au build : le nombre de commits de l historique.
+      number: read('ALEGRIA_RELEASE_NUMBER'),
       sha: read('ALEGRIA_RELEASE_SHA'),
       builtAt: read('ALEGRIA_RELEASE_BUILT_AT'),
       deployedAt: read('ALEGRIA_DEPLOYED_AT'),
