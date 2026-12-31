@@ -1,0 +1,33 @@
+---
+# Deploiement de la production sous Ansible : une seule entree, six etapes.
+#
+# L ordre est celui du cycle de livraison, et il compte :
+#   1. les migrations d abord, pour que l application trouve le schema attendu ;
+#   2. le demarrage du slot en attente sur la nouvelle release ;
+#   3. la verification de ce slot (conteneur sain, /api en boucle locale) ;
+#   4. la bascule des routes, avec retour arriere si un hote ne repond pas ;
+#   5. l enregistrement de la release dans l etat du cycle de livraison, pour que
+#      le broker ne raisonne pas sur un etat faux au prochain passage ;
+#   6. le nettoyage : rien ne doit trainer, sauf la sauvegarde la plus recente de
+#      chaque famille, celle qui sert au retour arriere.
+#
+# Chaque etape est un playbook a part, qui refuse d ecrire sans
+# alegria_prod_write_confirmed=true. Ce fichier ne fait que les enchainer : les
+# garde-fous de chacun restent en place, et un --check fait la chaine entiere a
+# blanc, sans rien ecrire.
+#
+# Variables attendues (en --extra-vars) :
+#   alegria_prod_slot             slot a deployer, a ou b (le slot en attente)
+#   alegria_prod_target_port      port du slot deploye (18090 ou 18091)
+#   alegria_prod_runtime_image    image runtime de la release, epinglee par digest
+#   alegria_prod_migration_image  image de migration de la release, epinglee par digest
+#   alegria_prod_sha              sha de la release
+#   alegria_prod_publication_run  run de publication qui a produit les images
+#   alegria_prod_ci_run           run de CI du sha
+#   alegria_prod_write_confirmed  true pour ecrire reellement
+- import_playbook: prod-slot-migrate.yml
+- import_playbook: prod-slot-start.yml
+- import_playbook: prod-slot-verify.yml
+- import_playbook: prod-slot-switch.yml
+- import_playbook: prod-slot-record.yml
+- import_playbook: prod-slot-cleanup.yml
