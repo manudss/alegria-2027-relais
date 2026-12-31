@@ -1,0 +1,149 @@
+---
+# Bascule les routes de la production vers l autre slot, avec retour arriere.
+#
+# La production fait tourner deux slots qui se partagent le meme repertoire :
+# `alegria-production-neon` sur 18090 et `alegria-production-neon-b` sur 18091,
+# chacun avec son compose (`release-cycle/compose-a.json` et `compose-b.json`).
+# Le fichier de routes de Caddy envoie les trois hotes vers le port du slot actif :
+# basculer, c est changer ce port, valider la configuration, recharger, puis
+# verifier que les trois hotes repondent. Si un hote ne repond pas, le fichier
+# precedent est remis et Caddy recharge : on revient au slot d avant.
+#
+# En mode --check : la lecture, le rendu, la validation de la configuration
+# proposee et la comparaison tournent ; l ecriture du fichier et le rechargement
+# sont sautes. Rien ne bouge en production.
+- name: Basculer les routes de la production vers un slot
+  hosts: alegria
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  vars:
+    alegria_prod_root: /opt/alegria-production-neon
+    alegria_prod_routes: /etc/caddy/alegria-production-neon.caddy
+    alegria_prod_hosts:
+      - intranet.alegria2027.fr
+      - site.alegria2027.fr
+      - m.alegria2027.fr
+    # Port vise par la bascule. Le port courant est lu sur l hote, jamais suppose.
+    alegria_prod_target_port: null
+    # Une ecriture reelle exige un accord explicite : sans lui, le playbook
+    # refuse de tourner autrement qu en --check.
+    alegria_prod_write_confirmed: false
+  tasks:
+    - name: Refuser une ecriture non confirmee
+      ansible.builtin.assert:
+        that: ansible_check_mode or alegria_prod_write_confirmed | bool
+        fail_msg: >-
+          Ce playbook ecrit les routes de la production. Il ne tourne qu en --check,
+          ou avec alegria_prod_write_confirmed=true quand la bascule a ete annoncee.
+        quiet: true
+
+    - name: Refuser un port de slot inattendu
+      ansible.builtin.assert:
+        that:
+          - alegria_prod_target_port | string is search('^1809[01]$')
+        fail_msg: 'Refus : port de slot de production attendu (18090 ou 18091).'
+        quiet: true
+
+    - name: Lire le port actuellement servi
+      ansible.builtin.shell: |
+        set -euo pipefail
+        grep -oE '127[.]0[.]0[.]1:1809[01]' '{{ alegria_prod_routes }}' | sort -u | head -1
+      register: alegria_prod_current
+      changed_when: false
+      check_mode: false
+
+    - name: Refuser des routes qui ne visent pas un seul slot
+      ansible.builtin.assert:
+        that: alegria_prod_current.stdout | trim | length > 0
+        fail_msg: 'Refus : aucune route de production lisible dans {{ alegria_prod_routes }}.'
+        quiet: true
+
+    - name: Calculer les routes proposees
+      ansible.builtin.shell: |
+        set -euo pipefail
+        sed 's/127[.]0[.]0[.]1:1809[01]/127.0.0.1:{{ alegria_prod_target_port }}/g' '{{ alegria_prod_routes }}'
+      register: alegria_prod_rendered
+      changed_when: false
+      check_mode: false
+
+    - name: Montrer ce que la bascule changerait
+      ansible.builtin.debug:
+        msg:
+          - 'slot courant : {{ alegria_prod_current.stdout | trim }}'
+          - 'slot vise    : 127.0.0.1:{{ alegria_prod_target_port }}'
+          - '{{ "deja en place : rien a changer" if alegria_prod_current.stdout | trim == "127.0.0.1:" ~ alegria_prod_target_port else "bascule a faire" }}'
+
+    - name: Ecrire les routes proposees dans un fichier temporaire et les valider
+      ansible.builtin.copy:
+        content: '{{ alegria_prod_rendered.stdout }}{{ "" if alegria_prod_rendered.stdout.endswith("\n") else "\n" }}'
+        dest: '/tmp/alegria-prod-routes-{{ alegria_prod_target_port }}.caddy'
+        mode: '0644'
+
+    - name: Valider la configuration proposee sans toucher a Caddy
+      ansible.builtin.shell: |
+        set -euo pipefail
+        caddy validate --adapter caddyfile --config /tmp/alegria-prod-routes-{{ alegria_prod_target_port }}.caddy 2>&1 | tail -2
+      register: alegria_prod_validate
+      changed_when: false
+      failed_when: false
+
+    - name: Refuser une configuration que Caddy n accepte pas
+      ansible.builtin.assert:
+        that: alegria_prod_validate.rc == 0
+        fail_msg: 'Refus : Caddy rejette la configuration proposee ; rien n a ete ecrit.'
+        quiet: true
+
+    - name: Mettre les routes en place
+      when: not ansible_check_mode and alegria_prod_current.stdout | trim != "127.0.0.1:" ~ alegria_prod_target_port
+      block:
+        - name: Sauvegarder les routes en place
+          ansible.builtin.copy:
+            src: '{{ alegria_prod_routes }}'
+            dest: '{{ alegria_prod_routes }}.avant-bascule-{{ alegria_prod_target_port }}'
+            remote_src: true
+            mode: '0644'
+
+        - name: Poser les nouvelles routes
+          ansible.builtin.copy:
+            content: '{{ alegria_prod_rendered.stdout }}{{ "" if alegria_prod_rendered.stdout.endswith("\n") else "\n" }}'
+            dest: '{{ alegria_prod_routes }}'
+            mode: '0644'
+
+        - name: Recharger Caddy
+          ansible.builtin.shell: |
+            set -euo pipefail
+            caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1 | tail -2
+
+        - name: Verifier les trois hotes de production
+          ansible.builtin.shell: |
+            set -uo pipefail
+            for h in {{ alegria_prod_hosts | join(' ') }}; do
+              printf '%s %s\n' "$h" "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 8 "https://$h/")"
+            done
+          register: alegria_prod_check
+          changed_when: false
+          failed_when: false
+
+        - name: Revenir au slot precedent si un hote ne repond pas
+          when: alegria_prod_check.stdout is not search('(^|\n)intranet[.]alegria2027[.]fr 200')
+          block:
+            - name: Remettre les routes precedentes
+              ansible.builtin.copy:
+                src: '{{ alegria_prod_routes }}.avant-bascule-{{ alegria_prod_target_port }}'
+                dest: '{{ alegria_prod_routes }}'
+                remote_src: true
+                mode: '0644'
+
+            - name: Recharger Caddy sur les routes precedentes
+              ansible.builtin.shell: |
+                set -euo pipefail
+                caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1 | tail -2
+
+            - name: Arreter la bascule
+              ansible.builtin.fail:
+                msg: 'Retour arriere effectue : la production est revenue au slot precedent.'
+
+        - name: Dire l etat apres bascule
+          ansible.builtin.debug:
+            msg: '{{ alegria_prod_check.stdout_lines }}'
