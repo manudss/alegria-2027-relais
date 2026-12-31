@@ -82,3 +82,37 @@ redeploiement du commit de `deploy` depuis Render, sans lancer un build source.
 - Les tests de cette maintenance sont locaux et CI, sans creation de service
   preview, sans execution de migration/deploy prod depuis la branche de PR.
   Le premier controle bout en bout du nouveau workflow attend sa fusion.
+
+## Retour arriere en production (OVH, deux slots)
+
+La production OVH ne sert qu'un slot a la fois : `a` sur `127.0.0.1:18090`,
+`b` sur `127.0.0.1:18091`. Le deploiement remplit le slot libre, le verifie en
+boucle locale, puis bascule les routes Caddy. L'ancien slot reste demarre avec
+son image : c'est la cible de retour arriere.
+
+`/opt/alegria-production-neon/release-cycle/state.json` (root, `0600`) porte
+`active`, `previous` et, pour chaque slot, le sha, le numero de version, les
+digests runtime et migration et les runs de publication et de CI. C'est la
+source de verite de ce que sert chaque slot ; `.release-current` n'est qu'un
+recu d'amorcage.
+
+Le nettoyage garde exactement deux images runtime, celle du slot servi et celle
+du slot precedent. Un retour arriere ne reconstruit donc rien et ne rejoue
+aucune migration.
+
+1. Lire `state.json` et confirmer que `previous` est le slot a remettre en
+   service, avec le sha attendu.
+2. Basculer les routes vers ce slot : `prod-slot-switch.yml` avec
+   `alegria_prod_slot=<previous>` et son port (`18090` pour `a`, `18091` pour
+   `b`). Le playbook refuse un conteneur non sain, une image qui ne correspond
+   pas au compose du slot, et revient de lui-meme aux routes precedentes si un
+   hote ne repond pas.
+3. Enregistrer l'etat : `prod-slot-record.yml` avec le meme slot, pour que
+   `active` et `previous` disent la verite au passage suivant.
+4. Verifier `/api/version` (numero, sha, slot), les trois hotes, et
+   `/opt/alegria-production-neon/state/neon-activity.jsonl` qui doit continuer
+   de grossir.
+
+Les migrations n'ont pas de retour arriere automatique : un retour arriere
+n'est sur qu'entre deux releases dont le schema reste compatible, ce qui est le
+cas tant que les migrations sont additives.
