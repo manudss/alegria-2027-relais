@@ -122,3 +122,24 @@ jobs:
           path: ${{ runner.temp }}/alegria-release-state.json
           if-no-files-found: ignore
           retention-days: 30
+
+      # Trace de la mise a jour dans #alegria_alerts. Le message part de GitHub, pas
+      # d un agent : version, slot servi, date, resultat et lien du run. Tant que le
+      # secret du webhook n existe pas, le script le dit et ne poste rien ; une
+      # release ne doit pas echouer pour un canal non branche. En revanche, un
+      # webhook present qui refuse le message fait echouer cette etape, pour qu on
+      # ne croie pas la trace ecrite alors qu elle ne l est pas.
+      - name: Notify #alegria_alerts
+        if: always()
+        env:
+          SLACK_ALEGRIA_ALERTS_WEBHOOK: ${{ secrets.SLACK_ALEGRIA_ALERTS_WEBHOOK }}
+          RELEASE_OUTCOME: ${{ job.status }}
+          RELEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          receipt="$RUNNER_TEMP/alegria-release-state.json"
+          sha="$(jq -r '.active_sha // empty' "$receipt" 2>/dev/null || true)"
+          slot="$(jq -r '.active // empty' "$receipt" 2>/dev/null || true)"
+          export RELEASE_SHA="${sha:-${GITHUB_SHA}}"
+          export RELEASE_SLOT="${slot:-inconnu}"
+          node scripts/notify-slack-release.mjs
