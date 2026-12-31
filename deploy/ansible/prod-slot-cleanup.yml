@@ -97,10 +97,14 @@
     - name: Inventorier les images de la production, garder celles des deux slots
       ansible.builtin.shell: |
         set -euo pipefail
-        python3 - '{{ alegria_prod_root }}' '{{ alegria_prod_write_confirmed }}' '{{ ansible_check_mode }}' <<'PY'
+        python3 - '{{ alegria_prod_root }}' '{{ "write" if (alegria_prod_write_confirmed | bool) and not ansible_check_mode else "dry" }}' <<'PY'
         import json, os, subprocess, sys
 
-        root, confirmed, check = sys.argv[1], sys.argv[2] == 'True', sys.argv[3] == 'True'
+        root = sys.argv[1]
+        # Le mode est calcule en Jinja : un booleen passe en argument se rend en
+        # texte, et une comparaison de texte s est deja trompee une fois ici.
+        confirmed = sys.argv[2] == 'write'
+        check = not confirmed
 
         # Ce qui doit rester : l image de chaque slot enregistre, c est-a-dire celle
         # qui sert et celle du retour arriere. Rien d autre n est conserve.
@@ -151,7 +155,7 @@
             else:
                 in_use.append(f'{image_id[:12]} {repository} : gardee, utilisee par un conteneur')
 
-        print(f'gardees={len(kept)} supprimees={len(removed)} en_usage={len(in_use)}')
+        print(f'gardees={len(kept)} traitees={len(removed)} en_usage={len(in_use)} mode={"ecriture" if confirmed else "a blanc"}')
         for line in kept + removed + in_use:
             print(line)
         PY
