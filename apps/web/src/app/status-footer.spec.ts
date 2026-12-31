@@ -13,6 +13,13 @@ describe('lien « Statut » du pied de page de l’intranet', () => {
     expect(footer).toContain('rel="noopener noreferrer"');
   });
 
+  it('affiche la version servie, le contact et la signature', () => {
+    expect(footer).toContain("'/api/version'");
+    expect(footer).toContain('releaseLabel');
+    expect(footer).toContain('bienvenue@alegria2027.fr');
+    expect(footer).toContain('made by Manu');
+  });
+
   it('est posé sur les pages de la coque, sur la connexion et sur la version servie', () => {
     expect(read('./layout.html')).toContain('<app-status-footer />');
     expect(read('./features/auth/login.html')).toContain('<app-status-footer />');
