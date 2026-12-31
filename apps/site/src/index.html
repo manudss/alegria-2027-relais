@@ -2,7 +2,7 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <title>Alegria 2027 — Rassemblement national du MEJ</title>
+    <title>Alegria 2027 · Site</title>
     <base href="/" />
     <script src="appearance-init.js"></script>
     <meta name="theme-color" content="#fffdf9" />
@@ -11,13 +11,29 @@
       name="description"
       content="Alegria 2027, le rassemblement national du MEJ du 31/10/2027 au 03/11/2027 au Centre de Congrès de Saint-Étienne."
     />
-    <link rel="icon" href="/favicon.ico" sizes="32x32">
-    <link rel="icon" href="/genfavicon-32.png" sizes="32x32">
-    <link rel="icon" href="/genfavicon-16.png" sizes="16x16">
+    <!-- Le site garde son favicon actuel en production ; les hotes de test servent la
+         meme page, donc la version grisee se choisit ici, sur le nom d'hote. -->
+    <link id="icone-ico" rel="icon" href="/favicon.ico" sizes="32x32">
+    <link id="icone-32" rel="icon" href="/genfavicon-32.png" sizes="32x32">
+    <link id="icone-16" rel="icon" href="/genfavicon-16.png" sizes="16x16">
     <link rel="apple-touch-icon" href="/apple-touch-icon-57x57.png" sizes="57x57">
     <link rel="apple-touch-icon" href="/apple-touch-icon-114x114.png" sizes="114x114">
     <link rel="apple-touch-icon" href="/apple-touch-icon-120x120.png" sizes="120x120">
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" sizes="180x180">
+    <script>
+      (function () {
+        if (!location.hostname.startsWith('test-')) return;
+        var icones = {
+          'icone-ico': '/favicon-test.ico',
+          'icone-32': '/genfavicon-test-32.png',
+          'icone-16': '/genfavicon-test-16.png'
+        };
+        Object.keys(icones).forEach(function (id) {
+          var element = document.getElementById(id);
+          if (element) element.setAttribute('href', icones[id]);
+        });
+      })();
+    </script>
     <link rel="manifest" href="/site.webmanifest">
   </head>
   <body>

@@ -6,8 +6,10 @@
 # rendus de role dans /tmp. On garde la sauvegarde la plus recente de chaque
 # famille (c est elle qui sert au retour arriere), et on supprime le reste.
 #
-# Les images ne sont pas supprimees : celle du slot precedent est exactement ce
-# qu il faut pour revenir en arriere. Elles sont listees, pas touchees.
+# Les images aussi : a la fin d un deploiement, il ne doit rester que l image qui
+# sert et celle du retour arriere, plus rien d autre de la production. Tout le
+# reste part, sauf ce qu un conteneur utilise encore (docker refuse alors, et on
+# le dit au lieu de forcer).
 #
 # En --check : le playbook liste ce qu il supprimerait et ce qu il garde, et ne
 # supprime rien.
@@ -92,18 +94,73 @@
       ansible.builtin.debug:
         msg: '{{ alegria_prod_cleaned.stdout_lines | default(["rien supprime (mode a blanc)"]) }}'
 
-    - name: Rappeler les images qui servent au retour arriere
+    - name: Inventorier les images de la production, garder celles des deux slots
       ansible.builtin.shell: |
         set -euo pipefail
-        for slot in a b; do
-          f='{{ alegria_prod_root }}/release-cycle/compose-'"$slot"'.json'
-          [ -f "$f" ] || continue
-          printf 'slot %s : %s\n' "$slot" "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["services"]["api"]["image"])' "$f")"
-        done
-        echo "--- images locales de la production"
-        docker images --format '{{ "{{" }}.Repository{{ "}}" }}:{{ "{{" }}.Tag{{ "}}" }} {{ "{{" }}.ID{{ "}}" }} {{ "{{" }}.CreatedSince{{ "}}" }}' | grep 'vps-production' | head -6 || true
+        python3 - '{{ alegria_prod_root }}' '{{ "write" if (alegria_prod_write_confirmed | bool) and not ansible_check_mode else "dry" }}' <<'PY'
+        import json, os, subprocess, sys
+
+        root = sys.argv[1]
+        # Le mode est calcule en Jinja : un booleen passe en argument se rend en
+        # texte, et une comparaison de texte s est deja trompee une fois ici.
+        confirmed = sys.argv[2] == 'write'
+        check = not confirmed
+
+        # Ce qui doit rester : l image de chaque slot enregistre, c est-a-dire celle
+        # qui sert et celle du retour arriere. Rien d autre n est conserve.
+        keep = {}
+        for slot in ('a', 'b'):
+            path = f'{root}/release-cycle/compose-{slot}.json'
+            if not os.path.exists(path):
+                continue
+            image = json.load(open(path, encoding='utf-8'))['services']['api']['image']
+            digest = image.split('@')[-1]
+            keep[digest] = slot
+
+        families = ('intranet-allegria-2027-vps-production',)
+        listed = subprocess.run(
+            ['docker', 'image', 'ls', '--no-trunc', '--format', '{{ '{{' }}.ID{{ '}}' }} {{ '{{' }}.Repository{{ '}}' }}'],
+            capture_output=True, text=True, check=True).stdout.splitlines()
+
+        candidates = {}
+        for line in listed:
+            image_id, _, repository = line.partition(' ')
+            if not any(name in repository for name in families):
+                continue
+            candidates.setdefault(image_id, repository)
+
+        kept, removed, in_use = [], [], []
+        for image_id, repository in sorted(candidates.items()):
+            digests = subprocess.run(
+                ['docker', 'image', 'inspect', '--format', '{{ '{{' }}json .RepoDigests{{ '}}' }}', image_id],
+                capture_output=True, text=True, check=False).stdout.strip() or '[]'
+            try:
+                repo_digests = json.loads(digests)
+            except ValueError:
+                repo_digests = []
+            slot = None
+            for repo_digest in repo_digests:
+                if repo_digest.split('@')[-1] in keep:
+                    slot = keep[repo_digest.split('@')[-1]]
+                    break
+            if slot:
+                kept.append(f'{image_id[:12]} {repository} : slot {slot}, gardee')
+                continue
+            if check or not confirmed:
+                removed.append(f'{image_id[:12]} {repository} : serait supprimee')
+                continue
+            result = subprocess.run(['docker', 'image', 'rm', image_id], capture_output=True, text=True)
+            if result.returncode == 0:
+                removed.append(f'{image_id[:12]} {repository} : supprimee')
+            else:
+                in_use.append(f'{image_id[:12]} {repository} : gardee, utilisee par un conteneur')
+
+        print(f'gardees={len(kept)} traitees={len(removed)} en_usage={len(in_use)} mode={"ecriture" if confirmed else "a blanc"}')
+        for line in kept + removed + in_use:
+            print(line)
+        PY
       register: alegria_prod_images
-      changed_when: false
+      changed_when: "'supprimee' in alegria_prod_images.stdout"
       check_mode: false
 
     - name: Dire quelles images restent, et pourquoi

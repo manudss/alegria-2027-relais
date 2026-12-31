@@ -33,7 +33,7 @@
         <div class="ct-answer__card" [attr.data-motif]="m.id">
           @if (email()) {
           <p class="ct-answer__label">Écrivez à</p>
-          <p class="ct-answer__email"><a [href]="'mailto:' + email()">{{ email() }}</a></p>
+          <p class="ct-answer__email"><app-protected-email [address]="email()" /></p>
           } @else {
           <p class="ct-answer__label">Adresse à venir</p>
           <p>
@@ -58,7 +58,7 @@
       <li class="jp-card rv" style="--rv-delay: 0s">
         <h3>Contact général</h3>
         @if (event.contacts.general) {
-        <p><a [href]="'mailto:' + event.contacts.general">{{ event.contacts.general }}</a></p>
+        <p><app-protected-email [address]="event.contacts.general" /></p>
         } @else {
         <p><span class="jp-tbc">À venir</span></p>
         <p>L’adresse de contact générale sera publiée ici prochainement.</p>
@@ -67,7 +67,7 @@
       <li class="jp-card jp-card--amber rv" style="--rv-delay: 0.1s">
         <h3>Contact familles d’accueil</h3>
         @if (event.contacts.families) {
-        <p><a [href]="'mailto:' + event.contacts.families">{{ event.contacts.families }}</a></p>
+        <p><app-protected-email [address]="event.contacts.families" /></p>
         } @else {
         <p><span class="jp-tbc">À venir</span></p>
         <p>L’adresse dédiée aux familles d’accueil sera publiée ici prochainement.</p>
@@ -76,7 +76,7 @@
       <li class="jp-card rv" style="--rv-delay: 0.2s">
         <h3>Contact bénévoles</h3>
         @if (event.contacts.volunteers) {
-        <p><a [href]="'mailto:' + event.contacts.volunteers">{{ event.contacts.volunteers }}</a></p>
+        <p><app-protected-email [address]="event.contacts.volunteers" /></p>
         } @else {
         <p><span class="jp-tbc">À venir</span></p>
         <p>L’adresse dédiée aux bénévoles sera publiée ici prochainement.</p>

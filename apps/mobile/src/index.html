@@ -2,7 +2,7 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <title>ALEGRIA</title>
+    <title>Alegria 2027 · Mobile</title>
     <base href="/" />
     <script src="appearance-init.js"></script>
     <meta name="theme-color" content="#fffdf9" />
@@ -13,10 +13,27 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="ALEGRIA" />
-    <link rel="icon" href="/favicon.ico" sizes="32x32" />
-    <link rel="icon" href="/genfavicon-32.png" sizes="32x32" />
-    <link rel="icon" href="/genfavicon-16.png" sizes="16x16" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- Icônes de l'appli : téléphone jaune en production, gris avec un point jaune
+         sur les hôtes de test. Même code servi des deux côtés, donc choix à l'exécution. -->
+    <link id="icone-ico" rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link id="icone-32" rel="icon" href="/genfavicon-32.png" sizes="32x32" />
+    <link id="icone-16" rel="icon" href="/genfavicon-16.png" sizes="16x16" />
+    <link id="icone-180" rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script>
+      (function () {
+        if (!location.hostname.startsWith('test-')) return;
+        var icones = {
+          'icone-ico': '/favicon-test.ico',
+          'icone-32': '/genfavicon-test-32.png',
+          'icone-16': '/genfavicon-test-16.png',
+          'icone-180': '/genfavicon-test-180.png'
+        };
+        Object.keys(icones).forEach(function (id) {
+          var element = document.getElementById(id);
+          if (element) element.setAttribute('href', icones[id]);
+        });
+      })();
+    </script>
     <link rel="manifest" href="/manifest.webmanifest" />
   </head>
   <body>

@@ -99,8 +99,8 @@
           cles Neon deja presentes dans runtime.env :
           {{ alegria_runtime_env_present.stdout | trim }} / 3
 
-    # Le journal d'activite Neon est monte depuis l'hote (voir compose_bytes
-    # dans broker.py). Sans ce repertoire, le fichier resterait dans le
+    # Le journal d'activite Neon est monte depuis l'hote (voir le compose rendu
+    # par prod-slot-start.yml). Sans ce repertoire, le fichier resterait dans le
     # conteneur et disparaitrait au changement de slot.
     - name: Creer le repertoire d'etat du journal d'activite Neon
       ansible.builtin.file:

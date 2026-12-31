@@ -2,14 +2,14 @@
 
 Décision d'Emmanuel, 30 décembre 2026 : un seul déploiement Ansible pour la préprod et la prod, le script maison abandonné, le formulaire de production inchangé, et la possibilité de tout réinstaller et relancer depuis GitHub en une commande.
 
-Ce document décrit le chemin. Il n'active rien : la prod continue de tourner sur `broker.py` tant que chaque étape n'a pas été prouvée sur la préprod, puis sur la prod avec son accord.
+**Bascule faite le 31 décembre 2026** : la production tourne par `prod-release.yml`, et le broker a été retiré du dépôt. Ce document garde la trace du raisonnement ; ce qui reste vrai du chemin est décrit dans `deploy/production/release-cycle/README.md`.
 
 ## Ce qui est déjà vrai
 
 - La préprod est entièrement automatique : CI verte sur `main` → publication des images par digest → relais → déploiement servi (migrations, candidat, bascule, retrait de l'ancien). Prouvé le 30 décembre sur `cfac277c`.
 - Les playbooks Ansible de la préprod existent et tournent en production de service : `preprod-served-{migrate,candidate,candidate-start,switch,candidate-prune,port,verify,rollback}.yml`.
 - Le lint et la vérification de syntaxe sont obligatoires sur chaque PR qui touche `deploy/ansible`.
-- La production est pilotée par `broker.py` derrière une commande SSH forcée, avec un formulaire gelé et des reçus par opération.
+- La production est pilotée par le formulaire, qui joue `prod-release.yml` sur l'hôte (bascule du 31 décembre 2026).
 
 ## Ce que la cible doit couvrir
 

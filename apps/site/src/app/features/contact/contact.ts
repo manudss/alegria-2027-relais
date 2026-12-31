@@ -11,6 +11,7 @@ import { SeoService } from '../../core/seo/seo.service';
 import { eventConfig } from '../../core/config/event.config';
 import { InsertHero } from '../../shared/components/insert-hero/insert-hero';
 import { RevealOnScroll } from '../../shared/directives/reveal-on-scroll';
+import { ProtectedEmail } from '../../shared/components/protected-email/protected-email';
 
 type ContactKey = 'general' | 'families' | 'volunteers';
 
@@ -53,7 +54,7 @@ export const CONTACT_MOTIFS: ContactMotif[] = [
 @Component({
   selector: 'app-contact',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SHARED_IMPORTS, InsertHero, RevealOnScroll],
+  imports: [SHARED_IMPORTS, InsertHero, RevealOnScroll, ProtectedEmail ],
   templateUrl: './contact.html',
   styleUrl: './contact.scss',
 })
