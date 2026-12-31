@@ -28,11 +28,13 @@
     alegria_prod_write_confirmed: false
   tasks:
     # Les digests arrivent soit nus (sha256:...), soit dans une reference d image
-    # complete (ghcr.io/...@sha256:...). L etat ne garde que le digest.
+    # complete (ghcr.io/...@sha256:...). L etat ne garde que le digest. On calcule
+    # des variables dediees : un set_fact ne peut pas ecraser une valeur passee en
+    # --extra-vars, donc reutiliser les memes noms ne marcherait pas.
     - name: Normaliser les digests
       ansible.builtin.set_fact:
-        alegria_prod_runtime_digest: '{{ alegria_prod_runtime_digest.split("@")[-1] }}'
-        alegria_prod_migration_digest: '{{ alegria_prod_migration_digest.split("@")[-1] }}'
+        alegria_prod_runtime_norm: '{{ alegria_prod_runtime_digest.split("@")[-1] }}'
+        alegria_prod_migration_norm: '{{ alegria_prod_migration_digest.split("@")[-1] }}'
 
     - name: Refuser un slot inconnu
       ansible.builtin.assert:
@@ -44,9 +46,9 @@
       ansible.builtin.assert:
         that:
           - alegria_prod_sha is search('^[0-9a-f]{40}$')
-          - alegria_prod_runtime_digest is search('^sha256:[0-9a-f]{64}$')
-          - alegria_prod_migration_digest is search('^sha256:[0-9a-f]{64}$')
-          - alegria_prod_runtime_digest != alegria_prod_migration_digest
+          - alegria_prod_runtime_norm is search('^sha256:[0-9a-f]{64}$')
+          - alegria_prod_migration_norm is search('^sha256:[0-9a-f]{64}$')
+          - alegria_prod_runtime_norm != alegria_prod_migration_norm
           - alegria_prod_publication_run | length > 0
           - alegria_prod_ci_run | length > 0
         fail_msg: 'Refus : recu de release incomplet (sha, deux digests distincts, runs de CI et de publication).'
@@ -76,7 +78,7 @@
     - name: Calculer le nouvel etat
       ansible.builtin.shell: |
         set -euo pipefail
-        python3 - '{{ alegria_prod_state }}' '{{ alegria_prod_slot }}' '{{ alegria_prod_branch }}' '{{ alegria_prod_sha }}' '{{ alegria_prod_runtime_digest }}' '{{ alegria_prod_migration_digest }}' '{{ alegria_prod_publication_run }}' '{{ alegria_prod_ci_run }}' <<'PY'
+        python3 - '{{ alegria_prod_state }}' '{{ alegria_prod_slot }}' '{{ alegria_prod_branch }}' '{{ alegria_prod_sha }}' '{{ alegria_prod_runtime_norm }}' '{{ alegria_prod_migration_norm }}' '{{ alegria_prod_publication_run }}' '{{ alegria_prod_ci_run }}' <<'PY'
         import json, sys
         path, slot, branch, sha, runtime, migration, publication, ci = sys.argv[1:9]
         state = json.load(open(path))
@@ -99,8 +101,8 @@
       ansible.builtin.debug:
         msg:
           - 'slot enregistre : {{ alegria_prod_slot }} ({{ alegria_prod_sha }})'
-          - 'runtime {{ alegria_prod_runtime_digest }}'
-          - 'migration {{ alegria_prod_migration_digest }}'
+          - 'runtime {{ alegria_prod_runtime_norm }}'
+          - 'migration {{ alegria_prod_migration_norm }}'
           - 'publication {{ alegria_prod_publication_run }}, CI {{ alegria_prod_ci_run }}'
           - '{{ "etat deja a jour : rien a changer" if alegria_prod_state_proposed.stdout | trim == alegria_prod_state_now.stdout | trim else "l etat sera mis a jour (active=" ~ alegria_prod_slot ~ ", previous=" ~ ("b" if alegria_prod_slot == "a" else "a") ~ ")" }}'
 
