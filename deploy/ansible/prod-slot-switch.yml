@@ -29,6 +29,9 @@
     # Une ecriture reelle exige un accord explicite : sans lui, le playbook
     # refuse de tourner autrement qu en --check.
     alegria_prod_write_confirmed: false
+    # Release attendue, pour le controle de version apres bascule. Vide = on ne
+    # compare pas le sha, on verifie seulement que le service repond.
+    alegria_prod_release_sha: ''
   tasks:
     - name: Refuser une ecriture non confirmee
       ansible.builtin.assert:
@@ -125,8 +128,71 @@
           changed_when: false
           failed_when: false
 
-        - name: Revenir au slot precedent si un hote ne repond pas
-          when: alegria_prod_check.stdout is not search('(^|\n)intranet[.]alegria2027[.]fr 200')
+        # Controle de version : la route /api/version dit ce que l instance sert
+        # vraiment. Une release anterieure a cette route repond 404 : dans ce cas
+        # on ne conclut pas a un echec, on se rabat sur la comparaison entre le
+        # conteneur du slot servi et son compose.
+        - name: Lire la version servie par les hotes publics
+          ansible.builtin.shell: |
+            set -uo pipefail
+            code=$(curl -sS -o /tmp/alegria-version.json -w '%{http_code}' --max-time 8 https://{{ alegria_prod_hosts[0] }}/api/version || echo 000)
+            echo "http=$code"
+            head -c 400 /tmp/alegria-version.json 2>/dev/null || true
+          register: alegria_prod_version_probe
+          changed_when: false
+          failed_when: false
+
+        - name: Conclure sur la version servie
+          ansible.builtin.shell: |
+            set -euo pipefail
+            python3 - '/tmp/alegria-version.json' '{{ alegria_prod_version_probe.stdout_lines[0] | default("http=000") }}' '{{ alegria_prod_release_sha }}' '{{ alegria_prod_project }}' '{{ alegria_prod_compose }}' <<'PY'
+            import json, re, subprocess, sys
+
+            path, first_line, expected, project, compose = sys.argv[1:6]
+            code = re.search(r'http=(\d{3})', first_line)
+            code = code.group(1) if code else '000'
+            if code != '200':
+                # Route absente ou service muet : repli documente, pas un echec.
+                print('version=absente')
+                print(f'raison=la route /api/version ne repond pas (http {code})')
+                try:
+                    image = json.load(open(compose))['services']['api']['image']
+                except Exception as error:  # noqa: BLE001 - on veut le dire, pas le masquer
+                    print(f'compose=illisible ({error})')
+                    sys.exit(0)
+                running = subprocess.run(
+                    ['docker', 'inspect', '--format', '{{ "{{" }}.Config.Image{{ "}}" }}', f'{project}-api-1'],
+                    capture_output=True, text=True,
+                ).stdout.strip()
+                print(f'compose={image}')
+                print(f'conteneur={running}')
+                print('verdict=' + ('ok' if running == image else 'ecart'))
+                sys.exit(0)
+            try:
+                served = json.load(open(path))
+            except Exception as error:  # noqa: BLE001
+                print(f'version=illisible ({error})')
+                print('verdict=ecart')
+                sys.exit(0)
+            print(f"version={served.get('sha')}")
+            print(f"slot={served.get('slot')}")
+            if expected:
+                print('verdict=' + ('ok' if served.get('sha') == expected else 'ecart'))
+            else:
+                print('verdict=ok')
+            PY
+          register: alegria_prod_version
+          changed_when: false
+          failed_when: false
+
+        - name: Dire ce que la version servie raconte
+          ansible.builtin.debug:
+            msg: '{{ alegria_prod_version.stdout_lines }}'
+
+        - name: Revenir au slot precedent si un hote ne repond pas, ou si la version ne correspond pas
+          when: >-
+            alegria_prod_check.stdout is not search('(^|\n)intranet[.]alegria2027[.]fr 200')
+            or alegria_prod_version.stdout is search('verdict=ecart')
           block:
             - name: Remettre les routes precedentes
               ansible.builtin.copy:
