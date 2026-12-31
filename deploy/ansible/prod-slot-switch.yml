@@ -32,6 +32,13 @@
     # Release attendue, pour le controle de version apres bascule. Vide = on ne
     # compare pas le sha, on verifie seulement que le service repond.
     alegria_prod_release_sha: ''
+    # Slot vise, deduit du port : le controle de version s en sert quand /api/version
+    # est absente (release anterieure a la route), pour comparer le conteneur du slot
+    # servi a son compose. Ces trois variables manquaient : la bascule reussissait,
+    # puis le controle de version echouait sur une variable indefinie.
+    alegria_prod_slot: '{{ "a" if alegria_prod_target_port | int == 18090 else "b" }}'
+    alegria_prod_project: 'alegria-production-neon{{ "" if alegria_prod_slot == "a" else "-b" }}'
+    alegria_prod_compose: '{{ alegria_prod_root }}/release-cycle/compose-{{ alegria_prod_slot }}.json'
   tasks:
     - name: Refuser une ecriture non confirmee
       ansible.builtin.assert:
