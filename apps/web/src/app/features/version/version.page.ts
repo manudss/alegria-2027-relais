@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { AfterViewInit, ElementRef, viewChild } from '@angular/core';
 import { STATUS_WIDGET_RESIZER_URL, STATUS_WIDGET_URL } from '@mej-allegria/shared';
+import { StatusFooterComponent } from '../../shared/status-footer.component';
 
 /** Ce que l'API rend sur /api/version. */
 interface DeployedVersion {
@@ -72,6 +73,7 @@ function loadResizer(): Promise<void> {
 @Component({
   standalone: true,
   selector: 'app-version-page',
+  imports: [StatusFooterComponent],
   template: `
     <main class="version">
       <h1>Version servie</h1>
@@ -114,6 +116,8 @@ function loadResizer(): Promise<void> {
           sandbox="allow-scripts allow-same-origin allow-popups"
         ></iframe>
       </section>
+
+      <app-status-footer />
     </main>
   `,
   styles: [

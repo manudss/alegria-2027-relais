@@ -32,10 +32,10 @@ import { LoadingSkeletonComponent } from './shared/loading-skeleton.component';
 import { FeedbackButton } from './features/feedback/feedback-button';
 import { FeedbackApiService } from './services/api.services';
 import { PAGE_HELP } from './shared/page-help';
+import { StatusFooterComponent } from './shared/status-footer.component';
 import { TuiNavigation } from '@taiga-ui/layout';
 import { NgTemplateOutlet } from "@angular/common";
 import { TuiAvatar, TuiChevron, TuiFade } from "@taiga-ui/kit";
-import { STATUS_PAGE_URL } from '@mej-allegria/shared';
 
 @Component({
   selector: 'app-layout',
@@ -54,6 +54,7 @@ import { STATUS_PAGE_URL } from '@mej-allegria/shared';
     TuiFade,
     TuiAvatar,
     LoadingSkeletonComponent,
+    StatusFooterComponent,
   ],
   templateUrl: './layout.html',
   styleUrl: './layout.scss',
@@ -116,9 +117,6 @@ export class Layout {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly helpTemplate = viewChild.required<TemplateRef<unknown>>('helpDialog');
   protected readonly glossary = GLOSSARY;
-
-  /** Lien du pied de page vers l'état public des services. */
-  protected readonly statusUrl = STATUS_PAGE_URL;
   protected readonly helpStep = signal(0);
   protected get helpTour() {
     return tourFor(this.auth.currentUser()?.roles ?? []);

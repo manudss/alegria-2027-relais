@@ -436,22 +436,3 @@
   padding: 0.75rem;
   color: var(--appearance-muted, #6f666f);
 }
-
-/* Pied de page commun : un seul lien, présent sur toutes les pages de l'intranet. */
-.allegria-footer {
-  padding: 1rem 1.25rem 1.25rem;
-  text-align: center;
-  font-size: 0.8125rem;
-  color: var(--appearance-muted, #6f666f);
-
-  a {
-    color: inherit;
-    text-decoration: underline;
-    text-underline-offset: 0.15em;
-  }
-
-  a:hover,
-  a:focus-visible {
-    color: var(--appearance-text, #241d24);
-  }
-}
