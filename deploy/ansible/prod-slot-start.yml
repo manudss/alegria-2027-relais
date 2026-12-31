@@ -78,6 +78,14 @@
             env['ALEGRIA_RELEASE_SHA'] = sha
         env['ALEGRIA_SLOT'] = slot
         env['ALEGRIA_DEPLOYED_AT'] = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        # Le journal d activite Neon doit survivre au changement de slot : sans ce
+        # montage, le conteneur ecrit dans /tmp et l historique repart de zero a
+        # chaque deploiement (constate le 31/12 en production).
+        root = path.rsplit('/release-cycle/', 1)[0]
+        montages = api.setdefault('volumes', [])
+        cible = '/var/lib/alegria'
+        if not any(str(m).split(':')[-1] == cible for m in montages):
+            montages.append(f'{root}/state:{cible}')
         json.dump(data, sys.stdout, sort_keys=True)
         print()
         PY
@@ -92,6 +100,15 @@
           - 'image demandee : {{ alegria_prod_runtime_image }}'
           - 'image du compose actuel : {{ alegria_prod_compose_now.stdout | trim }}'
           - '{{ "deja a cette image : rien a changer" if alegria_prod_compose_now.stdout | trim == alegria_prod_runtime_image else "le compose du slot sera mis a cette image" }}'
+
+    - name: Donner au conteneur le repertoire d etat (journal d activite Neon)
+      ansible.builtin.file:
+        path: '{{ alegria_prod_root }}/state'
+        state: directory
+        owner: '1000'
+        group: '1000'
+        mode: '0750'
+      when: not ansible_check_mode
 
     - name: Ecrire et demarrer le slot
       when: not ansible_check_mode
