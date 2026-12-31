@@ -115,16 +115,66 @@
             remote_src: true
             mode: '0644'
 
+        # Meme precaution qu'au fichier temporaire : le saut de ligne final s'ecrit en
+        # YAML. Un litteral "\n" dans une expression Jinja n'est pas interprete et arrivait
+        # tel quel dans le fichier installe, que Caddy refusait alors de charger.
         - name: Poser les nouvelles routes
           ansible.builtin.copy:
-            content: '{{ alegria_prod_rendered.stdout }}{{ "" if alegria_prod_rendered.stdout.endswith("\n") else "\n" }}'
+            content: "{{ alegria_prod_rendered.stdout }}\n"
             dest: '{{ alegria_prod_routes }}'
             mode: '0644'
 
-        - name: Recharger Caddy
+        # Le fichier installe est valide avant tout rechargement : une faute de rendu
+        # doit s'arreter ici, pas dans Caddy en train de servir la production.
+        - name: Valider le fichier installe, avant de recharger
           ansible.builtin.shell: |
-            set -euo pipefail
+            set -uo pipefail
+            caddy validate --adapter caddyfile --config '{{ alegria_prod_routes }}' 2>&1 | tail -2
+          register: alegria_prod_validate_installed
+          changed_when: false
+          failed_when: false
+
+        - name: Recharger Caddy
+          when: alegria_prod_validate_installed.rc == 0
+          ansible.builtin.shell: |
+            set -uo pipefail
             caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1 | tail -2
+          register: alegria_prod_reload
+          changed_when: true
+          failed_when: false
+
+        # Reprise automatique : si le fichier installe est invalide ou si Caddy refuse de
+        # recharger, la sauvegarde faite juste avant est remise et rechargee. Sans cela, la
+        # production continuait de servir sur la configuration en memoire, mais le fichier
+        # sur le disque restait casse : un redemarrage de Caddy aurait fait tomber le service.
+        - name: Revenir aux routes precedentes si la bascule echoue
+          when: >-
+            alegria_prod_validate_installed.rc != 0
+            or (alegria_prod_reload.rc | default(0)) != 0
+          block:
+            - name: Remettre la sauvegarde des routes
+              ansible.builtin.copy:
+                src: '{{ alegria_prod_routes }}.avant-bascule-{{ alegria_prod_target_port }}'
+                dest: '{{ alegria_prod_routes }}'
+                remote_src: true
+                mode: '0644'
+
+            - name: Recharger Caddy sur les routes precedentes
+              ansible.builtin.shell: |
+                set -uo pipefail
+                caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1 | tail -2
+              register: alegria_prod_reload_back
+              changed_when: true
+              failed_when: false
+
+            - name: Arreter la bascule, routes precedentes remises
+              ansible.builtin.fail:
+                msg: >-
+                  Refus : la bascule n a pas abouti. Fichier installe :
+                  {{ alegria_prod_validate_installed.stdout | default('') | trim }}
+                  Rechargement : {{ alegria_prod_reload.stdout | default('non tente') | trim }}
+                  Les routes precedentes ont ete remises et rechargees
+                  (rc={{ alegria_prod_reload_back.rc }}). Rien n a ete bascule.
 
         - name: Verifier les trois hotes de production
           ansible.builtin.shell: |
