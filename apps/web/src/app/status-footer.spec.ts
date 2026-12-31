@@ -20,6 +20,11 @@ describe('lien « Statut » du pied de page de l’intranet', () => {
     expect(footer).toContain('made by Manu');
   });
 
+  it('rend la version cliquable vers la page qui la detaille', () => {
+    expect(footer).toContain('routerLink="/version"');
+    expect(footer).toContain('RouterLink');
+  });
+
   it('est posé sur les pages de la coque, sur la connexion et sur la version servie', () => {
     expect(read('./layout.html')).toContain('<app-status-footer />');
     expect(read('./features/auth/login.html')).toContain('<app-status-footer />');
