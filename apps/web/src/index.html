@@ -11,21 +11,29 @@
     <!-- Icônes de l'intranet : fenêtre rouge en production, grise avec un point rouge
          sur les hôtes de test. La préprod sert le même code que la production, donc le
          choix se fait ici, sur le nom d'hôte, et pas à la construction. -->
-    <link rel="icon" href="/favicon.ico" sizes="32x32" data-test-href="/favicon-test.ico">
-    <link rel="icon" href="/genfavicon-32.png" sizes="32x32" data-test-href="/genfavicon-test-32.png">
-    <link rel="icon" href="/genfavicon-16.png" sizes="16x16" data-test-href="/genfavicon-test-16.png">
+    <link id="icone-ico" rel="icon" href="/favicon.ico" sizes="32x32">
+    <link id="icone-32" rel="icon" href="/genfavicon-32.png" sizes="32x32">
+    <link id="icone-16" rel="icon" href="/genfavicon-16.png" sizes="16x16">
     <link rel="apple-touch-icon" href="/apple-touch-icon-57x57.png" sizes="57x57">
     <link rel="apple-touch-icon" href="/apple-touch-icon-114x114.png" sizes="114x114">
     <link rel="apple-touch-icon" href="/apple-touch-icon-120x120.png" sizes="120x120">
-    <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" sizes="180x180" data-test-href="/genfavicon-test-180.png">
+    <link id="icone-180" rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" sizes="180x180">
     <script>
-      // Les trois hôtes de test servent exactement le même code que la production :
-      // l'icône de test ne peut donc pas être un autre fichier dans cette page, elle
-      // se choisit à l'exécution. Même règle que le titre de l'onglet.
+      // Les hôtes de test servent exactement le même code que la production : l'icône
+      // de test ne peut donc pas être un autre fichier dans cette page, elle se choisit
+      // à l'exécution. Même règle que le titre de l'onglet. Les adresses sont des
+      // constantes de ce fichier : rien de ce que contient la page n'est réinjecté.
       (function () {
         if (!location.hostname.startsWith('test-')) return;
-        document.querySelectorAll('link[data-test-href]').forEach(function (link) {
-          link.setAttribute('href', link.getAttribute('data-test-href'));
+        var icones = {
+          'icone-ico': '/favicon-test.ico',
+          'icone-32': '/genfavicon-test-32.png',
+          'icone-16': '/genfavicon-test-16.png',
+          'icone-180': '/genfavicon-test-180.png'
+        };
+        Object.keys(icones).forEach(function (id) {
+          var element = document.getElementById(id);
+          if (element) element.setAttribute('href', icones[id]);
         });
       })();
     </script>
