@@ -118,6 +118,8 @@
       - '{{ alegria_runtime_socket_dir }}'
       - --template
       - '{{ alegria_runtime_kit }}/served_candidate.compose.yml'
+      - --deploy-root
+      - '{{ alegria_runtime_root }}/{{ alegria_runtime_project }}'
   changed_when: false
 
 # En mode --check sur un slot qui n existe pas encore, le repertoire n a pas ete cree : la

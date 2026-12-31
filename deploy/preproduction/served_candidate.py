@@ -163,7 +163,7 @@ def write_new(path, text, mode):
 
 
 def prepare(root, project, image, port, runtime_env, mailman_core_env, socket_dir, template=None,
-            archiver_secret_file=ARCHIVER_SECRET_FILE):
+            archiver_secret_file=ARCHIVER_SECRET_FILE, deploy_root=None):
     root = Path(root)
     need(root.is_dir() and not root.is_symlink(), 'repertoire du candidat absent')
     need(not root.stat().st_mode & 0o077, 'repertoire du candidat trop ouvert')
@@ -174,7 +174,12 @@ def prepare(root, project, image, port, runtime_env, mailman_core_env, socket_di
     password = read_rest_password(mailman_core_env)
     compose_path = root / 'compose.yml'
     mailman_path = root / 'mailman.env'
-    compose = render_compose(template_text, project, image, port, runtime_env, mailman_path, socket_dir)
+    # Le rendu peut se faire dans un repertoire temporaire : les fichiers y sont ecrits, mais
+    # le chemin du bloc Mailman inscrit dans le compose doit rester celui du slot deploye,
+    # sinon le conteneur pointerait vers /tmp au demarrage.
+    mailman_env_in_compose = (Path(deploy_root) if deploy_root else root) / 'mailman.env'
+    compose = render_compose(template_text, project, image, port, runtime_env,
+                             mailman_env_in_compose, socket_dir)
     mailman = render_mailman_env(password, read_archiver_secret(archiver_secret_file))
     write_new(compose_path, compose, 0o644)
     try:
@@ -198,12 +203,13 @@ def main(argv=None):
     render.add_argument('--socket-dir', required=True)
     render.add_argument('--template')
     render.add_argument('--archiver-secret', default=ARCHIVER_SECRET_FILE)
+    render.add_argument('--deploy-root', default=None)
     arguments = parser.parse_args(argv)
     try:
         compose, mailman = prepare(arguments.root, arguments.project, arguments.image,
                                    arguments.port, arguments.runtime_env, arguments.mailman_core_env,
                                    arguments.socket_dir, arguments.template,
-                                   arguments.archiver_secret)
+                                   arguments.archiver_secret, arguments.deploy_root)
     except Refused as error:
         print('refus : ' + str(error), file=sys.stderr)
         return 2
