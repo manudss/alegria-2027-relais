@@ -54,6 +54,8 @@ describe('Page « Version servie »', () => {
     expect(frame?.getAttribute('src')).toBe(STATUS_WIDGET_URL);
     expect(frame?.getAttribute('sandbox')).toBe('allow-scripts allow-same-origin allow-popups');
     expect(frame?.getAttribute('title')).toContain('État des services');
+    // Le pied de page de l'intranet suit le widget.
+    expect(page.querySelector('app-status-footer')).toBeTruthy();
     // Le widget vient après les informations de livraison.
     expect(
       delivery!.compareDocumentPosition(frame!) & Node.DOCUMENT_POSITION_FOLLOWING,

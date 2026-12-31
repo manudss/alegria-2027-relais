@@ -6,12 +6,13 @@ import { finalize } from 'rxjs';
 import { AuthApiService } from '../../services/api.services';
 import { AuthService } from '../../core/auth.service';
 import { PublicFeedbackLink } from '../feedback/public-feedback-link';
+import { StatusFooterComponent } from '../../shared/status-footer.component';
 import { TuiPassword } from "@taiga-ui/kit";
 
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [FormField, TuiButton, TuiError, TuiTextfield, TuiInput, TuiPassword, TuiIcon, PublicFeedbackLink],
+  imports: [FormField, TuiButton, TuiError, TuiTextfield, TuiInput, TuiPassword, TuiIcon, PublicFeedbackLink, StatusFooterComponent],
   templateUrl: './login.html',
   styleUrls: ['./login.scss'],
 })
