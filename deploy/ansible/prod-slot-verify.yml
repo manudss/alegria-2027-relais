@@ -39,7 +39,7 @@
     - name: Lire l etat du cycle de livraison
       ansible.builtin.command:
         argv: ['python3', '-c', 'import json,sys;d=json.load(open(sys.argv[1]));s=d["slots"].get(sys.argv[2],{});print(s.get("sha","?"),s.get("runtime_digest","?"))', '{{ alegria_prod_root }}/release-cycle/state.json', '{{ alegria_prod_slot }}']
-      register: alegria_prod_state
+      register: alegria_prod_slot_state
       changed_when: false
       check_mode: false
       failed_when: false
@@ -82,7 +82,7 @@
         msg:
           - 'slot {{ alegria_prod_slot }} : projet {{ alegria_prod_project }}, port {{ alegria_prod_port }}'
           - 'compose : {{ alegria_prod_compose_image.stdout | default("illisible") }}'
-          - 'slot dans state.json : {{ alegria_prod_state.stdout | default("illisible") }}'
+          - 'slot dans state.json : {{ alegria_prod_slot_state.stdout | default("illisible") }}'
           - 'conteneur : {{ alegria_prod_container.stdout | trim }}'
           - 'boucle locale /api : {{ alegria_prod_local.stdout | trim }}'
           - 'routes servies : {{ alegria_prod_routes_now.stdout | trim }}'

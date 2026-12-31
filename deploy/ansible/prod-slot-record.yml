@@ -17,7 +17,10 @@
   any_errors_fatal: true
   vars:
     alegria_prod_root: /opt/alegria-production-neon
-    alegria_prod_state: '{{ alegria_prod_root }}/release-cycle/state.json'
+    # Nom distinct de tout ce que les autres playbooks enregistrent : un fait
+    # enregistre l emporte sur une variable de play, et `alegria_prod_state` est
+    # deja pris par le contenu de l etat dans prod-slot-verify.yml.
+    alegria_prod_state_path: '{{ alegria_prod_root }}/release-cycle/state.json'
     alegria_prod_slot: b
     alegria_prod_branch: prod
     alegria_prod_sha: ''
@@ -57,7 +60,7 @@
 
     - name: Exiger un etat protege
       ansible.builtin.stat:
-        path: '{{ alegria_prod_state }}'
+        path: '{{ alegria_prod_state_path }}'
       register: alegria_prod_state_stat
 
     - name: Refuser un etat absent ou mal protege
@@ -71,7 +74,7 @@
 
     - name: Lire l etat actuel
       ansible.builtin.command:
-        argv: ['cat', '{{ alegria_prod_state }}']
+        argv: ['cat', '{{ alegria_prod_state_path }}']
       register: alegria_prod_state_now
       changed_when: false
       check_mode: false
@@ -79,7 +82,7 @@
     - name: Calculer le nouvel etat
       ansible.builtin.shell: |
         set -euo pipefail
-        python3 - '{{ alegria_prod_state }}' '{{ alegria_prod_slot }}' '{{ alegria_prod_branch }}' '{{ alegria_prod_sha }}' '{{ alegria_prod_runtime_norm }}' '{{ alegria_prod_migration_norm }}' '{{ alegria_prod_publication_run }}' '{{ alegria_prod_ci_run }}' <<'PY'
+        python3 - '{{ alegria_prod_state_path }}' '{{ alegria_prod_slot }}' '{{ alegria_prod_branch }}' '{{ alegria_prod_sha }}' '{{ alegria_prod_runtime_norm }}' '{{ alegria_prod_migration_norm }}' '{{ alegria_prod_publication_run }}' '{{ alegria_prod_ci_run }}' <<'PY'
         import json, sys
         path, slot, branch, sha, runtime, migration, publication, ci = sys.argv[1:9]
         state = json.load(open(path))
@@ -115,13 +118,13 @@
       block:
         - name: Sauvegarder l etat courant
           ansible.builtin.copy:
-            src: '{{ alegria_prod_state }}'
-            dest: '{{ alegria_prod_state }}.avant-{{ alegria_prod_slot }}-{{ lookup("pipe", "date -u +%Y%m%dT%H%M%SZ") }}'
+            src: '{{ alegria_prod_state_path }}'
+            dest: '{{ alegria_prod_state_path }}.avant-{{ alegria_prod_slot }}-{{ lookup("pipe", "date -u +%Y%m%dT%H%M%SZ") }}'
             remote_src: true
             mode: '0600'
 
         - name: Ecrire le nouvel etat
           ansible.builtin.copy:
             content: '{{ alegria_prod_state_proposed.stdout }}{{ "" if alegria_prod_state_proposed.stdout.endswith("\n") else "\n" }}'
-            dest: '{{ alegria_prod_state }}'
+            dest: '{{ alegria_prod_state_path }}'
             mode: '0600'
