@@ -22,6 +22,13 @@ export const appRoutes: Route[] = [
     loadComponent: () => import('./features/db-wake/db-wake.page').then((m) => m.DbWakePage),
   },
   {
+    // Page publique : elle dit ce qui tourne (version, date de mise en production,
+    // slot), pour verifier une bascule sans compte et sans passer par la machine.
+    path: 'version',
+    title: 'Version servie',
+    loadComponent: () => import('./features/version/version.page').then((m) => m.VersionPage),
+  },
+  {
     path: 'login',
     title: 'Connexion',
     loadComponent: () => import('./features/auth/login').then((m) => m.LoginComponent),
