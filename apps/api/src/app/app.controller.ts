@@ -25,6 +25,14 @@ export class AppController {
     return { status: 'ok' };
   }
 
+  // Version deployee : le sha, la date de construction de l image, la date de
+  // mise en service et le slot qui sert cette instance. Sert a verifier une
+  // bascule sans passer par la machine.
+  @Get('version')
+  getVersion() {
+    return this.appService.getVersion();
+  }
+
   @Get('health')
   getHealth() {
     return this.appService.getHealth();
