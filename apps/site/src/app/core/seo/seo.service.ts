@@ -1,9 +1,8 @@
 import { DOCUMENT } from '@angular/common';
 import { Injectable, inject } from '@angular/core';
 import { Meta, Title } from '@angular/platform-browser';
+import { formatPageTitle } from '@mej-allegria/shared';
 import { SeoMeta } from '../models/content.models';
-
-const SITE_NAME = 'Alegria 2027 — MEJ';
 const DEFAULT_OG_IMAGE = '/images/og/alegria-2027-default.jpg';
 const SITE_URL = 'https://alegria2027.mej.fr';
 
@@ -18,7 +17,7 @@ export class SeoService {
   private readonly document = inject(DOCUMENT);
 
   apply(meta: SeoMeta): void {
-    const fullTitle = `${meta.title} · ${SITE_NAME}`;
+    const fullTitle = formatPageTitle(meta.title, 'Site');
     this.titleService.setTitle(fullTitle);
 
     this.setTag('description', meta.description);

@@ -12,6 +12,7 @@ import {
   RouterLinkActive,
   RouterOutlet,
 } from '@angular/router';
+import { formatPageTitle } from '@mej-allegria/shared';
 import { TuiButton, TuiDialogService, TuiIcon } from '@taiga-ui/core';
 import { GLOSSARY, tourFor } from './shared/help-content';
 import {
@@ -226,7 +227,7 @@ export class Layout {
     effect(() => {
       const currentPageTitle = this.currentPageTitle();
 
-      this.titleService.setTitle(`Alegria 2027 - ${currentPageTitle}`);
+      this.titleService.setTitle(formatPageTitle(currentPageTitle, 'Intranet'));
       this.isMobileMenuOpen.set(false);
     });
   }
