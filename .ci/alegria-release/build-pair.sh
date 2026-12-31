@@ -16,10 +16,14 @@ archive_hash=$(sha256sum "$work/source.tar" | cut -d' ' -f1)
 recipe_hash=$(sha256sum "$work/context/Dockerfile.preview" | cut -d' ' -f1)
 lock_hash=$(sha256sum "$work/context/package-lock.json" | cut -d' ' -f1)
 printf 'revision=%s\nsource_sha=%s\nlock_sha=%s\nrecipe_sha=%s\n' "$GITHUB_SHA" "$archive_hash" "$lock_hash" "$recipe_hash" > "$out/inputs"
+# Le numero de version est le nombre de commits de l historique jusqu a ce sha : stable
+# pour une release donnee, lisible par un humain, et sans fichier de version a maintenir.
+release_number=$(git rev-list --count "$GITHUB_SHA")
 for component in runtime migration; do
   target=runtime; [[ $component != migration ]] || target=build
   docker buildx build --platform linux/amd64 --file "$work/context/Dockerfile.preview" --target "$target" \
     --provenance=false --sbom=false \
+    --build-arg "ALEGRIA_RELEASE_NUMBER=$release_number" \
     --label "org.opencontainers.image.revision=$GITHUB_SHA" \
     --label "org.opencontainers.image.title=alegria-ovh-durable-$component" \
     --label "com.alegria.github-build.recipe-sha256=$recipe_hash" \
