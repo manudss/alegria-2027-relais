@@ -13,10 +13,20 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="ALEGRIA" />
-    <link rel="icon" href="/favicon.ico" sizes="32x32" />
-    <link rel="icon" href="/genfavicon-32.png" sizes="32x32" />
-    <link rel="icon" href="/genfavicon-16.png" sizes="16x16" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- Icônes de l'appli : téléphone jaune en production, gris avec un point jaune
+         sur les hôtes de test. Même code servi des deux côtés, donc choix à l'exécution. -->
+    <link rel="icon" href="/favicon.ico" sizes="32x32" data-test-href="/favicon-test.ico" />
+    <link rel="icon" href="/genfavicon-32.png" sizes="32x32" data-test-href="/genfavicon-test-32.png" />
+    <link rel="icon" href="/genfavicon-16.png" sizes="16x16" data-test-href="/genfavicon-test-16.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" data-test-href="/genfavicon-test-180.png" />
+    <script>
+      (function () {
+        if (!location.hostname.startsWith('test-')) return;
+        document.querySelectorAll('link[data-test-href]').forEach(function (link) {
+          link.setAttribute('href', link.getAttribute('data-test-href'));
+        });
+      })();
+    </script>
     <link rel="manifest" href="/manifest.webmanifest" />
   </head>
   <body>
