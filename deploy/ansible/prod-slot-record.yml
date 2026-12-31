@@ -1,0 +1,130 @@
+---
+# Enregistre une release dans l etat du cycle de livraison de la production.
+#
+# Le cycle de livraison garde son etat dans release-cycle/state.json : quel slot
+# sert, quel slot est en attente, et le recu de chaque slot (sha, digests runtime
+# et migration, runs de CI et de publication). C est le broker qui l ecrit
+# aujourd hui. Un deploiement mene par Ansible doit le mettre a jour aussi, sinon
+# l operation broker suivante raisonnerait sur un etat faux.
+#
+# Ce playbook ne fait que cela : il lit l etat, calcule le nouvel etat, et
+# l ecrit apres sauvegarde. Il ne touche ni aux conteneurs, ni aux routes, ni aux
+# donnees. En --check il montre l ecart et s arrete.
+- name: Enregistrer une release dans l etat du cycle de livraison
+  hosts: alegria
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  vars:
+    alegria_prod_root: /opt/alegria-production-neon
+    # Nom distinct de tout ce que les autres playbooks enregistrent : un fait
+    # enregistre l emporte sur une variable de play, et `alegria_prod_state` est
+    # deja pris par le contenu de l etat dans prod-slot-verify.yml.
+    alegria_prod_state_path: '{{ alegria_prod_root }}/release-cycle/state.json'
+    alegria_prod_slot: b
+    alegria_prod_branch: prod
+    alegria_prod_sha: ''
+    # Images de la release, epinglees par digest : c est ce que passent les autres
+    # playbooks de la chaine. L etat, lui, ne garde que le digest.
+    alegria_prod_runtime_image: ''
+    alegria_prod_migration_image: ''
+    alegria_prod_publication_run: ''
+    alegria_prod_ci_run: ''
+    alegria_prod_write_confirmed: false
+  tasks:
+    # Les images arrivent en reference complete (ghcr.io/...@sha256:...), ou en
+    # digest nu. L etat ne garde que le digest : on le calcule dans des variables
+    # dediees, car un set_fact ne peut pas ecraser une valeur passee en --extra-vars.
+    - name: Extraire les digests
+      ansible.builtin.set_fact:
+        alegria_prod_runtime_norm: '{{ alegria_prod_runtime_image.split("@")[-1] }}'
+        alegria_prod_migration_norm: '{{ alegria_prod_migration_image.split("@")[-1] }}'
+
+    - name: Refuser un slot inconnu
+      ansible.builtin.assert:
+        that: alegria_prod_slot in ['a', 'b']
+        fail_msg: 'Refus : slot attendu, a ou b.'
+        quiet: true
+
+    - name: Refuser un recu incomplet
+      ansible.builtin.assert:
+        that:
+          - alegria_prod_sha is search('^[0-9a-f]{40}$')
+          - alegria_prod_runtime_norm is search('^sha256:[0-9a-f]{64}$')
+          - alegria_prod_migration_norm is search('^sha256:[0-9a-f]{64}$')
+          - alegria_prod_runtime_norm != alegria_prod_migration_norm
+          - alegria_prod_publication_run | length > 0
+          - alegria_prod_ci_run | length > 0
+        fail_msg: 'Refus : recu de release incomplet (sha, deux digests distincts, runs de CI et de publication).'
+        quiet: true
+
+    - name: Exiger un etat protege
+      ansible.builtin.stat:
+        path: '{{ alegria_prod_state_path }}'
+      register: alegria_prod_state_stat
+
+    - name: Refuser un etat absent ou mal protege
+      ansible.builtin.assert:
+        that:
+          - alegria_prod_state_stat.stat.exists
+          - alegria_prod_state_stat.stat.pw_name == 'root'
+          - alegria_prod_state_stat.stat.mode == '0600'
+        fail_msg: 'Refus : state.json doit exister, appartenir a root et etre en mode 600.'
+        quiet: true
+
+    - name: Lire l etat actuel
+      ansible.builtin.command:
+        argv: ['cat', '{{ alegria_prod_state_path }}']
+      register: alegria_prod_state_now
+      changed_when: false
+      check_mode: false
+
+    - name: Calculer le nouvel etat
+      ansible.builtin.shell: |
+        set -euo pipefail
+        python3 - '{{ alegria_prod_state_path }}' '{{ alegria_prod_slot }}' '{{ alegria_prod_branch }}' '{{ alegria_prod_sha }}' '{{ alegria_prod_runtime_norm }}' '{{ alegria_prod_migration_norm }}' '{{ alegria_prod_publication_run }}' '{{ alegria_prod_ci_run }}' <<'PY'
+        import json, sys
+        path, slot, branch, sha, runtime, migration, publication, ci = sys.argv[1:9]
+        state = json.load(open(path))
+        other = 'b' if slot == 'a' else 'a'
+        state['slots'][slot] = {
+            'branch': branch, 'ci_run': ci, 'migration_digest': migration,
+            'publication_run': publication, 'runtime_digest': runtime,
+            'sha': sha, 'version': 1,
+        }
+        state['active'] = slot
+        state['previous'] = other
+        state['validated'] = False
+        print(json.dumps(state, sort_keys=True))
+        PY
+      register: alegria_prod_state_proposed
+      changed_when: false
+      check_mode: false
+
+    - name: Montrer ce que l enregistrement changerait
+      ansible.builtin.debug:
+        msg:
+          - 'slot enregistre : {{ alegria_prod_slot }} ({{ alegria_prod_sha }})'
+          - 'runtime {{ alegria_prod_runtime_norm }}'
+          - 'migration {{ alegria_prod_migration_norm }}'
+          - 'publication {{ alegria_prod_publication_run }}, CI {{ alegria_prod_ci_run }}'
+          - '{{ "etat deja a jour : rien a changer" if alegria_prod_state_proposed.stdout | trim == alegria_prod_state_now.stdout | trim else "l etat sera mis a jour (active=" ~ alegria_prod_slot ~ ", previous=" ~ ("b" if alegria_prod_slot == "a" else "a") ~ ")" }}'
+
+    - name: Ecrire l etat
+      when:
+        - not ansible_check_mode
+        - alegria_prod_write_confirmed | bool
+        - alegria_prod_state_proposed.stdout | trim != alegria_prod_state_now.stdout | trim
+      block:
+        - name: Sauvegarder l etat courant
+          ansible.builtin.copy:
+            src: '{{ alegria_prod_state_path }}'
+            dest: '{{ alegria_prod_state_path }}.avant-{{ alegria_prod_slot }}-{{ lookup("pipe", "date -u +%Y%m%dT%H%M%SZ") }}'
+            remote_src: true
+            mode: '0600'
+
+        - name: Ecrire le nouvel etat
+          ansible.builtin.copy:
+            content: '{{ alegria_prod_state_proposed.stdout }}{{ "" if alegria_prod_state_proposed.stdout.endswith("\n") else "\n" }}'
+            dest: '{{ alegria_prod_state_path }}'
+            mode: '0600'
