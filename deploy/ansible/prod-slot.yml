@@ -25,6 +25,9 @@
     # chacun dans son propre projet compose. On peut donc viser l'un ou l'autre
     # sans dupliquer ce playbook.
     alegria_prod_compose: '{{ alegria_prod_root }}/compose.yml'
+    # Slot verifie, tel que le cycle de livraison le nomme. Sert a lire la release
+    # du slot dans release-cycle/state.json, qui est la seule source de verite.
+    alegria_prod_slot: a
   tasks:
     - name: Refuser de tourner autrement qu en mode a blanc
       ansible.builtin.assert:
@@ -32,18 +35,31 @@
         fail_msg: "Ce playbook ne s execute qu'avec --check : la production ne se modifie pas ici."
         quiet: true
 
-    - name: Lire la release epinglee de la production
+    # La release d un slot se lit dans release-cycle/state.json, pas dans
+    # .release-current : ce dernier est le recu d amorcage du cycle de livraison
+    # (broker.py, initialize()), il garde l image durcie du demarrage sur 18090 et
+    # ne dit rien de ce qui tourne aujourd hui.
+    - name: Refuser un slot inconnu
+      ansible.builtin.assert:
+        that: alegria_prod_slot in ['a', 'b']
+        fail_msg: 'Refus : slot de production attendu, a ou b.'
+        quiet: true
+
+    - name: Lire la release du slot dans l etat du cycle de livraison
       ansible.builtin.command:
         argv:
-          - cat
-          - '{{ alegria_prod_root }}/.release-current'
+          - python3
+          - '-c'
+          - 'import json,sys;d=json.load(open(sys.argv[1]));print(d["slots"][sys.argv[2]]["runtime_digest"])'
+          - '{{ alegria_prod_root }}/release-cycle/state.json'
+          - '{{ alegria_prod_slot }}'
       register: alegria_prod_release
       changed_when: false
       check_mode: false
 
     - name: Extraire le digest de l image runtime
       ansible.builtin.set_fact:
-        alegria_prod_image: "{{ alegria_prod_release.stdout | regex_search('runtime=(\\S+)', '\\1') | first }}"
+        alegria_prod_image: "ghcr.io/manudss/intranet-allegria-2027-vps-production@{{ alegria_prod_release.stdout | trim }}"
 
     - name: Exiger une image epinglee par digest
       ansible.builtin.assert:
