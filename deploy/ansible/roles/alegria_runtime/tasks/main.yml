@@ -120,7 +120,15 @@
       - '{{ alegria_runtime_kit }}/served_candidate.compose.yml'
   changed_when: false
 
+# En mode --check sur un slot qui n existe pas encore, le repertoire n a pas ete cree : la
+# comparaison de fichier n aurait pas de sens. Sur un slot deja deploye, elle a lieu.
+- name: Relever l existence du repertoire du slot
+  ansible.builtin.stat:
+    path: '{{ alegria_runtime_root }}/{{ alegria_runtime_project }}'
+  register: alegria_runtime_slot_dir
+
 - name: Poser le compose du slot
+  when: alegria_runtime_slot_dir.stat.exists or not ansible_check_mode
   ansible.builtin.copy:
     src: '/tmp/alegria-runtime-{{ alegria_runtime_project }}/compose.yml'
     dest: '{{ alegria_runtime_root }}/{{ alegria_runtime_project }}/compose.yml'
@@ -130,6 +138,7 @@
     mode: '0600'
 
 - name: Poser le bloc Mailman du slot
+  when: alegria_runtime_slot_dir.stat.exists or not ansible_check_mode
   ansible.builtin.copy:
     src: '/tmp/alegria-runtime-{{ alegria_runtime_project }}/mailman.env'
     dest: '{{ alegria_runtime_root }}/{{ alegria_runtime_project }}/mailman.env'
