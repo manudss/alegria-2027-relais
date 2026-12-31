@@ -1,0 +1,21 @@
+---
+# Role `alegria_database` : appliquer les migrations en attente et les droits du role
+# applicatif sur les tables neuves, depuis une image epinglee par digest.
+#
+# Extrait de `preprod-served-migrate.yml` pour servir la preprod et, plus tard, la production :
+# seules les variables changent (racine, environnement de migration, role applicatif).
+
+# Racine de l installation sur l hote, par exemple /opt/alegria-managed-neon-preprod.
+alegria_database_root: ''
+
+# Fichier d environnement de migration (deux URL de base, jamais dans le depot).
+alegria_database_migration_env: ''
+
+# Image de migration, epinglee par digest.
+alegria_database_image: ''
+
+# Role de base dont les droits sont reposes sur les tables neuves.
+alegria_database_app_role: alegria_auth_preprod_api
+
+# Motifs de refus.
+alegria_database_image_pattern: '^ghcr[.]io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$'
