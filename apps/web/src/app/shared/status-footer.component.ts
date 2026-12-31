@@ -1,5 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { STATUS_PAGE_URL } from '@mej-allegria/shared';
 
@@ -25,15 +26,24 @@ function releaseLabel(value: DeployedVersion): string | null {
  * Il vit hors de la coque pour être posé aussi sur les pages publiques (connexion,
  * version servie), qui n'ont ni menu ni bandeau. La version vient de `/api/version` :
  * si elle n'est pas lisible, la ligne s'affiche sans elle plutôt que d'inventer.
+ *
+ * La version est aussi le lien vers la page qui la détaille : sur l'intranet, on doit
+ * pouvoir lire le numéro et, d'un clic, voir d'où il vient.
  */
 @Component({
   selector: 'app-status-footer',
   standalone: true,
+  imports: [RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <footer class="status-footer">
       @if (version(); as label) {
-        <span class="status-footer__item">{{ label }}</span>
+        <a
+          class="status-footer__item"
+          routerLink="/version"
+          [attr.aria-label]="'Version servie : ' + label + ' (voir la page version)'"
+          >{{ label }}</a
+        >
       }
       <a class="status-footer__item" [href]="'mailto:' + supportEmail">{{ supportEmail }}</a>
       <a

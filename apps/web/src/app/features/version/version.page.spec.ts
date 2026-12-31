@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { STATUS_WIDGET_URL } from '@mej-allegria/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VersionPage } from './version.page';
@@ -18,6 +19,9 @@ describe('Page « Version servie »', () => {
         provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
+        // Le pied de page porte maintenant un lien vers /version : sans routeur,
+        // le rendu echoue sur ActivatedRoute.
+        provideRouter([]),
       ],
     }).compileComponents();
   });
