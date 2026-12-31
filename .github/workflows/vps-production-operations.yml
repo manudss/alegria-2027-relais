@@ -61,8 +61,6 @@ jobs:
       BRANCH: ${{ inputs.branch }}
       EXPECTED_SHA: ${{ inputs.expected_sha }}
       GH_TOKEN: ${{ github.token }}
-      SSH_DIR: ${{ runner.temp }}/ssh
-      INVENTORY: ${{ runner.temp }}/ssh/inventory.json
       ROOT: /opt/alegria-production-neon
     steps:
       - name: Refuser toute demande hors du contrat
@@ -100,6 +98,8 @@ jobs:
       - name: Preparer la connexion SSH a l hote
         run: |
           set -eu
+          export SSH_DIR="$RUNNER_TEMP/ssh"
+          INVENTORY="$RUNNER_TEMP/ssh/inventory.json"
           umask 077
           install -d -m 700 "$SSH_DIR"
           printf '%s\n' "$ALEGRIA_MAILMAN_SSH_KNOWN_HOSTS" > "$SSH_DIR/known_hosts"
@@ -148,6 +148,7 @@ jobs:
       - name: Lire l etat du cycle de livraison (lecture seule)
         run: |
           set -eu
+          INVENTORY="$RUNNER_TEMP/ssh/inventory.json"
           ansible alegria -i "$INVENTORY" -m ansible.builtin.command \
             -a "cat $ROOT/release-cycle/state.json" > "$RUNNER_TEMP/state-raw.txt"
           python3 - "$RUNNER_TEMP/state-raw.txt" <<'PY'
@@ -184,6 +185,7 @@ jobs:
         if: inputs.operation == 'status'
         run: |
           set -eu
+          INVENTORY="$RUNNER_TEMP/ssh/inventory.json"
           ansible-playbook -i "$INVENTORY" deploy/ansible/prod-slot-verify.yml -e alegria_prod_slot=a
           ansible-playbook -i "$INVENTORY" deploy/ansible/prod-slot-verify.yml -e alegria_prod_slot=b
           ansible alegria -i "$INVENTORY" -m ansible.builtin.command \
@@ -235,6 +237,7 @@ jobs:
         if: inputs.operation == 'deploy'
         run: |
           set -eu
+          INVENTORY="$RUNNER_TEMP/ssh/inventory.json"
           test -n "${RUNTIME_DIGEST:-}" -a -n "${MIGRATION_DIGEST:-}"
           ansible-playbook -i "$INVENTORY" deploy/ansible/prod-release.yml \
             -e "alegria_prod_slot=$TARGET_SLOT" \
@@ -250,6 +253,7 @@ jobs:
         if: inputs.operation == 'rollback'
         run: |
           set -eu
+          INVENTORY="$RUNNER_TEMP/ssh/inventory.json"
           if [ -z "${PREVIOUS_SHA:-}" ]; then
             echo "Refus : le slot $TARGET_SLOT n a pas de release enregistree, il n y a rien ou revenir." >&2
             exit 1
@@ -274,6 +278,7 @@ jobs:
         if: inputs.operation != 'status'
         run: |
           set -eu
+          INVENTORY="$RUNNER_TEMP/ssh/inventory.json"
           ansible-playbook -i "$INVENTORY" deploy/ansible/prod-slot-verify.yml -e "alegria_prod_slot=$TARGET_SLOT"
           ansible alegria -i "$INVENTORY" -m ansible.builtin.command \
             -a "curl -sS --max-time 8 http://127.0.0.1:$TARGET_PORT/api/version"
