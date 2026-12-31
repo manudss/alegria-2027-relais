@@ -5,3 +5,4 @@ export * from './lib/family-registration';
 export * from './lib/registration-health';
 export * from './lib/health-review';
 export * from './lib/status';
+export * from './lib/page-title';
