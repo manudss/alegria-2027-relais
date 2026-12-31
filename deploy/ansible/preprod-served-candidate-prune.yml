@@ -39,8 +39,48 @@
         label: '{{ item }}'
       changed_when: true
 
+    # Les images des candidats retires restent sinon pour toujours : c est ce qui a
+    # rempli le disque le 31/12. On supprime toute image de la preprod qu aucun
+    # conteneur ne reference plus, en gardant tout ce qui tourne encore.
+    - name: Inventorier les images de la preprod qui ne servent plus
+      ansible.builtin.shell: |
+        set -euo pipefail
+        python3 - '{{ alegria_candidate_project }}' '{{ ansible_check_mode }}' <<'PY'
+        import json, subprocess, sys
+
+        keep_project, check = sys.argv[1], sys.argv[2] == 'True'
+        listed = subprocess.run(
+            ['docker', 'image', 'ls', '--no-trunc', '--format', '{{ '{{' }}.ID{{ '}}' }} {{ '{{' }}.Repository{{ '}}' }}'],
+            capture_output=True, text=True, check=True).stdout.splitlines()
+        candidates = {}
+        for line in listed:
+            image_id, _, repository = line.partition(' ')
+            if 'intranet-allegria-2027' not in repository and 'alegria-served' not in repository:
+                continue
+            candidates.setdefault(image_id, repository)
+        kept, removed = [], []
+        for image_id, repository in sorted(candidates.items()):
+            users = subprocess.run(['docker', 'ps', '-a', '--filter', f'ancestor={image_id}', '-q'],
+                                   capture_output=True, text=True, check=False).stdout.strip()
+            if users:
+                kept.append(f'{image_id[:12]} {repository} : utilisee par un conteneur')
+                continue
+            if check:
+                removed.append(f'{image_id[:12]} {repository} : serait supprimee')
+                continue
+            result = subprocess.run(['docker', 'image', 'rm', image_id], capture_output=True, text=True)
+            removed.append(f'{image_id[:12]} {repository} : ' + ('supprimee' if result.returncode == 0 else 'non supprimee'))
+        print(f'gardees={len(kept)} traitees={len(removed)} projet_garde={keep_project}')
+        for line in kept + removed:
+            print(line)
+        PY
+      register: alegria_preprod_images
+      changed_when: "'supprimee' in alegria_preprod_images.stdout and 'serait' not in alegria_preprod_images.stdout"
+      check_mode: false
+
     - name: Rapporter
       ansible.builtin.debug:
         msg:
           garde: '{{ alegria_candidate_project }}'
           retires: '{{ alegria_stale }}'
+          images: '{{ alegria_preprod_images.stdout_lines | default([]) }}'
