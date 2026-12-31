@@ -1,0 +1,111 @@
+---
+# Nettoyage de fin de chaine : rien ne doit trainer, sauf ce qu exige le retour arriere.
+#
+# Apres une bascule, il reste des fichiers de travail : le fichier temporaire de
+# validation des routes, les sauvegardes de compose, d etat et de routes, et les
+# rendus de role dans /tmp. On garde la sauvegarde la plus recente de chaque
+# famille (c est elle qui sert au retour arriere), et on supprime le reste.
+#
+# Les images ne sont pas supprimees : celle du slot precedent est exactement ce
+# qu il faut pour revenir en arriere. Elles sont listees, pas touchees.
+#
+# En --check : le playbook liste ce qu il supprimerait et ce qu il garde, et ne
+# supprime rien.
+- name: Nettoyer les fichiers de travail de la production
+  hosts: alegria
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  vars:
+    alegria_prod_root: /opt/alegria-production-neon
+    alegria_prod_routes: /etc/caddy/alegria-production-neon.caddy
+    alegria_prod_write_confirmed: false
+  tasks:
+    - name: Inventorier ce qui traine
+      ansible.builtin.shell: |
+        set -euo pipefail
+        python3 - '{{ alegria_prod_root }}' '{{ alegria_prod_routes }}' <<'PY'
+        import glob, json, os, sys
+
+        root, routes = sys.argv[1], sys.argv[2]
+        # (motif, nombre de sauvegardes a garder, description)
+        families = [
+            (f'{root}/release-cycle/compose-a.json.avant-*', 1, 'sauvegardes du compose du slot a'),
+            (f'{root}/release-cycle/compose-b.json.avant-*', 1, 'sauvegardes du compose du slot b'),
+            (f'{root}/release-cycle/state.json.avant-*', 1, 'sauvegardes de l etat'),
+            (f'{routes}.avant-bascule-*', 1, 'sauvegardes des routes'),
+            ('/tmp/alegria-prod-routes-*.caddy', 0, 'fichiers temporaires de validation'),
+            ('/tmp/alegria-runtime-*alegria-production-neon*', 0, 'rendus temporaires du role, production seulement'),
+        ]
+        report = {'delete': [], 'keep': []}
+        for pattern, keep, label in families:
+            found = sorted(glob.glob(pattern), key=os.path.getmtime, reverse=True)
+            for i, path in enumerate(found):
+                if i < keep:
+                    report['keep'].append({'path': path, 'why': f'{label} : le plus recent, pour le retour arriere'})
+                else:
+                    report['delete'].append({'path': path, 'why': label})
+        print(json.dumps(report, indent=1))
+        PY
+      register: alegria_prod_inventory
+      changed_when: false
+      check_mode: false
+
+    - name: Montrer ce qui serait supprime et ce qui est garde
+      ansible.builtin.debug:
+        msg: '{{ alegria_prod_inventory.stdout_lines }}'
+
+    - name: Supprimer les fichiers de travail
+      when:
+        - not ansible_check_mode
+        - alegria_prod_write_confirmed | bool
+      ansible.builtin.shell: |
+        set -euo pipefail
+        python3 - '{{ alegria_prod_root }}' '{{ alegria_prod_routes }}' <<'PY'
+        import glob, os, shutil, sys
+
+        root, routes = sys.argv[1], sys.argv[2]
+        families = [
+            (f'{root}/release-cycle/compose-a.json.avant-*', 1),
+            (f'{root}/release-cycle/compose-b.json.avant-*', 1),
+            (f'{root}/release-cycle/state.json.avant-*', 1),
+            (f'{routes}.avant-bascule-*', 1),
+            ('/tmp/alegria-prod-routes-*.caddy', 0),
+            ('/tmp/alegria-runtime-*alegria-production-neon*', 0),
+        ]
+        removed = []
+        for pattern, keep in families:
+            found = sorted(glob.glob(pattern), key=os.path.getmtime, reverse=True)
+            for path in found[keep:]:
+                if os.path.isdir(path):
+                    shutil.rmtree(path)
+                else:
+                    os.remove(path)
+                removed.append(path)
+        print(f'supprimes={len(removed)}')
+        for path in removed:
+            print(path)
+        PY
+      register: alegria_prod_cleaned
+
+    - name: Rapporter le nettoyage
+      ansible.builtin.debug:
+        msg: '{{ alegria_prod_cleaned.stdout_lines | default(["rien supprime (mode a blanc)"]) }}'
+
+    - name: Rappeler les images qui servent au retour arriere
+      ansible.builtin.shell: |
+        set -euo pipefail
+        for slot in a b; do
+          f='{{ alegria_prod_root }}/release-cycle/compose-'"$slot"'.json'
+          [ -f "$f" ] || continue
+          printf 'slot %s : %s\n' "$slot" "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["services"]["api"]["image"])' "$f")"
+        done
+        echo "--- images locales de la production"
+        docker images --format '{{ "{{" }}.Repository{{ "}}" }}:{{ "{{" }}.Tag{{ "}}" }} {{ "{{" }}.ID{{ "}}" }} {{ "{{" }}.CreatedSince{{ "}}" }}' | grep 'vps-production' | head -6 || true
+      register: alegria_prod_images
+      changed_when: false
+      check_mode: false
+
+    - name: Dire quelles images restent, et pourquoi
+      ansible.builtin.debug:
+        msg: '{{ alegria_prod_images.stdout_lines }}'
