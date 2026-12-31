@@ -22,42 +22,22 @@
     alegria_core_env: /opt/alegria-managed/mailman/core.env
     alegria_staging: '{{ alegria_preprod_root }}/.candidate-kit'
   tasks:
-    - name: Refuser une image non epinglee ou un port hors plage
-      ansible.builtin.assert:
-        that:
-          - alegria_image is string
-          - alegria_image is search('^ghcr[.]io/manudss/intranet-allegria-2027-preproduction@sha256:[0-9a-f]{64}$')
-          - alegria_port | string is search('^1809[3-9]$')
-          - alegria_candidate_project is string
-          - alegria_candidate_project is search('^alegria-served-candidate-[0-9a-f]{8,40}$')
-        fail_msg: 'Refus : image epinglee par digest, port 18093-18099 et nom de projet attendus.'
-        quiet: true
-
-    - name: Exiger la disposition reelle de la preprod servie
-      ansible.builtin.stat:
-        path: '{{ item }}'
-      loop:
-        - '{{ alegria_runtime_env }}'
-        - '{{ alegria_core_env }}'
-      register: alegria_served_inputs
-
-    - name: Refuser un hote qui n a pas cette disposition
-      ansible.builtin.assert:
-        that: alegria_served_inputs.results | rejectattr('stat.exists') | list | length == 0
-        fail_msg: >-
-          Refus : {{ alegria_served_inputs.results | rejectattr('stat.exists')
-          | map(attribute='item') | join(', ') }} absent. Rien n a ete prepare.
-        quiet: true
-
-    # Le candidat monte ce repertoire en lecture seule ; il doit exister avant le rendu du
-    # compose, et c'est ce playbook qui le cree pour qu'une reinstallation a blanc le recree.
-    - name: Creer le repertoire du socket de provisionnement s il manque
-      ansible.builtin.file:
-        path: '{{ alegria_socket_dir }}'
-        state: directory
-        owner: root
-        group: root
-        mode: '0700'
+    # Tout ce qui est commun avec la future production vit dans le role `alegria_runtime` :
+    # exigences d entree, fichiers du serveur, repertoire du socket, kit de rendu, rendu du
+    # compose et pose des deux fichiers. Ce playbook ne garde que ce qui est propre a la
+    # preprod : la cle de sante famille, le compte de service, ses verifications et le port.
+    - name: Preparer le slot du candidat avec le role partage
+      ansible.builtin.import_role:
+        name: alegria_runtime
+      vars:
+        alegria_runtime_root: '{{ alegria_preprod_root }}'
+        alegria_runtime_project: '{{ alegria_candidate_project }}'
+        alegria_runtime_image: '{{ alegria_image }}'
+        alegria_runtime_port: '{{ alegria_port }}'
+        alegria_runtime_env: '{{ alegria_preprod_root }}/runtime.env'
+        alegria_runtime_core_env: '{{ alegria_core_env }}'
+        alegria_runtime_socket_dir: '{{ alegria_socket_dir }}'
+        alegria_runtime_kit: '{{ alegria_staging }}'
 
     # La production chiffre la sante famille avec une cle qui lui est propre ; la preprod n'en
     # avait aucune, donc la fonction n'etait pas testable. La cle de preprod est generee ici,
@@ -183,15 +163,10 @@
     # L exigence vise core.env par son chemin, plus par son rang dans la boucle : depuis que le
     # repertoire du socket n est plus exige (il est cree juste apres), la liste n a plus que deux
     # elements et le deploiement est tombe sur « object of type list has no attribute 2 ».
-    - name: Exiger un core.env appartenant a root, sans droit pour les autres
-      ansible.builtin.assert:
-        that:
-          - (alegria_served_inputs.results | selectattr('item', 'equalto', alegria_core_env) | first).stat.pw_name == 'root'
-          - (alegria_served_inputs.results | selectattr('item', 'equalto', alegria_core_env) | first).stat.mode == '0600'
-        fail_msg: 'Refus : core.env doit appartenir a root en 0600.'
-        quiet: true
-
     - name: Relever les ports en ecoute
+      # Lecture seule : tourne aussi en mode --check, sans quoi l assert suivant comparerait
+      # un resultat absent.
+      check_mode: false
       ansible.builtin.command:
         argv: ['ss', '-ltn']
       register: alegria_listening
@@ -203,56 +178,6 @@
         fail_msg: 'Refus : le port {{ alegria_port }} est deja utilise.'
         quiet: true
 
-    - name: Creer le repertoire du kit
-      ansible.builtin.file:
-        path: '{{ alegria_staging }}'
-        state: directory
-        mode: '0700'
-        owner: root
-        group: root
-
-    - name: Poser le kit du candidat sur l hote
-      ansible.builtin.copy:
-        src: '{{ playbook_dir }}/../preproduction/{{ item }}'
-        dest: '{{ alegria_staging }}/{{ item }}'
-        mode: '0600'
-        owner: root
-        group: root
-      loop: [served_candidate.py, served_candidate.compose.yml]
-
-    - name: Creer le repertoire du candidat
-      ansible.builtin.file:
-        path: '{{ alegria_preprod_root }}/{{ alegria_candidate_project }}'
-        state: directory
-        mode: '0700'
-        owner: root
-        group: root
-
-    - name: Rendre le compose et le bloc Mailman du candidat
-      ansible.builtin.command:
-        argv:
-          - python3
-          - '{{ alegria_staging }}/served_candidate.py'
-          - render
-          - --root
-          - '{{ alegria_preprod_root }}/{{ alegria_candidate_project }}'
-          - --project
-          - '{{ alegria_candidate_project }}'
-          - --image
-          - '{{ alegria_image }}'
-          - --port
-          - '{{ alegria_port | string }}'
-          - --runtime-env
-          - '{{ alegria_runtime_env }}'
-          - --mailman-core-env
-          - '{{ alegria_core_env }}'
-          - --socket-dir
-          - '{{ alegria_socket_dir }}'
-          - --template
-          - '{{ alegria_staging }}/served_candidate.compose.yml'
-      register: alegria_candidate_render
-      changed_when: true
-
     - name: Rapporter la preparation, sans aucune valeur de secret
       ansible.builtin.debug:
-        msg: '{{ alegria_candidate_render.stdout_lines }}'
+        msg: 'candidat prepare : {{ alegria_candidate_project }} sur 127.0.0.1:{{ alegria_port }}'
