@@ -84,6 +84,12 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: docker/setup-buildx-action@v3
+      - name: Relever le numero de version et la date de construction
+        id: release
+        run: |
+          set -euo pipefail
+          printf 'number=%s\n' "$(git rev-list --count "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
+          printf 'built_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -92,6 +98,9 @@ jobs:
           load: true
           tags: ${{ env.LOCAL }}:${{ github.sha }}
           labels: org.opencontainers.image.revision=${{ github.sha }}
+          build-args: |
+            ALEGRIA_RELEASE_NUMBER=${{ steps.release.outputs.number }}
+            ALEGRIA_RELEASE_BUILT_AT=${{ steps.release.outputs.built_at }}
           cache-from: type=gha,scope=alegria-vps-production
           cache-to: type=gha,scope=alegria-vps-production,mode=max
       - uses: docker/build-push-action@v6
@@ -103,6 +112,9 @@ jobs:
           load: true
           tags: ${{ env.LOCAL }}:migrate-${{ github.sha }}
           labels: org.opencontainers.image.revision=${{ github.sha }}
+          build-args: |
+            ALEGRIA_RELEASE_NUMBER=${{ steps.release.outputs.number }}
+            ALEGRIA_RELEASE_BUILT_AT=${{ steps.release.outputs.built_at }}
           cache-from: type=gha,scope=alegria-vps-production
       - name: Check branch, role and TLS rejection rules offline
         run: |
@@ -173,3 +185,15 @@ jobs:
           path: publication/
           if-no-files-found: error
           retention-days: 90
+      # La trace de release part de la chaine qui publie vraiment, pas d un harnais
+      # qu on lance a la main : c est ce qui manquait le 31/12, ou la production est
+      # passee en release sans que #alegria_alerts en sache rien.
+      - name: Publier la trace de release dans Slack
+        if: needs.release-gate.outputs.ci_run != ''
+        env:
+          SLACK_ALEGRIA_ALERTS_WEBHOOK: ${{ secrets.SLACK_ALEGRIA_ALERTS_WEBHOOK }}
+          RELEASE_SHA: ${{ github.sha }}
+          RELEASE_NUMBER: ${{ steps.release.outputs.number }}
+          RELEASE_OUTCOME: images publiees, bascule a suivre
+          RELEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/notify-slack-release.mjs
