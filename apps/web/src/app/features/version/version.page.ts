@@ -1,13 +1,6 @@
 import { HttpClient } from '@angular/common/http';
-import {
-  AfterViewInit,
-  Component,
-  ElementRef,
-  OnInit,
-  inject,
-  signal,
-  viewChild,
-} from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { AfterViewInit, ElementRef, viewChild } from '@angular/core';
 import { STATUS_WIDGET_RESIZER_URL, STATUS_WIDGET_URL } from '@mej-allegria/shared';
 
 /** Ce que l'API rend sur /api/version. */
