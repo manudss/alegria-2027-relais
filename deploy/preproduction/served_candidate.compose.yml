@@ -29,8 +29,16 @@ services:
       driver: local
       options: {max-size: 8m, max-file: '2'}
     environment:
+      # NODE_ENV reste production : la recette doit se comporter comme la production.
       NODE_ENV: production
       PORT: '3000'
+      # Ce que la page /version montre a l ecran. L environnement est nomme a part, parce que
+      # NODE_ENV ne distingue pas la recette de la production. Les trois autres valeurs sont
+      # posees au rendu du candidat, jamais devinees.
+      ALEGRIA_ENVIRONMENT: '__ENVIRONMENT__'
+      ALEGRIA_RELEASE_SHA: '__RELEASE_SHA__'
+      ALEGRIA_DEPLOYED_AT: '__DEPLOYED_AT__'
+      ALEGRIA_SLOT: '__SLOT__'
       # Les trois hotes de la preprod, comme en production : sans les trois, le site et le
       # mobile de recette ne peuvent pas appeler l API (origine refusee).
       CORS_ORIGIN: https://test-intranet.alegria2027.fr,https://test-site.alegria2027.fr,https://test-m.alegria2027.fr

@@ -48,6 +48,13 @@ alegria_runtime_template_name: served_candidate.compose.yml
 # La preprod pose un bloc Mailman a cote du compose ; la production, non.
 alegria_runtime_mailman: true
 
+# Ce que la page /version doit annoncer. L environnement est nomme a part de NODE_ENV, qui
+# vaut production des deux cotes. Le sha vient du workflow ; absent, le rendu ecrit `inconnu`
+# plutot qu une valeur devinee. Le slot se deduit du port quand l appelant ne le nomme pas.
+alegria_runtime_environment: 'preprod'
+alegria_runtime_release_sha: ''
+alegria_runtime_slot: ''
+
 # Kit utilise pour le rendu : celui deploye, ou un kit temporaire quand il n existe pas
 # encore (mode a blanc sur un hote neuf). Pose par les taches qui suivent.
 alegria_runtime_render_kit: '{{ alegria_runtime_kit }}'

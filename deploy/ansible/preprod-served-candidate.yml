@@ -38,6 +38,12 @@
         alegria_runtime_core_env: '{{ alegria_core_env }}'
         alegria_runtime_socket_dir: '{{ alegria_socket_dir }}'
         alegria_runtime_kit: '{{ alegria_staging }}'
+        # Ce que la page /version annonce : le sha deploye vient du workflow, le slot se
+        # deduit du port du candidat, et l environnement est nomme pour ne pas dependre
+        # de NODE_ENV, qui vaut production jusque dans la recette.
+        alegria_runtime_environment: 'preprod'
+        alegria_runtime_release_sha: '{{ alegria_release_sha | default("") }}'
+        alegria_runtime_slot: 'preprod-{{ alegria_port }}'
 
     # La production chiffre la sante famille avec une cle qui lui est propre ; la preprod n'en
     # avait aucune, donc la fonction n'etait pas testable. La cle de preprod est generee ici,

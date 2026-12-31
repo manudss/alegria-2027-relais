@@ -175,6 +175,12 @@
       - '{{ alegria_runtime_port_range }}'
       - --image-pattern
       - '{{ alegria_runtime_image_pattern }}'
+      - --environment
+      - '{{ alegria_runtime_environment }}'
+      - --release-sha
+      - '{{ alegria_runtime_release_sha }}'
+      - --slot
+      - '{{ alegria_runtime_slot }}'
   changed_when: false
 
 # Meme rendu, sans bloc Mailman : c est la forme attendue en production.

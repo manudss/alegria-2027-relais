@@ -35,8 +35,21 @@ export class AppService {
       builtAt: read('ALEGRIA_RELEASE_BUILT_AT'),
       deployedAt: read('ALEGRIA_DEPLOYED_AT'),
       slot: read('ALEGRIA_SLOT'),
-      environment: process.env.NODE_ENV ?? 'development',
+      environment: this.environment(),
     };
+  }
+
+  /**
+   * L environnement se lit d abord dans ALEGRIA_ENVIRONMENT. La recette tourne avec
+   * NODE_ENV=production, comme la production, pour lui ressembler : sans ce nom explicite,
+   * la page /version annoncerait « production » alors qu elle sert la preprod.
+   */
+  private environment(): string {
+    const named = (process.env['ALEGRIA_ENVIRONMENT'] ?? '').trim();
+    if (named.length > 0) {
+      return named;
+    }
+    return process.env['NODE_ENV'] ?? 'development';
   }
 
   async getHealth(): Promise<{ status: 'ok'; environment: string; database: 'up' }> {
@@ -48,7 +61,7 @@ export class AppService {
 
     return {
       status: 'ok',
-      environment: process.env.NODE_ENV ?? 'development',
+      environment: this.environment(),
       database: 'up',
     };
   }

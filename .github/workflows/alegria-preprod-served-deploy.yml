@@ -162,7 +162,8 @@ jobs:
         run: |
           set -euo pipefail
           ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" deploy/ansible/preprod-served-candidate.yml \
-            -e "alegria_image=$IMAGE" -e "alegria_port=$PORT" -e "alegria_candidate_project=$PROJECT"
+            -e "alegria_image=$IMAGE" -e "alegria_port=$PORT" -e "alegria_candidate_project=$PROJECT" \
+            -e "alegria_release_sha=$GITHUB_SHA"
           ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" deploy/ansible/preprod-served-candidate-start.yml \
             -e "alegria_port=$PORT" -e "alegria_candidate_project=$PROJECT"
 
@@ -209,7 +210,8 @@ jobs:
         run: |
           set -euo pipefail
           ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" deploy/ansible/preprod-served-candidate.yml \
-            -e "alegria_image=$IMAGE" -e "alegria_port=$CHOSEN_PORT" -e "alegria_candidate_project=$PROJECT"
+            -e "alegria_image=$IMAGE" -e "alegria_port=$CHOSEN_PORT" -e "alegria_candidate_project=$PROJECT" \
+            -e "alegria_release_sha=$GITHUB_SHA"
           ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" deploy/ansible/preprod-served-candidate-start.yml \
             -e "alegria_port=$CHOSEN_PORT" -e "alegria_candidate_project=$PROJECT"
 
