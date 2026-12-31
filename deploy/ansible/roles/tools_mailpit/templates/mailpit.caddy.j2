@@ -1,0 +1,27 @@
+# Rendu par le role tools_mailpit. Ne pas editer sur le serveur.
+# La passerelle SSO protege l UI ; le SMTP ne passe jamais par ici.
+{{ tools_mailpit_browser_host }} {
+	route {
+		@auth path /oauth2/signin /oauth2/start /oauth2/callback /oauth2/signout
+		reverse_proxy @auth 127.0.0.1:{{ tools_mailpit_gate_port }}
+		@internal path /internal /internal/* /oauth2 /oauth2/*
+		respond @internal 404
+		@machineOnly path /api/v1/send /api/v1/send/*
+		respond @machineOnly 404
+		forward_auth 127.0.0.1:{{ tools_mailpit_gate_port }} {
+			uri /internal/authorize
+			@needsLogin {
+				status 401
+			}
+			handle_response @needsLogin {
+				@wantsPage header Accept *text/html*
+				redir @wantsPage /oauth2/signin 303
+				respond 401
+			}
+		}
+		reverse_proxy 127.0.0.1:{{ tools_mailpit_ui_port }} {
+			header_up -Cookie
+			header_up Authorization "{env.MAILPIT_BROWSER_UPSTREAM_AUTHORIZATION}"
+		}
+	}
+}

@@ -1,0 +1,11 @@
+---
+# Mailpit 1.35.1 sous Ansible, avec la passerelle SSO Better Auth.
+#
+# Le role ecrit dans /opt/alegria-tools/mailpit et /var/lib/alegria-tools/mailpit.
+# La pile en service dans /opt/alegria-mailpit reste intacte : c est un rodage
+# a cote, sur des ports differents. La bascule est une decision separee.
+- name: Mailpit sous Ansible
+  hosts: alegria
+  gather_facts: false
+  roles:
+    - tools_mailpit
