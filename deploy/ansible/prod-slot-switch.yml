@@ -77,9 +77,15 @@
           - 'slot vise    : 127.0.0.1:{{ alegria_prod_target_port }}'
           - '{{ "deja en place : rien a changer" if alegria_prod_current.stdout | trim == "127.0.0.1:" ~ alegria_prod_target_port else "bascule a faire" }}'
 
+    # Le saut de ligne final s'ecrit ici, en YAML, et non dans une expression Jinja :
+    # un litteral "\n" dans Jinja n'est pas interprete, il arrivait tel quel a la fin du
+    # fichier, et Caddy refusait la configuration avec « unexpected token '}\n' ». Le
+    # garde-fou a bien arrete la bascule avant toute ecriture, mais la chaine ne pouvait
+    # pas aboutir. La sortie d'Ansible est toujours depouillee de ses sauts de ligne
+    # finaux : on en rajoute donc exactement un.
     - name: Ecrire les routes proposees dans un fichier temporaire et les valider
       ansible.builtin.copy:
-        content: '{{ alegria_prod_rendered.stdout }}{{ "" if alegria_prod_rendered.stdout.endswith("\n") else "\n" }}'
+        content: "{{ alegria_prod_rendered.stdout }}\n"
         dest: '/tmp/alegria-prod-routes-{{ alegria_prod_target_port }}.caddy'
         mode: '0644'
 
@@ -94,7 +100,9 @@
     - name: Refuser une configuration que Caddy n accepte pas
       ansible.builtin.assert:
         that: alegria_prod_validate.rc == 0
-        fail_msg: 'Refus : Caddy rejette la configuration proposee ; rien n a ete ecrit.'
+        fail_msg: >-
+          Refus : Caddy rejette la configuration proposee ; rien n a ete ecrit.
+          {{ alegria_prod_validate.stdout | default('') | trim }}
         quiet: true
 
     - name: Mettre les routes en place
