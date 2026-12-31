@@ -35,6 +35,7 @@ import { PAGE_HELP } from './shared/page-help';
 import { TuiNavigation } from '@taiga-ui/layout';
 import { NgTemplateOutlet } from "@angular/common";
 import { TuiAvatar, TuiChevron, TuiFade } from "@taiga-ui/kit";
+import { STATUS_PAGE_URL } from '@mej-allegria/shared';
 
 @Component({
   selector: 'app-layout',
@@ -115,6 +116,9 @@ export class Layout {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly helpTemplate = viewChild.required<TemplateRef<unknown>>('helpDialog');
   protected readonly glossary = GLOSSARY;
+
+  /** Lien du pied de page vers l'état public des services. */
+  protected readonly statusUrl = STATUS_PAGE_URL;
   protected readonly helpStep = signal(0);
   protected get helpTour() {
     return tourFor(this.auth.currentUser()?.roles ?? []);

@@ -4,3 +4,4 @@ export * from './lib/dioceses';
 export * from './lib/family-registration';
 export * from './lib/registration-health';
 export * from './lib/health-review';
+export * from './lib/status';
