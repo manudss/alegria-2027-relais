@@ -1,0 +1,64 @@
+---
+# Role `alegria_runtime` : un conteneur d API, son environnement, son demarrage et sa sante.
+#
+# Extrait de `preprod-served-candidate*.yml` pour servir la preprod (un slot) et, plus tard,
+# la production (deux slots). Rien ici ne connait la preprod : tout vient des variables.
+#
+# Le role ne touche ni aux routes Caddy (role `alegria_routes`), ni aux migrations
+# (role `alegria_database`), ni a Mailman (role `alegria_mail`).
+
+# Racine de l installation sur l hote, par exemple /opt/alegria-managed-neon-preprod.
+alegria_runtime_root: ''
+
+# Nom du projet docker compose : `alegria-served-candidate-<sha>` cote preprod.
+alegria_runtime_project: ''
+
+# Image epinglee par digest, prefixe compris.
+alegria_runtime_image: ''
+
+# Port de boucle locale servi par Caddy pour ce slot.
+alegria_runtime_port: 0
+
+# Motif de nom de projet accepte. La preprod nomme ses candidats d apres le commit ;
+# la production actuelle s appelle `alegria-production-neon`, d ou l elargissement
+# possible par le playbook appelant.
+alegria_runtime_project_pattern: '^alegria-(served-candidate|production|production-b)-[0-9a-f]{8,40}$'
+
+# Motif d image accepte : la preprod et la production n ont pas la meme.
+alegria_runtime_image_pattern: '^ghcr[.]io/manudss/intranet-allegria-2027-preproduction@sha256:[0-9a-f]{64}$'
+
+# Plage de ports acceptee pour un slot.
+alegria_runtime_port_pattern: '^1809[3-9]$'
+alegria_runtime_port_range: 18093-18099
+
+# Fichiers d environnement presents sur l hote, jamais dans le depot.
+alegria_runtime_env: '{{ alegria_runtime_root }}/runtime.env'
+alegria_runtime_core_env: /opt/alegria-managed/mailman/core.env
+
+# Repertoire du socket de provisionnement benevoles, monte en lecture seule.
+alegria_runtime_socket_dir: '{{ alegria_runtime_root }}/volunteer-socket'
+
+# Kit pose sur l hote (rendu du compose et bloc Mailman du candidat).
+alegria_runtime_kit: '{{ alegria_runtime_root }}/.candidate-kit'
+alegria_runtime_template_src: '{{ role_path }}/../../../preproduction'
+alegria_runtime_script_src: '{{ role_path }}/../../../preproduction/served_candidate.py'
+
+alegria_runtime_template_name: served_candidate.compose.yml
+
+# La preprod pose un bloc Mailman a cote du compose ; la production, non.
+alegria_runtime_mailman: true
+
+# Ce que la page /version doit annoncer. L environnement est nomme a part de NODE_ENV, qui
+# vaut production des deux cotes. Le sha vient du workflow ; absent, le rendu ecrit `inconnu`
+# plutot qu une valeur devinee. Le slot se deduit du port quand l appelant ne le nomme pas.
+alegria_runtime_environment: 'preprod'
+alegria_runtime_release_sha: ''
+alegria_runtime_slot: ''
+
+# Kit utilise pour le rendu : celui deploye, ou un kit temporaire quand il n existe pas
+# encore (mode a blanc sur un hote neuf). Pose par les taches qui suivent.
+alegria_runtime_render_kit: '{{ alegria_runtime_kit }}'
+
+# Sante du conteneur.
+alegria_runtime_health_retries: 18
+alegria_runtime_health_delay: 5

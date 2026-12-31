@@ -18,9 +18,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "stage = prepare et demarre un candidat ; switch = bascule vers ce candidat ; rollback = restaure la copie ; verify = controle ; migrate = applique les migrations et les droits"
+        description: "auto = migrations, candidat sur le port libre de l'autre cote, bascule puis retrait de l'ancien (une seule preprod) ; stage = prepare et demarre un candidat ; switch = bascule vers ce candidat ; rollback = restaure la copie ; verify = controle ; migrate = applique les migrations et les droits"
         type: choice
-        options: [stage, switch, rollback, verify, migrate]
+        options: [auto, stage, switch, rollback, verify, migrate]
         default: verify
       image:
         description: 'Image epinglee par digest : image de l API pour stage, image de migration pour migrate.'
@@ -127,7 +127,7 @@ jobs:
           PORT: ${{ inputs.port }}
         run: |
           set -euo pipefail
-          if [ "$MODE" = stage ]; then
+          if [ "$MODE" = stage ] || [ "$MODE" = auto ]; then
             printf '%s' "$IMAGE" | grep -Eq '^ghcr[.]io/manudss/intranet-allegria-2027-preproduction@sha256:[0-9a-f]{64}$'
             printf '%s' "$MIGRATION_IMAGE" | grep -Eq '^ghcr[.]io/manudss/intranet-allegria-2027-preproduction@sha256:[0-9a-f]{64}$'
             printf '%s' "$PROJECT" | grep -Eq '^alegria-served-candidate-[0-9a-f]{8,40}$'
@@ -138,7 +138,9 @@ jobs:
           if [ "$MODE" = switch ]; then
             printf '%s' "$PROJECT" | grep -Eq '^alegria-served-candidate-[0-9a-f]{8,40}$'
           fi
-          printf '%s' "$PORT" | grep -Eq '^1809[3-9]$'
+          if [ "$MODE" != auto ]; then
+            printf '%s' "$PORT" | grep -Eq '^1809[3-9]$'
+          fi
 
       # Les tables d'abord : le candidat ne demarre qu'une fois le schema a jour.
       - name: Appliquer les migrations en attente avant de demarrer le candidat
@@ -160,7 +162,8 @@ jobs:
         run: |
           set -euo pipefail
           ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" deploy/ansible/preprod-served-candidate.yml \
-            -e "alegria_image=$IMAGE" -e "alegria_port=$PORT" -e "alegria_candidate_project=$PROJECT"
+            -e "alegria_image=$IMAGE" -e "alegria_port=$PORT" -e "alegria_candidate_project=$PROJECT" \
+            -e "alegria_release_sha=$GITHUB_SHA"
           ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" deploy/ansible/preprod-served-candidate-start.yml \
             -e "alegria_port=$PORT" -e "alegria_candidate_project=$PROJECT"
 
@@ -173,6 +176,74 @@ jobs:
           set -euo pipefail
           ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" deploy/ansible/preprod-served-switch.yml \
             -e "alegria_port=$PORT" -e "alegria_candidate_project=$PROJECT"
+
+      # Mode auto : le port n'est pas choisi a la main, il est l'autre cote de celui qui sert.
+      - name: Choisir le port libre de l'autre cote
+        if: inputs.mode == 'auto'
+        run: |
+          set -euo pipefail
+          served=$(ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" deploy/ansible/preprod-served-port.yml \
+            | sed -n 's/.*port=\([0-9]*\).*/\1/p' | head -1)
+          case "$served" in
+            18094) chosen=18095 ;;
+            18095) chosen=18094 ;;
+            *) echo "Port servi inattendu : ${served:-aucun}"; exit 1 ;;
+          esac
+          echo "Served on ${served}, staging on ${chosen}"
+          echo "CHOSEN_PORT=$chosen" >> "$GITHUB_ENV"
+
+      - name: Appliquer les migrations en attente (auto)
+        if: inputs.mode == 'auto'
+        env:
+          MIGRATION_IMAGE: ${{ inputs.migration_image }}
+        run: |
+          set -euo pipefail
+          ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" deploy/ansible/preprod-served-migrate.yml \
+            -e "alegria_migration_image=$MIGRATION_IMAGE" \
+            -e "alegria_migration_env=/opt/alegria-managed-neon-preprod/migration.env"
+
+      - name: Demarrer le candidat sur le port libre (auto)
+        if: inputs.mode == 'auto'
+        env:
+          IMAGE: ${{ inputs.image }}
+          PROJECT: ${{ inputs.project }}
+        run: |
+          set -euo pipefail
+          ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" deploy/ansible/preprod-served-candidate.yml \
+            -e "alegria_image=$IMAGE" -e "alegria_port=$CHOSEN_PORT" -e "alegria_candidate_project=$PROJECT" \
+            -e "alegria_release_sha=$GITHUB_SHA"
+          ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" deploy/ansible/preprod-served-candidate-start.yml \
+            -e "alegria_port=$CHOSEN_PORT" -e "alegria_candidate_project=$PROJECT"
+
+      - name: Basculer les trois amonts (auto)
+        if: inputs.mode == 'auto'
+        env:
+          PROJECT: ${{ inputs.project }}
+        run: |
+          set -euo pipefail
+          ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" deploy/ansible/preprod-served-switch.yml \
+            -e "alegria_port=$CHOSEN_PORT" -e "alegria_candidate_project=$PROJECT"
+
+      - name: Exiger que la bascule ait eu lieu avant de retirer l ancien
+        if: inputs.mode == 'auto'
+        run: |
+          set -euo pipefail
+          served=$(ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" deploy/ansible/preprod-served-port.yml \
+            | sed -n 's/.*port=\([0-9]*\).*/\1/p' | head -1)
+          if [ "$served" != "$CHOSEN_PORT" ]; then
+            echo "Bascule non faite : Caddy sert ${served:-rien}, attendu $CHOSEN_PORT. L ancien candidat n a pas ete retire."
+            exit 1
+          fi
+          echo "Caddy sert bien $CHOSEN_PORT"
+
+      - name: "Retirer l'ancien candidat, une seule preprod doit tourner"
+        if: inputs.mode == 'auto'
+        env:
+          PROJECT: ${{ inputs.project }}
+        run: |
+          set -euo pipefail
+          ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" deploy/ansible/preprod-served-candidate-prune.yml \
+            -e "alegria_candidate_project=$PROJECT"
 
       - name: Restaurer la copie precedente du Caddyfile
         if: inputs.mode == 'rollback'

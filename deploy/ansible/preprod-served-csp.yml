@@ -1,0 +1,122 @@
+---
+# Ouvre la CSP de la preprod servie au cadre de statut Hetrix.
+#
+# La page /version de l'intranet integre le widget public de surveillance dans un cadre
+# (https://wl.hetrixtools.com). Le Caddyfile de l'hote interdit tout cadre externe
+# (`frame-src 'self' blob:`), donc le cadre resterait vide. Ce playbook ajoute la seule
+# origine necessaire, valide la configuration avec le binaire de l'hote, recharge Caddy,
+# puis relit l'en-tete reellement servi. Idempotent : si l'origine est deja la, rien n'est
+# reecrit ni recharge.
+#
+# Le depot porte la meme ligne (deploy/preproduction/Caddyfile, Caddyfile.preprod.served,
+# modele Ansible des routes) : ce playbook sert a appliquer au Caddyfile en service, que
+# le deploiement ne reecrit pas.
+- name: Ouvrir la CSP de la preprod au cadre de statut
+  hosts: alegria
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  serial: 1
+  vars:
+    alegria_caddyfile: /etc/caddy/Caddyfile
+    alegria_csp_frame_origin: https://wl.hetrixtools.com
+    alegria_csp_frame_needle: "frame-src 'self' blob:;"
+    alegria_csp_frame_replacement: "frame-src 'self' blob: https://wl.hetrixtools.com;"
+    alegria_csp_check_url: https://test-intranet.alegria2027.fr/version
+  tasks:
+    - name: Exiger le Caddyfile en place
+      ansible.builtin.stat:
+        path: '{{ alegria_caddyfile }}'
+      register: alegria_csp_stat
+      check_mode: false
+
+    - name: Refuser de continuer sans Caddyfile
+      ansible.builtin.assert:
+        that: alegria_csp_stat.stat.exists
+        fail_msg: 'Refus : {{ alegria_caddyfile }} est absent.'
+        quiet: true
+
+    - name: Lire le Caddyfile en service
+      ansible.builtin.slurp:
+        src: '{{ alegria_caddyfile }}'
+      register: alegria_csp_slurp
+      check_mode: false
+
+    - name: Retenir l etat de la directive frame-src
+      ansible.builtin.set_fact:
+        alegria_csp_text: '{{ alegria_csp_slurp.content | b64decode }}'
+        alegria_csp_done: '{{ alegria_csp_frame_origin in (alegria_csp_slurp.content | b64decode) }}'
+
+    - name: Refuser un Caddyfile sans directive frame-src connue
+      ansible.builtin.assert:
+        that: alegria_csp_done or alegria_csp_frame_needle in alegria_csp_text
+        fail_msg: >-
+          Refus : ni l origine {{ alegria_csp_frame_origin }} ni la directive
+          {{ alegria_csp_frame_needle }} ne sont presentes dans {{ alegria_caddyfile }}.
+          Rien n a ete modifie.
+        quiet: true
+
+    - name: Dire ce qui va changer
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'Origine deja autorisee : rien a faire.'
+             if alegria_csp_done
+             else 'Ajout de ' ~ alegria_csp_frame_origin ~ ' a frame-src.' }}
+
+    - name: Copier le Caddyfile avant de le toucher
+      ansible.builtin.copy:
+        src: '{{ alegria_caddyfile }}'
+        dest: "{{ alegria_caddyfile }}.csp-{{ now(utc=true, fmt='%Y%m%dT%H%M%S') }}"
+        remote_src: true
+        mode: '0600'
+      when: not alegria_csp_done
+      register: alegria_csp_backup
+
+    - name: Ajouter l origine du cadre de statut
+      ansible.builtin.replace:
+        path: '{{ alegria_caddyfile }}'
+        regexp: "frame-src 'self' blob:;"
+        replace: "{{ alegria_csp_frame_replacement }}"
+      when: not alegria_csp_done
+      register: alegria_csp_edit
+
+    - name: Valider la configuration avec le binaire de l hote
+      ansible.builtin.command:
+        argv: [caddy, validate, --config, '{{ alegria_caddyfile }}', --adapter, caddyfile]
+      when: alegria_csp_edit is changed
+      register: alegria_csp_validate
+      changed_when: false
+
+    - name: Recharger Caddy
+      ansible.builtin.command:
+        argv: [systemctl, reload, caddy]
+      when: alegria_csp_edit is changed
+      changed_when: true
+
+    - name: Relire l en-tete servi
+      ansible.builtin.uri:
+        url: '{{ alegria_csp_check_url }}'
+        method: GET
+        status_code: 200
+        return_content: false
+        timeout: 20
+      register: alegria_csp_probe
+      delegate_to: localhost
+      become: false
+      check_mode: false
+
+    # En mode --check, la ligne n est pas posee : on constate, sans faire echouer le passage.
+    - name: Refuser une CSP qui ne sert pas l origine attendue
+      when: not ansible_check_mode
+      ansible.builtin.assert:
+        that: alegria_csp_frame_origin in (alegria_csp_probe.content_security_policy | default(''))
+        fail_msg: >-
+          La page {{ alegria_csp_check_url }} ne sert pas encore
+          {{ alegria_csp_frame_origin }} dans sa CSP : le cadre resterait vide.
+        quiet: true
+
+    - name: Rapporter
+      ansible.builtin.debug:
+        msg: >-
+          CSP servie par {{ alegria_csp_check_url }} :
+          {{ alegria_csp_probe.content_security_policy }}

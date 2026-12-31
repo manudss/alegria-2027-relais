@@ -8,7 +8,7 @@ export type AccessLevel = (typeof ACCESS_LEVELS)[number];
 export const ACCESS_SCOPES = ['ALL', 'GROUPS', 'OWN_TEAM', 'SELF'] as const;
 export type AccessScope = (typeof ACCESS_SCOPES)[number];
 
-export const ACCESS_SUBJECT_KINDS = ['ROLE', 'TEAM_TYPE'] as const;
+export const ACCESS_SUBJECT_KINDS = ['ROLE', 'TEAM_TYPE', 'ORG_NODE'] as const;
 export type AccessSubjectKind = (typeof ACCESS_SUBJECT_KINDS)[number];
 
 export const LEVEL_RANK: Record<AccessLevel, number> = { VIEW: 1, EDIT: 2, MANAGE: 3 };

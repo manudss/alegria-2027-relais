@@ -1,0 +1,22 @@
+---
+# Lecture seule : le port de boucle locale que Caddy sert pour la preprod.
+# Sert a choisir le port libre de l'autre cote sans le deviner.
+- name: Relever le port servi par la preprod
+  hosts: alegria
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  serial: 1
+  vars:
+    alegria_caddyfile: /etc/caddy/Caddyfile
+  tasks:
+    - name: Relever les amonts de la preprod dans le Caddyfile
+      ansible.builtin.command:
+        argv: ['grep', '-oE', '127\.0\.0\.1:1809[0-9]', '{{ alegria_caddyfile }}']
+      register: alegria_preprod_upstreams
+      changed_when: false
+      failed_when: false
+
+    - name: Rapporter le port servi
+      ansible.builtin.debug:
+        msg: "port={{ (alegria_preprod_upstreams.stdout_lines | map('regex_replace', '^.*:', '') | unique | join(',')) or 'none' }}"

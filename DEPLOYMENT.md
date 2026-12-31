@@ -248,7 +248,7 @@ Vérifiez que `_redirects` est bien publié dans `dist/apps/web/browser`.
 
 ### La publication de l'image de preproduction ne sort pas
 
-Le workflow « Alegria : deployer la preproduction et operer la production » ne publie que si `main` pointe encore sur le commit construit, et seulement apres une CI verte sur ce meme commit. Deux consequences :
+Le workflow « Alegria : déployer la préproduction » ne publie que si `main` pointe encore sur le commit construit, et seulement apres une CI verte sur ce meme commit. Deux consequences :
 
 - un commit arrive sur `main` pendant la construction fait echouer la publication, qui refuse de remplacer une image deja produite ;
 - un commit sur `main` qui n'a declenche aucune CI laisse le deploiement saute (`skipped`) : aucune image n'est publiee et rien ne repart tout seul.

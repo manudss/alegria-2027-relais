@@ -1,0 +1,18 @@
+---
+extends: default
+rules:
+  # Les commandes shell et les expressions Jinja longues sont courantes dans un playbook.
+  # On les signale sans bloquer : la forme est controlee, le contenu reste lisible.
+  line-length:
+    max: 200
+    level: warning
+  comments:
+    min-spaces-from-content: 1
+  # Valeurs attendues par ansible-lint, qui applique sa propre lecture du fichier.
+  comments-indentation: false
+  braces:
+    max-spaces-inside: 1
+  truthy:
+    allowed-values: ['true', 'false', 'yes', 'no']
+ignore: |
+  collections/

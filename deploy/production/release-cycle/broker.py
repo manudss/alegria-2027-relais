@@ -132,9 +132,15 @@ def edge_bytes(slot):
 
 def compose_bytes(slot, image, env_file):
     # JSON is valid Compose input, avoiding interpolation except the fixed healthcheck.
+    # Les releves d'activite Neon vivent hors du conteneur : sans ce montage, le
+    # fichier JSONL reste dans la couche du conteneur et disparait au changement
+    # de slot. Le repertoire est cree et appartient a l'utilisateur du conteneur
+    # (voir deploy/ansible/prod-runtime-env.yml).
+    state_dir = str(Path(env_file).parent / 'state')
     return json.dumps({'services': {'api': {
         'image': image, 'restart': 'unless-stopped',
         'env_file': [{'path': str(env_file), 'format': 'raw'}],
+        'volumes': [state_dir + ':/var/lib/alegria'],
         'environment': {'NODE_ENV': 'production', 'PORT': '3000', 'ALEGRIA_PRODUCTION_STRICT_DB': 'true',
                         'ALEGRIA_DISABLE_SWAGGER': 'true', 'PREVIEW_DEPLOYMENT': 'false',
                         'FAMILY_HEALTH_DEMO_OPEN': '', 'FAMILY_PREVIEW_DEMO_ENABLED': '',

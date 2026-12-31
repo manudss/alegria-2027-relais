@@ -1,0 +1,33 @@
+---
+# Seule une PR ouverte depuis la branche `main` de ce depot peut entrer dans `prod`.
+#
+# A declarer comme controle obligatoire dans la protection de la branche `prod` : sans
+# cette declaration, GitHub laisse passer la fusion et ce fichier ne fait que rapporter.
+name: "Garde : seule main entre dans prod"
+
+on:
+  pull_request:
+    branches: [prod]
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  from-main:
+    if: github.repository == 'manudss/intranet-allegria-2027'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Verifier l'origine de la PR
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$HEAD_REF" != "main" ] || [ "$HEAD_REPO" != "$BASE_REPO" ]; then
+            echo "::error::Une PR vers prod doit venir de la branche main de ce depot (recu : $HEAD_REPO:$HEAD_REF)."
+            exit 1
+          fi
+          echo "PR ouverte depuis main : acceptee."

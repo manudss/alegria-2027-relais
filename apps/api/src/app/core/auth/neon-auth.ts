@@ -324,8 +324,23 @@ export class NeonAuth {
         if (!response.ok) throw new ServiceUnavailableException('Modification du compte Neon indisponible.');
         if (!active) await this.revokeSessions(cookie, id);
       },
+      /** Marque l'adresse validee : appele quand le lien recu par courriel vient d'etre consomme. */
+      setEmailVerified: async (id: string) => {
+        const response = await this.request('admin/update-user', { cookie, body: { userId: id, data: { emailVerified: true } } });
+        if (!response.ok) throw new ServiceUnavailableException('Validation d’adresse indisponible.');
+      },
       close: async () => { await this.signOut(cookie); },
     };
+  }
+
+  /** Marque l'adresse d'un compte comme validee, avec le compte de service. */
+  async markEmailVerified(subject: string): Promise<void> {
+    const admin = await this.administrator();
+    try {
+      await admin.setEmailVerified(subject);
+    } finally {
+      await admin.close().catch(() => undefined);
+    }
   }
 
   private async revokeSessions(cookie: string, id: string) {

@@ -1,0 +1,108 @@
+---
+# Controle en lecture seule d un slot de production : ce qu il fait tourner, ce qu il
+# sert, et si cela correspond a la release epinglee. Aucun fichier modifie, aucun
+# service recharge, aucune ecriture : ce playbook tourne a l identique en --check.
+#
+# Il sert deux fois : avant une bascule, pour prouver que le slot vise est sain et
+# qu il porte bien la release attendue ; apres une bascule, pour prouver que la
+# production sert ce qu on croit.
+- name: Controler un slot de production
+  hosts: alegria
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  serial: 1
+  vars:
+    alegria_prod_root: /opt/alegria-production-neon
+    alegria_prod_slot: a
+    alegria_prod_project: 'alegria-production-neon{{ "" if alegria_prod_slot == "a" else "-b" }}'
+    alegria_prod_port: '{{ 18090 if alegria_prod_slot == "a" else 18091 }}'
+    alegria_prod_compose: '{{ alegria_prod_root }}/release-cycle/compose-{{ alegria_prod_slot }}.json'
+    alegria_prod_routes: /etc/caddy/alegria-production-neon.caddy
+  tasks:
+    - name: Refuser un slot inconnu
+      ansible.builtin.assert:
+        that: alegria_prod_slot in ['a', 'b']
+        fail_msg: 'Refus : slot de production attendu, a ou b.'
+        quiet: true
+
+    # `.release-current` est le recu d amorcage du cycle de livraison : il garde
+    # l image durcie lancee au demarrage sur 18090, pas la release servie
+    # aujourd hui. La verite d un slot est dans son compose et dans son conteneur.
+    - name: Lire le recu d amorcage, pour information seulement
+      ansible.builtin.command:
+        argv: ['cat', '{{ alegria_prod_root }}/.release-current']
+      register: alegria_prod_release
+      changed_when: false
+      check_mode: false
+
+    - name: Lire l etat du cycle de livraison
+      ansible.builtin.command:
+        argv: ['python3', '-c', 'import json,sys;d=json.load(open(sys.argv[1]));s=d["slots"].get(sys.argv[2],{});print(s.get("sha","?"),s.get("runtime_digest","?"))', '{{ alegria_prod_root }}/release-cycle/state.json', '{{ alegria_prod_slot }}']
+      register: alegria_prod_slot_state
+      changed_when: false
+      check_mode: false
+      failed_when: false
+
+    - name: Lire l image du compose du slot
+      ansible.builtin.command:
+        argv: ['python3', '-c', 'import json,sys;print(json.load(open(sys.argv[1]))["services"]["api"]["image"])', '{{ alegria_prod_compose }}']
+      register: alegria_prod_compose_image
+      changed_when: false
+      check_mode: false
+      failed_when: false
+
+    - name: Lire l etat du conteneur du slot
+      ansible.builtin.shell: |
+        set -uo pipefail
+        docker inspect --format '{{ "{{" }}.State.Health.Status{{ "}}" }} {{ "{{" }}.Config.Image{{ "}}" }}' '{{ alegria_prod_project }}-api-1' 2>/dev/null || echo 'absent'
+      register: alegria_prod_container
+      changed_when: false
+      check_mode: false
+
+    - name: Controler le port du slot en boucle locale
+      ansible.builtin.shell: |
+        set -uo pipefail
+        curl -sS -o /dev/null -w '%{http_code}' --max-time 8 'http://127.0.0.1:{{ alegria_prod_port }}/api'
+      register: alegria_prod_local
+      changed_when: false
+      check_mode: false
+      failed_when: false
+
+    - name: Relever le port servi par les routes de production
+      ansible.builtin.shell: |
+        set -euo pipefail
+        grep -oE '127[.]0[.]0[.]1:1809[01]' '{{ alegria_prod_routes }}' | sort -u | tr '\n' ' '
+      register: alegria_prod_routes_now
+      changed_when: false
+      check_mode: false
+
+    - name: Rapporter l etat du slot
+      ansible.builtin.debug:
+        msg:
+          - 'slot {{ alegria_prod_slot }} : projet {{ alegria_prod_project }}, port {{ alegria_prod_port }}'
+          - 'compose : {{ alegria_prod_compose_image.stdout | default("illisible") }}'
+          - 'slot dans state.json : {{ alegria_prod_slot_state.stdout | default("illisible") }}'
+          - 'conteneur : {{ alegria_prod_container.stdout | trim }}'
+          - 'boucle locale /api : {{ alegria_prod_local.stdout | trim }}'
+          - 'routes servies : {{ alegria_prod_routes_now.stdout | trim }}'
+
+    - name: Refuser un slot dont le conteneur n est pas sain
+      ansible.builtin.assert:
+        that: alegria_prod_container.stdout is search('^healthy')
+        fail_msg: 'Refus : le conteneur du slot {{ alegria_prod_slot }} n est pas sain.'
+        quiet: true
+
+    - name: Refuser un slot qui ne repond pas en boucle locale
+      ansible.builtin.assert:
+        that: alegria_prod_local.stdout | trim == '200'
+        fail_msg: 'Refus : le slot {{ alegria_prod_slot }} ne repond pas 200 sur /api en boucle locale.'
+        quiet: true
+
+    - name: Refuser un conteneur qui ne tourne pas l image de son compose
+      ansible.builtin.assert:
+        that: alegria_prod_container.stdout.split(' ')[1] | default('') == alegria_prod_compose_image.stdout | trim
+        fail_msg: >-
+          Refus : le conteneur du slot {{ alegria_prod_slot }} ne tourne pas l image de son
+          compose ({{ alegria_prod_container.stdout | trim }} contre {{ alegria_prod_compose_image.stdout | default('illisible') }}).
+        quiet: true

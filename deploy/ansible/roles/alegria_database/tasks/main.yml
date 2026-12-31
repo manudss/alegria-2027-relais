@@ -1,0 +1,57 @@
+---
+# Role `alegria_database` : jouer les migrations en attente.
+#
+# Mode `--check` : les lectures tournent et le role annonce ce qu il ferait, mais rien n est
+# applique a la base. Une migration n a pas de mode a blanc : elle s applique ou pas.
+
+- name: Refuser une image non epinglee ou un environnement inattendu
+  ansible.builtin.assert:
+    that:
+      - alegria_database_root is string and alegria_database_root | length > 0
+      - alegria_database_image is string
+      - alegria_database_image is search(alegria_database_image_pattern)
+      - alegria_database_migration_env is string
+      - alegria_database_migration_env is search('^/opt/[A-Za-z0-9._/-]+$')
+    fail_msg: 'Refus : racine, image de migration epinglee par digest et chemin d environnement attendus.'
+    quiet: true
+
+- name: Exiger le fichier d environnement de migration
+  ansible.builtin.stat:
+    path: '{{ alegria_database_migration_env }}'
+  register: alegria_database_env_stat
+
+- name: Refuser un environnement de migration absent
+  ansible.builtin.assert:
+    that: alegria_database_env_stat.stat.exists
+    fail_msg: 'Refus : l environnement de migration est absent ; rien n a ete applique.'
+    quiet: true
+
+- name: Annoncer ce qui serait applique
+  ansible.builtin.debug:
+    msg: >-
+      Migrations en attente a jouer avec {{ alegria_database_image }} sur
+      {{ alegria_database_migration_env }}, puis droits de {{ alegria_database_app_role }}
+      sur les tables neuves.
+  when: ansible_check_mode
+
+- name: Appliquer les migrations en attente
+  when: not ansible_check_mode
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      set -a
+      . {{ alegria_database_migration_env }}
+      set +a
+      docker run --rm --network host \
+        -e DATABASE_URL="$DATABASE_URL_DIRECT" \
+        -e ALEGRIA_APP_DB_ROLE="{{ alegria_database_app_role }}" \
+        {{ alegria_database_image }} \
+        node node_modules/.bin/typeorm-ts-node-commonjs \
+          -d apps/api/src/database/typeorm.config.ts migration:run
+  register: alegria_database_migrate
+  changed_when: "'No migrations are pending' not in alegria_database_migrate.stdout"
+
+- name: Rapporter les migrations appliquees
+  when: not ansible_check_mode
+  ansible.builtin.debug:
+    msg: '{{ alegria_database_migrate.stdout_lines[-10:] }}'

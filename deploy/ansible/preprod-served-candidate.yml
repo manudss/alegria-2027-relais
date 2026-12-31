@@ -15,47 +15,164 @@
   vars:
     alegria_preprod_root: /opt/alegria-managed-neon-preprod
     alegria_runtime_env: '{{ alegria_preprod_root }}/runtime.env'
-    alegria_socket_dir: '{{ alegria_preprod_root }}/volunteer-v1/socket'
+    # Le socket du provisionnement benevoles vivait dans le repertoire d'un ancien service
+    # pilote. Il a maintenant son propre chemin, cree par ce playbook : une reinstallation a
+    # blanc le recree, et plus rien ne depend des repertoires du pilote.
+    alegria_socket_dir: '{{ alegria_preprod_root }}/volunteer-socket'
     alegria_core_env: /opt/alegria-managed/mailman/core.env
     alegria_staging: '{{ alegria_preprod_root }}/.candidate-kit'
   tasks:
-    - name: Refuser une image non epinglee ou un port hors plage
-      ansible.builtin.assert:
-        that:
-          - alegria_image is string
-          - alegria_image is search('^ghcr[.]io/manudss/intranet-allegria-2027-preproduction@sha256:[0-9a-f]{64}$')
-          - alegria_port | string is search('^1809[3-9]$')
-          - alegria_candidate_project is string
-          - alegria_candidate_project is search('^alegria-served-candidate-[0-9a-f]{8,40}$')
-        fail_msg: 'Refus : image epinglee par digest, port 18093-18099 et nom de projet attendus.'
-        quiet: true
+    # Tout ce qui est commun avec la future production vit dans le role `alegria_runtime` :
+    # exigences d entree, fichiers du serveur, repertoire du socket, kit de rendu, rendu du
+    # compose et pose des deux fichiers. Ce playbook ne garde que ce qui est propre a la
+    # preprod : la cle de sante famille, le compte de service, ses verifications et le port.
+    - name: Preparer le slot du candidat avec le role partage
+      ansible.builtin.import_role:
+        name: alegria_runtime
+      vars:
+        alegria_runtime_root: '{{ alegria_preprod_root }}'
+        alegria_runtime_project: '{{ alegria_candidate_project }}'
+        alegria_runtime_image: '{{ alegria_image }}'
+        alegria_runtime_port: '{{ alegria_port }}'
+        alegria_runtime_env: '{{ alegria_preprod_root }}/runtime.env'
+        alegria_runtime_core_env: '{{ alegria_core_env }}'
+        alegria_runtime_socket_dir: '{{ alegria_socket_dir }}'
+        alegria_runtime_kit: '{{ alegria_staging }}'
+        # Ce que la page /version annonce : le sha deploye vient du workflow, le slot se
+        # deduit du port du candidat, et l environnement est nomme pour ne pas dependre
+        # de NODE_ENV, qui vaut production jusque dans la recette.
+        alegria_runtime_environment: 'preprod'
+        alegria_runtime_release_sha: '{{ alegria_release_sha | default("") }}'
+        alegria_runtime_slot: 'preprod-{{ alegria_port }}'
 
-    - name: Exiger la disposition reelle de la preprod servie
-      ansible.builtin.stat:
-        path: '{{ item }}'
-      loop:
-        - '{{ alegria_runtime_env }}'
-        - '{{ alegria_socket_dir }}'
-        - '{{ alegria_core_env }}'
-      register: alegria_served_inputs
+    # La production chiffre la sante famille avec une cle qui lui est propre ; la preprod n'en
+    # avait aucune, donc la fonction n'etait pas testable. La cle de preprod est generee ici,
+    # une seule fois, et reste sur l'hote : jamais celle de la production, jamais dans le depot.
+    - name: Poser la cle de chiffrement de la sante famille de la preprod si elle manque
+      ansible.builtin.shell: |
+        set -euo pipefail
+        f="{{ alegria_runtime_env }}"
+        if grep -q '^FAMILY_HEALTH_ENCRYPTION_KEY=.' "$f"; then
+          echo 'deja presente'
+          exit 0
+        fi
+        key=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+        printf 'FAMILY_HEALTH_ENCRYPTION_KEY=%s\n' "$key" >> "$f"
+        chown root:root "$f"
+        chmod 0600 "$f"
+        echo 'cle generee'
+      register: alegria_health_key
+      changed_when: "'cle generee' in alegria_health_key.stdout"
 
-    - name: Refuser un hote qui n a pas cette disposition
-      ansible.builtin.assert:
-        that: alegria_served_inputs.results | rejectattr('stat.exists') | list | length == 0
-        fail_msg: >-
-          Refus : {{ alegria_served_inputs.results | rejectattr('stat.exists')
-          | map(attribute='item') | join(', ') }} absent. Rien n a ete prepare.
-        quiet: true
+    # La production a un compte de service Neon (NEON_AUTH_SERVICE_EMAIL/PASSWORD) qui cree les
+    # comptes a la volee. La preprod n'en avait pas : cocher « creer aussi son compte » repondait
+    # 503 « Gestion des comptes Neon non configuree ». Le compte est cree ici, une seule fois, avec
+    # un mot de passe tire sur l hote : jamais celui de la production, jamais dans le depot.
+    #
+    # L authentification de la preprod vit dans SON projet Neon (alegria-ovh-preproduction-auth),
+    # pas dans celui des previsualisations : le passage en administrateur doit donc viser ce
+    # projet-la, sinon l API repond 404 « branch not found ». Le projet se lit dans
+    # NEON_AUTH_PROJECT_ID et la cle qui le voit dans NEON_AUTH_API_KEY (a defaut NEON_API_KEY).
+    # La branche se deduit de l endpoint que l application appelle ; OVH_AUTH_TARGET_BRANCH ne
+    # sert que de repli, parce qu il survit a une branche recreee.
+    - name: Poser le compte de service Neon de la preprod s il manque
+      ansible.builtin.shell: |
+        set -euo pipefail
+        f="{{ alegria_runtime_env }}"
+        if grep -q '^NEON_AUTH_SERVICE_EMAIL=.' "$f" && grep -q '^NEON_AUTH_SERVICE_PASSWORD=.' "$f"; then
+          echo 'deja present'
+          exit 0
+        fi
+        set -a; . "$f"; set +a
+        email="emmanuel+alegria-service-preprod@dss.name"
+        project="${NEON_AUTH_PROJECT_ID:-}"
+        key="${NEON_AUTH_API_KEY:-$NEON_API_KEY}"
+        if [ -z "$project" ]; then
+          echo "NEON_AUTH_PROJECT_ID absent de $f : le projet Neon de l authentification est inconnu."
+          exit 1
+        fi
+        api="https://console.neon.tech/api/v2/projects/$project"
+        code=$(curl -sS -o /tmp/alegria-auth.json -w '%{http_code}' "$api/auth/integrations" -H "authorization: Bearer $key")
+        if [ "$code" != "200" ]; then
+          echo "la cle ne voit pas le projet $project (HTTP $code) : poser NEON_AUTH_API_KEY pour ce projet."
+          exit 1
+        fi
+        ep=$(printf '%s' "$NEON_AUTH_BASE_URL" | sed -E 's#^https://([^./]+)\..*$#\1#')
+        branch=$(python3 -c "import json;d=json.load(open('/tmp/alegria-auth.json'));print(next((str(e.get('branch_id')) for e in d.get('data',[]) if '$ep' in str(e.get('jwks_url',''))),''))")
+        if [ -z "$branch" ]; then branch="${OVH_AUTH_TARGET_BRANCH:-}"; fi
+        if [ -z "$branch" ]; then
+          echo "branche de l authentification introuvable pour l endpoint $ep dans le projet $project."
+          exit 1
+        fi
+        password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+        code=$(curl -sS -o /tmp/alegria-signup.json -w '%{http_code}' -X POST "$NEON_AUTH_BASE_URL/sign-up/email" -H 'content-type: application/json' -H "origin: $NEON_AUTH_APP_ORIGIN" --data "{\"email\":\"$email\",\"password\":\"$password\",\"name\":\"Service preprod Alegria\"}")
+        if [ "$code" = "422" ] || [ "$code" = "409" ]; then
+          echo "un compte existe deja pour $email (HTTP $code) et son mot de passe est perdu : le supprimer (projet $project, Auth, utilisateurs, ou la table neon_auth.\"user\" de la base allegria_auth_preprod) puis relancer."
+          exit 1
+        fi
+        if [ "$code" != "200" ] && [ "$code" != "201" ]; then
+          echo "refus a l inscription : $code"
+          exit 1
+        fi
+        uid=$(python3 -c 'import json; print(json.load(open("/tmp/alegria-signup.json"))["user"]["id"])')
+        code2=$(curl -sS -o /tmp/alegria-role.json -w '%{http_code}' -X PUT "$api/branches/$branch/auth/users/$uid/role" -H "authorization: Bearer $key" -H 'content-type: application/json' --data '{"roles":["admin"]}')
+        if [ "$code2" != "200" ]; then
+          echo "refus au passage en administrateur : $code2 (projet $project, branche $branch)"
+          exit 1
+        fi
+        printf 'NEON_AUTH_SERVICE_EMAIL=%s\nNEON_AUTH_SERVICE_PASSWORD=%s\n' "$email" "$password" >> "$f"
+        chown root:root "$f"
+        chmod 0600 "$f"
+        rm -f /tmp/alegria-signup.json /tmp/alegria-role.json /tmp/alegria-auth.json
+        echo 'compte de service cree'
+      register: alegria_neon_service
+      changed_when: "'compte de service cree' in alegria_neon_service.stdout"
 
-    - name: Exiger un core.env appartenant a root, sans droit pour les autres
-      ansible.builtin.assert:
-        that:
-          - alegria_served_inputs.results[2].stat.pw_name == 'root'
-          - alegria_served_inputs.results[2].stat.mode == '0600'
-        fail_msg: 'Refus : core.env doit appartenir a root en 0600.'
-        quiet: true
+    # Deux reglages du fournisseur d authentification ne se posent pas depuis ce playbook
+    # sans une cle Neon portee sur le projet de l authentification (la preprod a le sien).
+    # Ils se verifient pourtant d ici, par le service lui-meme : sans cette verification, la
+    # creation de compte repond 503 « Gestion des comptes Neon indisponible » et le lien
+    # d acces 503 « Envoi du lien indisponible », deux pannes muettes jusqu au test a l ecran.
+    - name: Verifier que le compte de service peut se connecter
+      ansible.builtin.shell: |
+        set -euo pipefail
+        f="{{ alegria_runtime_env }}"
+        if ! grep -q '^NEON_AUTH_SERVICE_EMAIL=.' "$f"; then echo 'compte de service absent'; exit 0; fi
+        set -a; . "$f"; set +a
+        code=$(curl -sS -o /tmp/alegria-signin.json -w '%{http_code}' -X POST "$NEON_AUTH_BASE_URL/sign-in/email" \
+          -H 'content-type: application/json' -H "origin: $NEON_AUTH_APP_ORIGIN" \
+          --data "{\"email\":\"$NEON_AUTH_SERVICE_EMAIL\",\"password\":\"$NEON_AUTH_SERVICE_PASSWORD\"}")
+        if [ "$code" = "200" ]; then echo 'connexion du compte de service : ok'; exit 0; fi
+        detail=$(python3 -c 'import json;print(json.load(open("/tmp/alegria-signin.json")).get("code",""))' 2>/dev/null || true)
+        rm -f /tmp/alegria-signin.json
+        if [ "$code" = "403" ] && [ "$detail" = "EMAIL_NOT_VERIFIED" ]; then
+          echo "compte de service non verifie : passer emailVerified a true pour $NEON_AUTH_SERVICE_EMAIL dans neon_auth.\"user\" (base allegria_auth_preprod, projet Neon de l authentification), puis relancer."
+        else
+          echo "connexion du compte de service refusee : HTTP $code $detail"
+        fi
+        exit 1
+      register: alegria_service_signin
+      changed_when: false
 
+    - name: Verifier que le fournisseur accepte un lien d acces
+      ansible.builtin.shell: |
+        set -euo pipefail
+        set -a; . "{{ alegria_runtime_env }}"; set +a
+        code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$NEON_AUTH_BASE_URL/sign-in/magic-link" \
+          -H 'content-type: application/json' -H "origin: $NEON_AUTH_APP_ORIGIN" \
+          --data "{\"email\":\"controle.lien@test.alegria2027.fr\",\"callbackURL\":\"$NEON_AUTH_APP_ORIGIN/api/auth/magic-link/callback/desktop\",\"errorCallbackURL\":\"$NEON_AUTH_APP_ORIGIN/login?auth=magic-error\"}")
+        if [ "$code" = "200" ]; then echo 'lien d acces : accepte par le fournisseur'; exit 0; fi
+        echo "AVERTISSEMENT : le fournisseur refuse un lien d acces (HTTP $code). Activer le greffon magic link de la branche d authentification (expiration 5 minutes, creation de compte interdite par ce chemin), sinon le bouton « envoyer le lien » repondra 503."
+      register: alegria_magic_preflight
+      changed_when: false
+
+    # L exigence vise core.env par son chemin, plus par son rang dans la boucle : depuis que le
+    # repertoire du socket n est plus exige (il est cree juste apres), la liste n a plus que deux
+    # elements et le deploiement est tombe sur « object of type list has no attribute 2 ».
     - name: Relever les ports en ecoute
+      # Lecture seule : tourne aussi en mode --check, sans quoi l assert suivant comparerait
+      # un resultat absent.
+      check_mode: false
       ansible.builtin.command:
         argv: ['ss', '-ltn']
       register: alegria_listening
@@ -67,56 +184,6 @@
         fail_msg: 'Refus : le port {{ alegria_port }} est deja utilise.'
         quiet: true
 
-    - name: Creer le repertoire du kit
-      ansible.builtin.file:
-        path: '{{ alegria_staging }}'
-        state: directory
-        mode: '0700'
-        owner: root
-        group: root
-
-    - name: Poser le kit du candidat sur l hote
-      ansible.builtin.copy:
-        src: '{{ playbook_dir }}/../preproduction/{{ item }}'
-        dest: '{{ alegria_staging }}/{{ item }}'
-        mode: '0600'
-        owner: root
-        group: root
-      loop: [served_candidate.py, served_candidate.compose.yml]
-
-    - name: Creer le repertoire du candidat
-      ansible.builtin.file:
-        path: '{{ alegria_preprod_root }}/{{ alegria_candidate_project }}'
-        state: directory
-        mode: '0700'
-        owner: root
-        group: root
-
-    - name: Rendre le compose et le bloc Mailman du candidat
-      ansible.builtin.command:
-        argv:
-          - python3
-          - '{{ alegria_staging }}/served_candidate.py'
-          - render
-          - --root
-          - '{{ alegria_preprod_root }}/{{ alegria_candidate_project }}'
-          - --project
-          - '{{ alegria_candidate_project }}'
-          - --image
-          - '{{ alegria_image }}'
-          - --port
-          - '{{ alegria_port | string }}'
-          - --runtime-env
-          - '{{ alegria_runtime_env }}'
-          - --mailman-core-env
-          - '{{ alegria_core_env }}'
-          - --socket-dir
-          - '{{ alegria_socket_dir }}'
-          - --template
-          - '{{ alegria_staging }}/served_candidate.compose.yml'
-      register: alegria_candidate_render
-      changed_when: true
-
     - name: Rapporter la preparation, sans aucune valeur de secret
       ansible.builtin.debug:
-        msg: '{{ alegria_candidate_render.stdout_lines }}'
+        msg: 'candidat prepare : {{ alegria_candidate_project }} sur 127.0.0.1:{{ alegria_port }}'

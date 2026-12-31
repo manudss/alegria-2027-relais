@@ -1,0 +1,46 @@
+---
+# Retire les candidats de preprod qui ne servent plus : une seule preprod doit tourner.
+# Ne touche jamais le projet garde, ni la production.
+- name: Retirer les candidats de preprod inutiles
+  hosts: alegria
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  serial: 1
+  vars:
+    alegria_preprod_root: /opt/alegria-managed-neon-preprod
+  tasks:
+    - name: Exiger le projet a garder
+      ansible.builtin.assert:
+        that:
+          - alegria_candidate_project is defined
+          - alegria_candidate_project is match('^alegria-served-candidate-[0-9a-f]{8,40}$')
+        fail_msg: "alegria_candidate_project manquant ou invalide"
+
+    - name: Lister les projets de candidats presents
+      ansible.builtin.command:
+        argv: ['docker', 'ps', '-a', '--format', '{{ "{{" }}.Label "com.docker.compose.project"{{ "}}" }}']
+      register: alegria_projects
+      changed_when: false
+
+    - name: Retenir les candidats autres que celui qui sert
+      ansible.builtin.set_fact:
+        alegria_stale: >-
+          {{ alegria_projects.stdout_lines | select('match', '^alegria-served-candidate-[0-9a-f]{8,40}$')
+             | unique | reject('equalto', alegria_candidate_project) | list }}
+
+    - name: Arreter et retirer chaque candidat inutile
+      ansible.builtin.command:
+        argv: ['docker', 'compose', '--project-name', '{{ item }}', 'down', '--remove-orphans']
+      args:
+        chdir: '{{ alegria_preprod_root }}'
+      loop: '{{ alegria_stale }}'
+      loop_control:
+        label: '{{ item }}'
+      changed_when: true
+
+    - name: Rapporter
+      ansible.builtin.debug:
+        msg:
+          garde: '{{ alegria_candidate_project }}'
+          retires: '{{ alegria_stale }}'

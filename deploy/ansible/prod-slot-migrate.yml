@@ -1,0 +1,151 @@
+---
+# Inventorie puis applique les migrations en attente sur la base de production.
+#
+# C est la seule etape du deploiement qui ecrit dans les donnees. Elle est donc
+# coupee en deux, et la coupure est le --check :
+#
+#  - en --check, le playbook fait seulement l inventaire, en lecture seule, avec
+#    l image de migration de la release. Il dit exactement quelles migrations
+#    sont en attente, sans rien appliquer ;
+#  - en ecriture, et seulement avec alegria_prod_write_confirmed=true, il
+#    applique les migrations, puis verifie qu il n en reste aucune en attente.
+#
+# L image de migration est epinglee par digest, l environnement de migration est
+# celui de la production, et le role applicatif est nomme explicitement : les
+# migrations de droits en dependent.
+- name: Inventorier et appliquer les migrations de production
+  hosts: alegria
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  serial: 1
+  vars:
+    alegria_prod_root: /opt/alegria-production-neon
+    alegria_prod_migration_env: '{{ alegria_prod_root }}/migration.env'
+    # Role applicatif de la production. Il se lit dans runtime.env, qui le porte
+    # deja (ALEGRIA_PROD_AUTH_RUNTIME_ROLE) : le nommer a la main serait un pari,
+    # et les migrations de droits ne font rien si ce nom est faux.
+    alegria_prod_app_db_role: ''
+    alegria_prod_migration_image: ''
+    alegria_prod_write_confirmed: false
+  tasks:
+    - name: Refuser une image non epinglee
+      ansible.builtin.assert:
+        that: alegria_prod_migration_image is search('^ghcr[.]io/manudss/intranet-allegria-2027-vps-production@sha256:[0-9a-f]{64}$')
+        fail_msg: 'Refus : image de migration attendue, epinglee par digest.'
+        quiet: true
+
+    - name: Lire le role applicatif de la production dans son environnement
+      ansible.builtin.shell: |
+        set -euo pipefail
+        python3 - "{{ alegria_prod_root }}/runtime.env" <<'PY'
+        import sys
+        for line in open(sys.argv[1]):
+            if line.startswith('ALEGRIA_PROD_AUTH_RUNTIME_ROLE='):
+                print(line.split('=', 1)[1].strip().strip('"'))
+                break
+        PY
+      register: alegria_prod_app_db_role_read
+      changed_when: false
+      check_mode: false
+
+    - name: Refuser un role applicatif introuvable
+      ansible.builtin.assert:
+        that: (alegria_prod_app_db_role | length > 0) or (alegria_prod_app_db_role_read.stdout | trim | length > 0)
+        fail_msg: 'Refus : le role applicatif de la production est introuvable dans runtime.env.'
+        quiet: true
+
+    - name: Retenir le role applicatif
+      ansible.builtin.set_fact:
+        alegria_prod_app_db_role: '{{ alegria_prod_app_db_role if alegria_prod_app_db_role | length > 0 else alegria_prod_app_db_role_read.stdout | trim }}'
+
+    - name: Refuser un environnement de migration hors de la racine de production
+      ansible.builtin.assert:
+        that: alegria_prod_migration_env is search('^/opt/alegria-production-neon/[A-Za-z0-9._/-]+$')
+        fail_msg: 'Refus : l environnement de migration doit vivre sous /opt/alegria-production-neon.'
+        quiet: true
+
+    - name: Exiger le fichier d environnement de migration
+      ansible.builtin.stat:
+        path: '{{ alegria_prod_migration_env }}'
+      register: alegria_prod_migration_env_stat
+
+    - name: Refuser un environnement absent ou mal protege
+      ansible.builtin.assert:
+        that:
+          - alegria_prod_migration_env_stat.stat.exists
+          - alegria_prod_migration_env_stat.stat.pw_name == 'root'
+          - alegria_prod_migration_env_stat.stat.mode == '0600'
+        fail_msg: 'Refus : migration.env doit exister, appartenir a root et etre en mode 600.'
+        quiet: true
+
+    - name: Inventorier les migrations en attente, en lecture seule
+      ansible.builtin.shell: |
+        set -euo pipefail
+        set -o pipefail
+        docker run --rm --network host \
+          --env-file '{{ alegria_prod_migration_env }}' \
+          -e ALEGRIA_APP_DB_ROLE='{{ alegria_prod_app_db_role }}' \
+          '{{ alegria_prod_migration_image }}' \
+          node node_modules/.bin/typeorm-ts-node-commonjs \
+            -d apps/api/src/database/typeorm.config.ts migration:show 2>&1 | tail -40
+      register: alegria_prod_inventory
+      changed_when: false
+      # Lecture seule : elle doit tourner aussi en --check, sinon le compte des
+      # migrations en attente serait vide et le --check ne dirait rien.
+      check_mode: false
+
+    # TypeORM marque [X] une migration deja appliquee et [ ] une migration en
+    # attente : on compte les secondes.
+    - name: Compter les migrations en attente
+      ansible.builtin.set_fact:
+        alegria_prod_pending: "{{ alegria_prod_inventory.stdout_lines | select('search', '^\\[\\s*\\]') | list | length }}"
+
+    - name: Dire ce qui est en attente
+      ansible.builtin.debug:
+        msg:
+          - 'image de migration : {{ alegria_prod_migration_image }}'
+          - 'role applicatif : {{ alegria_prod_app_db_role }}'
+          - '{{ alegria_prod_pending }} migration(s) en attente'
+          - '{{ alegria_prod_inventory.stdout_lines[-15:] }}'
+
+    - name: Appliquer les migrations
+      when:
+        - not ansible_check_mode
+        - alegria_prod_write_confirmed | bool
+        - alegria_prod_pending | int > 0
+      block:
+        - name: Appliquer les migrations en attente
+          ansible.builtin.shell: |
+            set -euo pipefail
+            set -o pipefail
+            docker run --rm --network host \
+              --env-file '{{ alegria_prod_migration_env }}' \
+              -e ALEGRIA_APP_DB_ROLE='{{ alegria_prod_app_db_role }}' \
+              '{{ alegria_prod_migration_image }}' \
+              node node_modules/.bin/typeorm-ts-node-commonjs \
+                -d apps/api/src/database/typeorm.config.ts migration:run 2>&1 | tail -20
+          register: alegria_prod_migrate
+
+        - name: Rapporter les migrations appliquees
+          ansible.builtin.debug:
+            msg: '{{ alegria_prod_migrate.stdout_lines }}'
+
+        - name: Verifier qu il ne reste rien en attente
+          ansible.builtin.shell: |
+            set -euo pipefail
+            set -o pipefail
+            docker run --rm --network host \
+              --env-file '{{ alegria_prod_migration_env }}' \
+              -e ALEGRIA_APP_DB_ROLE='{{ alegria_prod_app_db_role }}' \
+              '{{ alegria_prod_migration_image }}' \
+              node node_modules/.bin/typeorm-ts-node-commonjs \
+                -d apps/api/src/database/typeorm.config.ts migration:show 2>&1 | grep -c '^\[ *\]' || true
+          register: alegria_prod_still_pending
+          changed_when: false
+
+        - name: Refuser une application incomplete
+          ansible.builtin.assert:
+            that: alegria_prod_still_pending.stdout | trim == '0'
+            fail_msg: 'Refus : des migrations restent en attente apres application.'
+            quiet: true

@@ -9,9 +9,11 @@
 # application lit deja (NEON_API_KEY, NEON_PROJECT_ID, NEON_ENDPOINT_ID). Aucune
 # valeur de la CI n'est reprise.
 #
-# Le fichier vise est celui que deploy.sh exige a cote de compose.yml :
-# /opt/alegria-production/runtime.env, proprietaire root, mode 600, une cle par
-# ligne, pas de CRLF. Ce playbook ne touche qu'a ces trois lignes : il ne relit
+# Le fichier vise est celui de la pile reellement servie :
+# /opt/alegria-production-neon/runtime.env (le cycle de livraison lit ce fichier
+# via compose-a.json / compose-b.json). L'ancienne pile /opt/alegria-production
+# n'est plus servie : le playbook refuse d'y ecrire. Le fichier doit
+# appartenir a root, etre en mode 600, une cle par ligne, sans CRLF. Ce playbook ne touche qu'a ces trois lignes : il ne relit
 # pas l'application, ne relance aucun conteneur et n'ecrit aucune valeur dans la
 # sortie (les taches d'ecriture sont en no_log).
 #
@@ -27,7 +29,7 @@
   serial: 1
   vars:
     alegria_runtime_env_state: check
-    alegria_runtime_env_path: /opt/alegria-production/runtime.env
+    alegria_runtime_env_path: /opt/alegria-production-neon/runtime.env
     # nom dans runtime.env -> nom de l'entree cote Ansible
     alegria_runtime_env_map:
       NEON_API_KEY: NEON_MONITORING_API_KEY
@@ -59,6 +61,20 @@
         path: '{{ alegria_runtime_env_path }}'
       register: alegria_runtime_env_stat
 
+    - name: Verifier que la cible est bien la pile servie
+      ansible.builtin.stat:
+        path: '{{ alegria_runtime_env_path | dirname }}/.release-current'
+      register: alegria_runtime_env_release
+
+    - name: Refuser une pile qui n'est pas celle servie
+      ansible.builtin.assert:
+        that:
+          - alegria_runtime_env_release.stat.exists
+        fail_msg: >-
+          Refus : {{ alegria_runtime_env_path | dirname }} n'a pas de recu
+          .release-current. C'est l'ancienne pile, elle n'est plus servie.
+        quiet: true
+
     - name: Refuser un fichier absent ou mal protege
       ansible.builtin.assert:
         that:
@@ -82,6 +98,18 @@
         msg: >-
           cles Neon deja presentes dans runtime.env :
           {{ alegria_runtime_env_present.stdout | trim }} / 3
+
+    # Le journal d'activite Neon est monte depuis l'hote (voir compose_bytes
+    # dans broker.py). Sans ce repertoire, le fichier resterait dans le
+    # conteneur et disparaitrait au changement de slot.
+    - name: Creer le repertoire d'etat du journal d'activite Neon
+      ansible.builtin.file:
+        path: '{{ alegria_runtime_env_path | dirname }}/state'
+        state: directory
+        owner: '1000'
+        group: '1000'
+        mode: '0750'
+      when: alegria_runtime_env_state == 'apply'
 
     - name: Ecrire les trois variables Neon
       ansible.builtin.lineinfile:

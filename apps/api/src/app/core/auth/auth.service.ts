@@ -1,8 +1,8 @@
-import { Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User, UserRole } from '../entities';
-import { NeonAuth, managedIssuer, neonConfig, neonCookie, validMailValue, type NeonIdentity } from './neon-auth';
+import { NeonAuth, authMailEnabled, managedIssuer, neonConfig, neonCookie, validMailValue, type NeonIdentity } from './neon-auth';
 import { MagicMailAttempt, newMagicAttempt, type MailSurface } from './magic-mail-attempt';
 import { googleEnabled, googleLinkVerifiedEmail } from './auth-social';
 import { emailVerificationEnabled } from './auth-verification';
@@ -171,6 +171,46 @@ export class AuthService {
     if (!user) {
       await this.neon.signOut(session.cookie);
       return null;
+    }
+    return session.cookies;
+  }
+
+  /**
+   * Invitation d'un compte existant : envoie un lien de connexion a l'adresse du
+   * compte, jamais a une adresse fournie par l'appelant. Un seul courriel, une
+   * seule action pour le benevole : il clique, il entre, et son adresse est prouvee.
+   *
+   * Pas de preuve navigateur ici : le lien part vers la boite du benevole, qui
+   * l'ouvre depuis un autre navigateur que celui de l'administrateur. La garantie
+   * est que l'adresse est celle du compte et que le lien ne sert qu'une fois.
+   */
+  async sendInvitation(userId: number, surface: MailSurface): Promise<void> {
+    if (!authMailEnabled()) throw new ServiceUnavailableException('Envoi des invitations non configure.');
+    const user = await this.users.findOneBy({ id: userId });
+    if (!user || !user.isActive) throw new NotFoundException('Compte introuvable ou inactif.');
+    if (!user.neonAuthId) throw new ServiceUnavailableException('Ce compte n’est pas rattache a la connexion actuelle.');
+    // L'origine est celle de l'application configuree, jamais celle annoncee par l'appelant :
+    // un lien d'acces ne doit pas pouvoir pointer ailleurs.
+    const { origin } = neonConfig();
+    const callback = new URL(`/api/auth/invite/callback/${surface}`, origin);
+    await this.neon.requestMagicLink(user.email, callback.href, `${origin}${surface === 'mobile' ? '/m/login' : '/login'}?auth=invite-error`);
+  }
+
+  /**
+   * Retour du lien d'invitation : le fournisseur valide son lien, le compte doit
+   * exister et etre actif, puis l'adresse est marquee validee — cliquer le lien
+   * recu prouve l'adresse.
+   */
+  async finishInvitation(verifier: unknown): Promise<string[] | null> {
+    const session = await this.neon.exchangeSessionVerifier(verifier);
+    if (!session) return null;
+    const user = await this.findApplicationUser(session.user);
+    if (!user) {
+      await this.neon.signOut(session.cookie).catch(() => undefined);
+      return null;
+    }
+    if (session.user.emailVerified !== true) {
+      await this.neon.markEmailVerified(session.user.id).catch(() => undefined);
     }
     return session.cookies;
   }

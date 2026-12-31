@@ -1,0 +1,280 @@
+---
+# Bascule les routes de la production vers l autre slot, avec retour arriere.
+#
+# La production fait tourner deux slots qui se partagent le meme repertoire :
+# `alegria-production-neon` sur 18090 et `alegria-production-neon-b` sur 18091,
+# chacun avec son compose (`release-cycle/compose-a.json` et `compose-b.json`).
+# Le fichier de routes de Caddy envoie les trois hotes vers le port du slot actif :
+# basculer, c est changer ce port, valider la configuration, recharger, puis
+# verifier que les trois hotes repondent. Si un hote ne repond pas, le fichier
+# precedent est remis et Caddy recharge : on revient au slot d avant.
+#
+# En mode --check : la lecture, le rendu, la validation de la configuration
+# proposee et la comparaison tournent ; l ecriture du fichier et le rechargement
+# sont sautes. Rien ne bouge en production.
+- name: Basculer les routes de la production vers un slot
+  hosts: alegria
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  vars:
+    alegria_prod_root: /opt/alegria-production-neon
+    alegria_prod_routes: /etc/caddy/alegria-production-neon.caddy
+    alegria_prod_hosts:
+      - intranet.alegria2027.fr
+      - site.alegria2027.fr
+      - m.alegria2027.fr
+    # Port vise par la bascule. Le port courant est lu sur l hote, jamais suppose.
+    alegria_prod_target_port: null
+    # Une ecriture reelle exige un accord explicite : sans lui, le playbook
+    # refuse de tourner autrement qu en --check.
+    alegria_prod_write_confirmed: false
+    # Release attendue, pour le controle de version apres bascule. Vide = on ne
+    # compare pas le sha, on verifie seulement que le service repond.
+    alegria_prod_release_sha: ''
+    # Slot vise, deduit du port : le controle de version s en sert quand /api/version
+    # est absente (release anterieure a la route), pour comparer le conteneur du slot
+    # servi a son compose. Ces trois variables manquaient : la bascule reussissait,
+    # puis le controle de version echouait sur une variable indefinie.
+    alegria_prod_slot: '{{ "a" if alegria_prod_target_port | int == 18090 else "b" }}'
+    alegria_prod_project: 'alegria-production-neon{{ "" if alegria_prod_slot == "a" else "-b" }}'
+    alegria_prod_compose: '{{ alegria_prod_root }}/release-cycle/compose-{{ alegria_prod_slot }}.json'
+  tasks:
+    - name: Refuser une ecriture non confirmee
+      ansible.builtin.assert:
+        that: ansible_check_mode or alegria_prod_write_confirmed | bool
+        fail_msg: >-
+          Ce playbook ecrit les routes de la production. Il ne tourne qu en --check,
+          ou avec alegria_prod_write_confirmed=true quand la bascule a ete annoncee.
+        quiet: true
+
+    - name: Refuser un port de slot inattendu
+      ansible.builtin.assert:
+        that:
+          - alegria_prod_target_port | string is search('^1809[01]$')
+        fail_msg: 'Refus : port de slot de production attendu (18090 ou 18091).'
+        quiet: true
+
+    - name: Lire le port actuellement servi
+      ansible.builtin.shell: |
+        set -euo pipefail
+        grep -oE '127[.]0[.]0[.]1:1809[01]' '{{ alegria_prod_routes }}' | sort -u | head -1
+      register: alegria_prod_current
+      changed_when: false
+      check_mode: false
+
+    - name: Refuser des routes qui ne visent pas un seul slot
+      ansible.builtin.assert:
+        that: alegria_prod_current.stdout | trim | length > 0
+        fail_msg: 'Refus : aucune route de production lisible dans {{ alegria_prod_routes }}.'
+        quiet: true
+
+    - name: Calculer les routes proposees
+      ansible.builtin.shell: |
+        set -euo pipefail
+        sed 's/127[.]0[.]0[.]1:1809[01]/127.0.0.1:{{ alegria_prod_target_port }}/g' '{{ alegria_prod_routes }}'
+      register: alegria_prod_rendered
+      changed_when: false
+      check_mode: false
+
+    - name: Montrer ce que la bascule changerait
+      ansible.builtin.debug:
+        msg:
+          - 'slot courant : {{ alegria_prod_current.stdout | trim }}'
+          - 'slot vise    : 127.0.0.1:{{ alegria_prod_target_port }}'
+          - '{{ "deja en place : rien a changer" if alegria_prod_current.stdout | trim == "127.0.0.1:" ~ alegria_prod_target_port else "bascule a faire" }}'
+
+    # Le saut de ligne final s'ecrit ici, en YAML, et non dans une expression Jinja :
+    # un litteral "\n" dans Jinja n'est pas interprete, il arrivait tel quel a la fin du
+    # fichier, et Caddy refusait la configuration avec « unexpected token '}\n' ». Le
+    # garde-fou a bien arrete la bascule avant toute ecriture, mais la chaine ne pouvait
+    # pas aboutir. La sortie d'Ansible est toujours depouillee de ses sauts de ligne
+    # finaux : on en rajoute donc exactement un.
+    - name: Ecrire les routes proposees dans un fichier temporaire et les valider
+      ansible.builtin.copy:
+        content: "{{ alegria_prod_rendered.stdout }}\n"
+        dest: '/tmp/alegria-prod-routes-{{ alegria_prod_target_port }}.caddy'
+        mode: '0644'
+
+    - name: Valider la configuration proposee sans toucher a Caddy
+      ansible.builtin.shell: |
+        set -euo pipefail
+        caddy validate --adapter caddyfile --config /tmp/alegria-prod-routes-{{ alegria_prod_target_port }}.caddy 2>&1 | tail -2
+      register: alegria_prod_validate
+      changed_when: false
+      failed_when: false
+
+    - name: Refuser une configuration que Caddy n accepte pas
+      ansible.builtin.assert:
+        that: alegria_prod_validate.rc == 0
+        fail_msg: >-
+          Refus : Caddy rejette la configuration proposee ; rien n a ete ecrit.
+          {{ alegria_prod_validate.stdout | default('') | trim }}
+        quiet: true
+
+    - name: Mettre les routes en place
+      when: not ansible_check_mode and alegria_prod_current.stdout | trim != "127.0.0.1:" ~ alegria_prod_target_port
+      block:
+        - name: Sauvegarder les routes en place
+          ansible.builtin.copy:
+            src: '{{ alegria_prod_routes }}'
+            dest: '{{ alegria_prod_routes }}.avant-bascule-{{ alegria_prod_target_port }}'
+            remote_src: true
+            mode: '0644'
+
+        # Meme precaution qu'au fichier temporaire : le saut de ligne final s'ecrit en
+        # YAML. Un litteral "\n" dans une expression Jinja n'est pas interprete et arrivait
+        # tel quel dans le fichier installe, que Caddy refusait alors de charger.
+        - name: Poser les nouvelles routes
+          ansible.builtin.copy:
+            content: "{{ alegria_prod_rendered.stdout }}\n"
+            dest: '{{ alegria_prod_routes }}'
+            mode: '0644'
+
+        # Le fichier installe est valide avant tout rechargement : une faute de rendu
+        # doit s'arreter ici, pas dans Caddy en train de servir la production.
+        - name: Valider le fichier installe, avant de recharger
+          ansible.builtin.shell: |
+            set -uo pipefail
+            caddy validate --adapter caddyfile --config '{{ alegria_prod_routes }}' 2>&1 | tail -2
+          register: alegria_prod_validate_installed
+          changed_when: false
+          failed_when: false
+
+        - name: Recharger Caddy
+          when: alegria_prod_validate_installed.rc == 0
+          ansible.builtin.shell: |
+            set -uo pipefail
+            caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1 | tail -2
+          register: alegria_prod_reload
+          changed_when: true
+          failed_when: false
+
+        # Reprise automatique : si le fichier installe est invalide ou si Caddy refuse de
+        # recharger, la sauvegarde faite juste avant est remise et rechargee. Sans cela, la
+        # production continuait de servir sur la configuration en memoire, mais le fichier
+        # sur le disque restait casse : un redemarrage de Caddy aurait fait tomber le service.
+        - name: Revenir aux routes precedentes si la bascule echoue
+          when: >-
+            alegria_prod_validate_installed.rc != 0
+            or (alegria_prod_reload.rc | default(0)) != 0
+          block:
+            - name: Remettre la sauvegarde des routes
+              ansible.builtin.copy:
+                src: '{{ alegria_prod_routes }}.avant-bascule-{{ alegria_prod_target_port }}'
+                dest: '{{ alegria_prod_routes }}'
+                remote_src: true
+                mode: '0644'
+
+            - name: Recharger Caddy sur les routes precedentes
+              ansible.builtin.shell: |
+                set -uo pipefail
+                caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1 | tail -2
+              register: alegria_prod_reload_back
+              changed_when: true
+              failed_when: false
+
+            - name: Arreter la bascule, routes precedentes remises
+              ansible.builtin.fail:
+                msg: >-
+                  Refus : la bascule n a pas abouti. Fichier installe :
+                  {{ alegria_prod_validate_installed.stdout | default('') | trim }}
+                  Rechargement : {{ alegria_prod_reload.stdout | default('non tente') | trim }}
+                  Les routes precedentes ont ete remises et rechargees
+                  (rc={{ alegria_prod_reload_back.rc }}). Rien n a ete bascule.
+
+        - name: Verifier les trois hotes de production
+          ansible.builtin.shell: |
+            set -uo pipefail
+            for h in {{ alegria_prod_hosts | join(' ') }}; do
+              printf '%s %s\n' "$h" "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 8 "https://$h/")"
+            done
+          register: alegria_prod_check
+          changed_when: false
+          failed_when: false
+
+        # Controle de version : la route /api/version dit ce que l instance sert
+        # vraiment. Une release anterieure a cette route repond 404 : dans ce cas
+        # on ne conclut pas a un echec, on se rabat sur la comparaison entre le
+        # conteneur du slot servi et son compose.
+        - name: Lire la version servie par les hotes publics
+          ansible.builtin.shell: |
+            set -uo pipefail
+            code=$(curl -sS -o /tmp/alegria-version.json -w '%{http_code}' --max-time 8 https://{{ alegria_prod_hosts[0] }}/api/version || echo 000)
+            echo "http=$code"
+            head -c 400 /tmp/alegria-version.json 2>/dev/null || true
+          register: alegria_prod_version_probe
+          changed_when: false
+          failed_when: false
+
+        - name: Conclure sur la version servie
+          ansible.builtin.shell: |
+            set -euo pipefail
+            python3 - '/tmp/alegria-version.json' '{{ alegria_prod_version_probe.stdout_lines[0] | default("http=000") }}' '{{ alegria_prod_release_sha }}' '{{ alegria_prod_project }}' '{{ alegria_prod_compose }}' <<'PY'
+            import json, re, subprocess, sys
+
+            path, first_line, expected, project, compose = sys.argv[1:6]
+            code = re.search(r'http=(\d{3})', first_line)
+            code = code.group(1) if code else '000'
+            if code != '200':
+                # Route absente ou service muet : repli documente, pas un echec.
+                print('version=absente')
+                print(f'raison=la route /api/version ne repond pas (http {code})')
+                try:
+                    image = json.load(open(compose))['services']['api']['image']
+                except Exception as error:  # noqa: BLE001 - on veut le dire, pas le masquer
+                    print(f'compose=illisible ({error})')
+                    sys.exit(0)
+                running = subprocess.run(
+                    ['docker', 'inspect', '--format', '{{ "{{" }}.Config.Image{{ "}}" }}', f'{project}-api-1'],
+                    capture_output=True, text=True,
+                ).stdout.strip()
+                print(f'compose={image}')
+                print(f'conteneur={running}')
+                print('verdict=' + ('ok' if running == image else 'ecart'))
+                sys.exit(0)
+            try:
+                served = json.load(open(path))
+            except Exception as error:  # noqa: BLE001
+                print(f'version=illisible ({error})')
+                print('verdict=ecart')
+                sys.exit(0)
+            print(f"version={served.get('sha')}")
+            print(f"slot={served.get('slot')}")
+            if expected:
+                print('verdict=' + ('ok' if served.get('sha') == expected else 'ecart'))
+            else:
+                print('verdict=ok')
+            PY
+          register: alegria_prod_version
+          changed_when: false
+          failed_when: false
+
+        - name: Dire ce que la version servie raconte
+          ansible.builtin.debug:
+            msg: '{{ alegria_prod_version.stdout_lines }}'
+
+        - name: Revenir au slot precedent si un hote ne repond pas, ou si la version ne correspond pas
+          when: >-
+            alegria_prod_check.stdout is not search('(^|\n)intranet[.]alegria2027[.]fr 200')
+            or alegria_prod_version.stdout is search('verdict=ecart')
+          block:
+            - name: Remettre les routes precedentes
+              ansible.builtin.copy:
+                src: '{{ alegria_prod_routes }}.avant-bascule-{{ alegria_prod_target_port }}'
+                dest: '{{ alegria_prod_routes }}'
+                remote_src: true
+                mode: '0644'
+
+            - name: Recharger Caddy sur les routes precedentes
+              ansible.builtin.shell: |
+                set -euo pipefail
+                caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1 | tail -2
+
+            - name: Arreter la bascule
+              ansible.builtin.fail:
+                msg: 'Retour arriere effectue : la production est revenue au slot precedent.'
+
+        - name: Dire l etat apres bascule
+          ansible.builtin.debug:
+            msg: '{{ alegria_prod_check.stdout_lines }}'
