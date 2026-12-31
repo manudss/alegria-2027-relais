@@ -28,7 +28,9 @@ ENV NODE_ENV=production
 # Numero de version incremental : le nombre de commits de l historique, pose au build.
 # Il ne change pas sans un nouveau commit, et il se lit a cote du sha sur /version.
 ARG ALEGRIA_RELEASE_NUMBER=0
+ARG ALEGRIA_RELEASE_BUILT_AT=
 ENV ALEGRIA_RELEASE_NUMBER=$ALEGRIA_RELEASE_NUMBER
+ENV ALEGRIA_RELEASE_BUILT_AT=$ALEGRIA_RELEASE_BUILT_AT
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force

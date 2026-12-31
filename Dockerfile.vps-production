@@ -25,6 +25,13 @@ RUN npm run build:mobile -- --base-href=/m/
 
 FROM node:24.15.0-bookworm-slim AS runtime
 ENV NODE_ENV=production
+# Ce que la page /version doit pouvoir dire : le numero de version incremental
+# (le nombre de commits de l historique) et la date de construction de l image.
+# Les deux sont poses au build par le workflow de publication.
+ARG ALEGRIA_RELEASE_NUMBER=0
+ARG ALEGRIA_RELEASE_BUILT_AT=
+ENV ALEGRIA_RELEASE_NUMBER=$ALEGRIA_RELEASE_NUMBER
+ENV ALEGRIA_RELEASE_BUILT_AT=$ALEGRIA_RELEASE_BUILT_AT
 WORKDIR /app
 COPY deploy/production/runtime/package.json deploy/production/runtime/package-lock.json ./
 COPY --from=build /app/dist/apps/api/package.json /app/deploy/generated-api/package.json

@@ -27,7 +27,10 @@
     # Ce que l instance doit savoir d elle-meme et afficher : la version, le slot
     # qui la sert et la date de mise en service. Pose au demarrage du conteneur,
     # jamais code en dur.
-    alegria_prod_release_sha: ''
+    # Le sha de la release. L orchestrateur l appelle `alegria_prod_sha` : sans ce
+    # repli, le compose du slot demarrait sans ALEGRIA_RELEASE_SHA et /api/version
+    # repondait « inconnu » alors que la release, elle, etait bien la bonne.
+    alegria_prod_release_sha: '{{ alegria_prod_sha | default("") }}'
     alegria_prod_write_confirmed: false
   tasks:
     - name: Refuser un slot inconnu
