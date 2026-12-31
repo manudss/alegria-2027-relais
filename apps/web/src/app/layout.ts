@@ -1,6 +1,5 @@
 import { Component, ElementRef, TemplateRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { Title } from '@angular/platform-browser';
 import {
   ActivatedRouteSnapshot,
   NavigationCancel,
@@ -12,7 +11,6 @@ import {
   RouterLinkActive,
   RouterOutlet,
 } from '@angular/router';
-import { formatPageTitle } from '@mej-allegria/shared';
 import { TuiButton, TuiDialogService, TuiIcon } from '@taiga-ui/core';
 import { GLOSSARY, tourFor } from './shared/help-content';
 import {
@@ -69,7 +67,6 @@ export class Layout {
   private readonly router = inject(Router);
   private readonly myAccess = inject(MyAccessService);
   private readonly feedbackApi = inject(FeedbackApiService);
-  private readonly titleService = inject(Title);
 
   protected readonly currentPageTitle = toSignal(
     this.router.events.pipe(
@@ -225,9 +222,9 @@ export class Layout {
       });
     });
     effect(() => {
-      const currentPageTitle = this.currentPageTitle();
-
-      this.titleService.setTitle(formatPageTitle(currentPageTitle, 'Intranet'));
+      // Le titre de l'onglet est posé par AlegriaTitleStrategy, pour toutes les
+      // routes, y compris les pages publiques. Ici on ne fait que refermer le menu.
+      this.currentPageTitle();
       this.isMobileMenuOpen.set(false);
     });
   }
