@@ -723,6 +723,17 @@ export class AuthApiService {
     return this.http.get<{ enabled: boolean }>('/api/auth/email-options');
   }
 
+  /** Methodes reellement ouvertes par le serveur, pour n'afficher que celles qui marchent. */
+  methods() {
+    return this.http.get<{ password: boolean; magicLink: boolean; passwordReset: boolean; google: boolean }>(
+      '/api/auth/methods',
+    );
+  }
+
+  socialStart(surface: 'web' | 'mobile') {
+    return this.http.post<{ url: string }>('/api/auth/social/start', { surface });
+  }
+
   requestAuthMail(kind: 'magic-link' | 'password-reset', email: string, surface: 'web' | 'mobile') {
     return this.http.post<void>(`/api/auth/${kind}/request`, { email, surface });
   }

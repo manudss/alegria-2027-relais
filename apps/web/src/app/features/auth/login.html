@@ -47,6 +47,10 @@
           {{ loading() ? 'Connexion…' : 'Se connecter' }}
         </button>
       </form>
+      @if (googleEnabled()) {
+        <button tuiButton appearance="outline" type="button" class="google-signin" [disabled]="socialBusy()"
+          (click)="startGoogle()">{{ socialBusy() ? 'Redirection…' : 'Continuer avec Google' }}</button>
+      }
       @if (mailEnabled()) {
         <nav class="auth-actions" aria-label="Options de connexion">
           <button tuiButton size="s" appearance="flat" type="button" (click)="showMailMode('forgot')">Mot de passe oublié ?</button>

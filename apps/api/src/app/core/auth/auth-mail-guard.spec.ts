@@ -47,4 +47,32 @@ describe('envoi des courriels de connexion', () => {
       NEON_AUTH_DURABLE_CANARY: 'true',
     })).toBe(false);
   });
+
+  it('ouvre la production seulement en envoi reel et sur un geste explicite', () => {
+    const PROD = 'https://intranet.alegria2027.fr';
+    expect(authMailEnabled({
+      NEON_AUTH_APP_ORIGIN: PROD,
+      NEON_AUTH_EMAIL_LINKS_MODE: 'live',
+      ALEGRIA_AUTH_MAIL_LIVE: 'true',
+    })).toBe(true);
+    expect(authMailEnabled({
+      NEON_AUTH_APP_ORIGIN: 'https://m.alegria2027.fr',
+      NEON_AUTH_EMAIL_LINKS_MODE: 'live',
+      ALEGRIA_AUTH_MAIL_LIVE: 'true',
+    })).toBe(true);
+    // Sans le drapeau, la production reste fermee.
+    expect(authMailEnabled({ NEON_AUTH_APP_ORIGIN: PROD, NEON_AUTH_EMAIL_LINKS_MODE: 'live' })).toBe(false);
+    // Le mode capture n'ouvre jamais la production.
+    expect(authMailEnabled({
+      NEON_AUTH_APP_ORIGIN: PROD,
+      NEON_AUTH_EMAIL_LINKS_MODE: 'capture',
+      ALEGRIA_AUTH_MAIL_LIVE: 'true',
+    })).toBe(false);
+    // Un sous-domaine non prevu reste refuse.
+    expect(authMailEnabled({
+      NEON_AUTH_APP_ORIGIN: 'https://test-intranet.alegria2027.fr.evil.example',
+      NEON_AUTH_EMAIL_LINKS_MODE: 'live',
+      ALEGRIA_AUTH_MAIL_LIVE: 'true',
+    })).toBe(false);
+  });
 });

@@ -14,6 +14,8 @@ const PREVIEW_MAIL_ORIGIN = /^https:\/\/al-(?:na-[1-9][0-9]{0,23}|pr[1-9][0-9]{0
 // La preprod de recette de l'installation : la seule origine persistante autorisee, et
 // seulement en mode capture (voir authMailEnabled).
 const PREPROD_MAIL_ORIGIN = /^https:\/\/test-intranet\.alegria2027\.fr$/;
+// La production : les deux hotes servis par la meme application (intranet et Jour J).
+const PROD_MAIL_ORIGIN = /^https:\/\/(?:intranet|m)\.alegria2027\.fr$/;
 
 export function validMailValue(value: unknown): value is string {
   return typeof value === 'string' && MAIL_VALUE.test(value);
@@ -27,6 +29,12 @@ export function authMailEnabled(env: NodeJS.ProcessEnv = process.env) {
   // courrier part vers la capture, jamais vers un destinataire reel. La production et les
   // autres origines persistantes gardent leur refus.
   if (PREPROD_MAIL_ORIGIN.test(origin)) return capture;
+  // Production : envoi reel, jamais en capture, et seulement sur un geste explicite.
+  // Deux conditions, pour qu'aucune variable oubliee n'ouvre l'envoi par surprise :
+  // le mode doit dire « live » et le drapeau de production doit etre pose.
+  if (PROD_MAIL_ORIGIN.test(origin)) {
+    return env.NEON_AUTH_EMAIL_LINKS_MODE === 'live' && env.ALEGRIA_AUTH_MAIL_LIVE === 'true';
+  }
   if (isDurableAuthCanary(env)) return false;
   // No implicit sending on the production or persistent preproduction paths.
   return env.PREVIEW_DEPLOYMENT === 'true' && capture && PREVIEW_MAIL_ORIGIN.test(origin);
