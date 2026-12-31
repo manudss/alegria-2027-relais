@@ -112,10 +112,14 @@
           {{ alegria_prod_validate.stdout | default('') | trim }}
         quiet: true
 
+    # Ce bloc tourne toujours : l ecriture est conditionnee, la verification non. Un
+    # redemarrage du slot deja servi change la release sans changer les routes, et c est
+    # precisement le cas ou le controle de version doit parler. Avant, tout le bloc etait
+    # saute dans ce cas, et la bascule passait sans verification.
     - name: Mettre les routes en place
-      when: not ansible_check_mode and alegria_prod_current.stdout | trim != "127.0.0.1:" ~ alegria_prod_target_port
       block:
         - name: Sauvegarder les routes en place
+          when: not ansible_check_mode and alegria_prod_current.stdout | trim != "127.0.0.1:" ~ alegria_prod_target_port
           ansible.builtin.copy:
             src: '{{ alegria_prod_routes }}'
             dest: '{{ alegria_prod_routes }}.avant-bascule-{{ alegria_prod_target_port }}'
@@ -126,6 +130,7 @@
         # YAML. Un litteral "\n" dans une expression Jinja n'est pas interprete et arrivait
         # tel quel dans le fichier installe, que Caddy refusait alors de charger.
         - name: Poser les nouvelles routes
+          when: not ansible_check_mode and alegria_prod_current.stdout | trim != "127.0.0.1:" ~ alegria_prod_target_port
           ansible.builtin.copy:
             content: "{{ alegria_prod_rendered.stdout }}\n"
             dest: '{{ alegria_prod_routes }}'
@@ -134,6 +139,7 @@
         # Le fichier installe est valide avant tout rechargement : une faute de rendu
         # doit s'arreter ici, pas dans Caddy en train de servir la production.
         - name: Valider le fichier installe, avant de recharger
+          when: not ansible_check_mode and alegria_prod_current.stdout | trim != "127.0.0.1:" ~ alegria_prod_target_port
           ansible.builtin.shell: |
             set -uo pipefail
             caddy validate --adapter caddyfile --config '{{ alegria_prod_routes }}' 2>&1 | tail -2
@@ -142,7 +148,10 @@
           failed_when: false
 
         - name: Recharger Caddy
-          when: alegria_prod_validate_installed.rc == 0
+          when:
+            - not ansible_check_mode
+            - alegria_prod_current.stdout | trim != "127.0.0.1:" ~ alegria_prod_target_port
+            - (alegria_prod_validate_installed.rc | default(0)) == 0
           ansible.builtin.shell: |
             set -uo pipefail
             caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1 | tail -2
@@ -156,7 +165,7 @@
         # sur le disque restait casse : un redemarrage de Caddy aurait fait tomber le service.
         - name: Revenir aux routes precedentes si la bascule echoue
           when: >-
-            alegria_prod_validate_installed.rc != 0
+            (alegria_prod_validate_installed.rc | default(0)) != 0
             or (alegria_prod_reload.rc | default(0)) != 0
           block:
             - name: Remettre la sauvegarde des routes

@@ -30,9 +30,9 @@ describe('Page « Version servie »', () => {
     const fixture = TestBed.createComponent(VersionPage);
     fixture.detectChanges();
 
-    TestBed.inject(HttpTestingController)
-      .expectOne('/api/version')
-      .flush({
+    // Deux lectures : la page et son pied de page, qui affiche la même version.
+    for (const request of TestBed.inject(HttpTestingController).match('/api/version')) {
+      request.flush({
         number: '312',
         sha: 'abc123',
         builtAt: '2026-12-31T09:00:00.000Z',
@@ -40,6 +40,7 @@ describe('Page « Version servie »', () => {
         slot: 'bleu',
         environment: 'preprod',
       });
+    }
 
     fixture.detectChanges();
     await fixture.whenStable();
@@ -54,6 +55,8 @@ describe('Page « Version servie »', () => {
     expect(frame?.getAttribute('src')).toBe(STATUS_WIDGET_URL);
     expect(frame?.getAttribute('sandbox')).toBe('allow-scripts allow-same-origin allow-popups');
     expect(frame?.getAttribute('title')).toContain('État des services');
+    // Le pied de page de l'intranet suit le widget.
+    expect(page.querySelector('app-status-footer')).toBeTruthy();
     // Le widget vient après les informations de livraison.
     expect(
       delivery!.compareDocumentPosition(frame!) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -63,14 +66,16 @@ describe('Page « Version servie »', () => {
   it('demande le redimensionnement du cadre, sans trace dans la console', async () => {
     const fixture = TestBed.createComponent(VersionPage);
     fixture.detectChanges();
-    TestBed.inject(HttpTestingController).expectOne('/api/version').flush({
-      number: null,
-      sha: null,
-      builtAt: null,
-      deployedAt: null,
-      slot: null,
-      environment: 'preprod',
-    });
+    for (const request of TestBed.inject(HttpTestingController).match('/api/version')) {
+      request.flush({
+        number: null,
+        sha: null,
+        builtAt: null,
+        deployedAt: null,
+        slot: null,
+        environment: 'preprod',
+      });
+    }
     fixture.detectChanges();
     await fixture.whenStable();
     await Promise.resolve();
