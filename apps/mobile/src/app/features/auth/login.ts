@@ -35,6 +35,9 @@ export class LoginComponent {
   readonly error = signal('');
 
   readonly mailEnabled = signal(false);
+  /** Le bouton Google n'apparait que si le serveur annonce la methode. */
+  readonly googleEnabled = signal(false);
+  readonly socialBusy = signal(false);
   readonly mailMode = signal<'login' | 'forgot' | 'magic' | 'reset'>('login');
   readonly mailEmail = signal('');
   readonly nextPassword = signal('');
@@ -56,6 +59,20 @@ export class LoginComponent {
         if (result === 'magic-error') this.mailError.set('Impossible d’utiliser ce lien. Demandez-en un nouveau dans ce navigateur.');
       },
       error: () => this.mailEnabled.set(false),
+    });
+    this.authApi.methods().subscribe({
+      next: ({ google }) => this.googleEnabled.set(google),
+      error: () => this.googleEnabled.set(false),
+    });
+  }
+
+  startGoogle() {
+    if (!this.googleEnabled() || this.socialBusy()) return;
+    this.socialBusy.set(true);
+    this.error.set('');
+    this.authApi.socialStart('mobile').pipe(finalize(() => this.socialBusy.set(false))).subscribe({
+      next: ({ url }) => { window.location.assign(url); },
+      error: () => this.error.set('La connexion Google est indisponible. Réessayez.'),
     });
   }
 
