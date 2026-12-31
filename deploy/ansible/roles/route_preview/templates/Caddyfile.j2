@@ -4,7 +4,7 @@
     respond @docs 404
     header X-Robots-Tag "noindex, nofollow"
     header Cache-Control "private, no-store"
-    header Content-Security-Policy "connect-src 'self'; frame-src 'self' blob:; object-src 'none'; img-src 'self' data: blob:"
+    header Content-Security-Policy "connect-src 'self'; frame-src 'self' blob: https://wl.hetrixtools.com; object-src 'none'; img-src 'self' data: blob:"
     encode zstd gzip
 }
 {% for iface in ['intranet', 'site', 'mobile'] %}
