@@ -480,16 +480,3 @@ input:-webkit-autofill {-webkit-text-fill-color:var(--appearance-text);caret-col
 @keyframes skeleton-shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton-line { animation: none; } }
 
-/* Bandeau de preuve du cycle v4 : visible sur toutes les pages, retire au retour arriere. */
-.release-proof-banner {
-  position: fixed;
-  inset: 0 0 auto 0;
-  z-index: 100000;
-  padding: 16px 20px;
-  background: #e3314d;
-  color: #fff;
-  font: 700 20px/1.3 system-ui, -apple-system, 'Segoe UI', sans-serif;
-  letter-spacing: 0.01em;
-  text-align: center;
-  box-shadow: 0 6px 18px rgb(0 0 0 / 28%);
-}
