@@ -27,6 +27,13 @@
     alegria_prod_ci_run: ''
     alegria_prod_write_confirmed: false
   tasks:
+    # Les digests arrivent soit nus (sha256:...), soit dans une reference d image
+    # complete (ghcr.io/...@sha256:...). L etat ne garde que le digest.
+    - name: Normaliser les digests
+      ansible.builtin.set_fact:
+        alegria_prod_runtime_digest: '{{ alegria_prod_runtime_digest.split("@")[-1] }}'
+        alegria_prod_migration_digest: '{{ alegria_prod_migration_digest.split("@")[-1] }}'
+
     - name: Refuser un slot inconnu
       ansible.builtin.assert:
         that: alegria_prod_slot in ['a', 'b']
