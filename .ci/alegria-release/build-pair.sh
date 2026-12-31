@@ -18,7 +18,12 @@ lock_hash=$(sha256sum "$work/context/package-lock.json" | cut -d' ' -f1)
 printf 'revision=%s\nsource_sha=%s\nlock_sha=%s\nrecipe_sha=%s\n' "$GITHUB_SHA" "$archive_hash" "$lock_hash" "$recipe_hash" > "$out/inputs"
 # Le numero de version est le nombre de commits de l historique jusqu a ce sha : stable
 # pour une release donnee, lisible par un humain, et sans fichier de version a maintenir.
-release_number=$(git rev-list --count "$GITHUB_SHA")
+# Meme source de verite que la production : le numero de la prochaine release GitHub.
+# Repli sur le nombre de commits si l API n est pas joignable, pour ne pas bloquer un
+# deploiement de recette sur une lecture de releases.
+release_number=$(gh release list --limit 100 --json tagName \
+  --jq '[.[].tagName | select(test("^v[0-9]+$")) | ltrimstr("v") | tonumber] | max + 1' 2>/dev/null || true)
+[[ "$release_number" =~ ^[0-9]+$ ]] || release_number=$(git rev-list --count "$GITHUB_SHA")
 built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 for component in runtime migration; do
   target=runtime; [[ $component != migration ]] || target=build

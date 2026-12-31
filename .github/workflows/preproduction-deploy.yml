@@ -65,6 +65,8 @@ jobs:
       - name: Construire, vérifier et mesurer la paire OCI sans accès OVH ou Neon
         env:
           RELEASE_TREE: ${{ steps.release.outputs.tree }}
+          # Lecture des releases GitHub : c est la source du numero de version affiche.
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/alegria-release"

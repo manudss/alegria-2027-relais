@@ -72,7 +72,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
-      contents: read
+      # contents: write pour creer la release GitHub de la mise en production.
+      contents: write
       packages: write
       actions: read
     env:
@@ -84,12 +85,30 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: docker/setup-buildx-action@v3
-      - name: Relever le numero de version et la date de construction
+      # Le numero de version est celui de la release GitHub, pas un compte de commits :
+      # les deux peuvent diverger, et le numero affiche doit designer une release
+      # identifiable sur GitHub.
+      - name: Determiner le numero de release et la date de construction
         id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          printf 'number=%s\n' "$(git rev-list --count "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
           printf 'built_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          releases=$(gh release list --limit 100 --json tagName,body)
+          # Relance sur le meme commit : on reprend la release deja creee pour ce sha
+          # au lieu de bruler un numero de plus.
+          existing=$(printf '%s' "$releases" | jq -r --arg sha "$GITHUB_SHA" '[.[] | select((.body // "") | contains($sha))] | .[0].tagName // empty')
+          if [ -n "$existing" ]; then
+            number=${existing#v}
+            echo "release deja existante pour ce commit : $existing"
+          else
+            last=$(printf '%s' "$releases" | jq -r '[.[].tagName | select(test("^v[0-9]+$")) | ltrimstr("v") | tonumber] | max // 0')
+            number=$((last + 1))
+            echo "prochaine release : v$number (derniere : v$last)"
+          fi
+          printf 'number=%s\n' "$number" >> "$GITHUB_OUTPUT"
+          printf 'tag=v%s\n' "$number" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -188,6 +207,27 @@ jobs:
       # La trace de release part de la chaine qui publie vraiment, pas d un harnais
       # qu on lance a la main : c est ce qui manquait le 31/12, ou la production est
       # passee en release sans que #alegria_alerts en sache rien.
+      - name: Creer la release GitHub de cette mise en production
+        if: needs.release-gate.outputs.ci_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          NUMBER: ${{ steps.release.outputs.number }}
+          BUILT_AT: ${{ steps.release.outputs.built_at }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG deja presente : rien a creer"
+            exit 0
+          fi
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "Release $NUMBER" \
+            --notes "Release $NUMBER de la production Alegria.
+
+          - commit : $GITHUB_SHA
+          - construite le : $BUILT_AT
+          - images : runtime et migration, epinglees par digest dans l artefact de publication
+          - publication : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
       - name: Publier la trace de release dans Slack
         if: needs.release-gate.outputs.ci_run != ''
         env:
