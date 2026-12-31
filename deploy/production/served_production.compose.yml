@@ -1,0 +1,35 @@
+# Modele du compose d un slot de production : un seul service api, image epinglee par
+# digest, environnement lu dans runtime.env, port de boucle locale du slot. Pas de bloc
+# Mailman en production, contrairement a la preprod.
+name: __PROJECT__
+services:
+  api:
+    image: __IMAGE__
+    restart: unless-stopped
+    env_file:
+      - path: __RUNTIME_ENV__
+        format: raw
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      ALEGRIA_PRODUCTION_STRICT_DB: 'true'
+      ALEGRIA_DISABLE_SWAGGER: 'true'
+      PREVIEW_DEPLOYMENT: 'false'
+      FAMILY_HEALTH_DEMO_OPEN: ''
+      FAMILY_PREVIEW_DEMO_ENABLED: ''
+      FAMILY_PREVIEW_MAIL_ENABLED: ''
+    ports:
+      - '127.0.0.1:__PORT__:3000'
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    user: node
+    mem_limit: 1g
+    healthcheck:
+      # Liveness must not wake the Neon compute during periods with no traffic.
+      # The one-shot smoke checks database connectivity after each release.
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3000/api').then(r=>r.json()).then(body=>process.exit(body.message==='Hello API'?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 18
+      start_period: 15s

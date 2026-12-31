@@ -1,0 +1,96 @@
+---
+# Verifier un slot de production avec le role partage, sans rien ecrire.
+#
+# Ce playbook refuse de tourner autrement qu'en --check. Il ne remplace pas la chaine
+# de publication de la production (workflow vps-production-operations et son courtier
+# de release) : il sert a voir ce que le role `alegria_runtime` proposerait sur le
+# repertoire de production, pour preparer la bascule des playbooks de prod sur les
+# roles sans toucher a la production.
+#
+# Aucune ecriture dans /opt/alegria-production-neon : toutes les taches du role qui
+# posent des fichiers respectent le mode a blanc, et les seules ecritures reelles
+# (rendu du compose, repertoire temporaire) sont cantonnees a /tmp.
+- name: Verifier un slot de production avec le role partage
+  hosts: alegria
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  vars:
+    alegria_prod_root: /opt/alegria-production-neon
+    alegria_prod_project: alegria-production-neon
+    alegria_prod_port: 18090
+    alegria_prod_core_env: /opt/alegria-managed/mailman/core.env
+  tasks:
+    - name: Refuser de tourner autrement qu en mode a blanc
+      ansible.builtin.assert:
+        that: ansible_check_mode
+        fail_msg: "Ce playbook ne s execute qu'avec --check : la production ne se modifie pas ici."
+        quiet: true
+
+    - name: Lire la release epinglee de la production
+      ansible.builtin.command:
+        argv:
+          - cat
+          - '{{ alegria_prod_root }}/.release-current'
+      register: alegria_prod_release
+      changed_when: false
+      check_mode: false
+
+    - name: Extraire le digest de l image runtime
+      ansible.builtin.set_fact:
+        alegria_prod_image: "{{ alegria_prod_release.stdout | regex_search('runtime=(\\S+)', '\\1') | first }}"
+
+    - name: Exiger une image epinglee par digest
+      ansible.builtin.assert:
+        that:
+          - alegria_prod_image is string
+          - alegria_prod_image is search('^ghcr[.]io/manudss/intranet-allegria-2027-vps-production@sha256:[0-9a-f]{64}$')
+        fail_msg: "La release courante ne porte pas de digest epingle pour l image runtime."
+
+    - name: Verifier le slot de production avec le role partage
+      ansible.builtin.import_role:
+        name: alegria_runtime
+      vars:
+        alegria_runtime_root: '{{ alegria_prod_root }}'
+        alegria_runtime_project: '{{ alegria_prod_project }}'
+        alegria_runtime_image: '{{ alegria_prod_image }}'
+        alegria_runtime_port: '{{ alegria_prod_port }}'
+        alegria_runtime_env: '{{ alegria_prod_root }}/runtime.env'
+        alegria_runtime_core_env: '{{ alegria_prod_core_env }}'
+        alegria_runtime_socket_dir: '{{ alegria_prod_root }}/volunteer-socket'
+        alegria_runtime_kit: '{{ alegria_prod_root }}/.runtime-kit'
+        # Modele de compose propre a la production : un service api, pas de bloc Mailman.
+        alegria_runtime_template_src: '{{ playbook_dir }}/../production'
+        alegria_runtime_template_name: served_production.compose.yml
+        alegria_runtime_mailman: false
+        # La production n'a ni la meme image ni la meme plage de ports que la preprod.
+        alegria_runtime_image_pattern: '^ghcr[.]io/manudss/intranet-allegria-2027-vps-production@sha256:[0-9a-f]{64}$'
+        alegria_runtime_port_pattern: '^1809[01]$'
+        alegria_runtime_port_range: 18090-18091
+        # La production actuelle s'appelle `alegria-production-neon`, pas
+        # `alegria-production-<sha>` : le motif du role est elargi ici pour que la
+        # verification puisse aller jusqu'au bout, sans rien renommer.
+        alegria_runtime_project_pattern: '^alegria-(served-candidate|production|production-b)-[0-9a-z]{3,40}$'
+
+    - name: Relever le compose rendu
+      ansible.builtin.stat:
+        path: '/tmp/alegria-runtime-{{ alegria_prod_project }}/compose.yml'
+      register: alegria_prod_rendered
+
+    - name: Comparer le compose rendu par le role au compose de production
+      when: alegria_prod_rendered.stat.exists
+      ansible.builtin.command:
+        argv:
+          - diff
+          - -u
+          - '{{ alegria_prod_root }}/compose.yml'
+          - '/tmp/alegria-runtime-{{ alegria_prod_project }}/compose.yml'
+      register: alegria_prod_compose_diff
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Dire ce que le role changerait dans le compose de production
+      when: alegria_prod_rendered.stat.exists
+      ansible.builtin.debug:
+        msg: "{{ alegria_prod_compose_diff.stdout_lines if alegria_prod_compose_diff.stdout_lines else ['compose identique : le role ne propose rien sur ce fichier'] }}"
