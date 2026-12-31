@@ -29,6 +29,7 @@ alegria_runtime_image_pattern: '^ghcr[.]io/manudss/intranet-allegria-2027-prepro
 
 # Plage de ports acceptee pour un slot.
 alegria_runtime_port_pattern: '^1809[3-9]$'
+alegria_runtime_port_range: 18093-18099
 
 # Fichiers d environnement presents sur l hote, jamais dans le depot.
 alegria_runtime_env: '{{ alegria_runtime_root }}/runtime.env'
@@ -40,6 +41,16 @@ alegria_runtime_socket_dir: '{{ alegria_runtime_root }}/volunteer-socket'
 # Kit pose sur l hote (rendu du compose et bloc Mailman du candidat).
 alegria_runtime_kit: '{{ alegria_runtime_root }}/.candidate-kit'
 alegria_runtime_template_src: '{{ role_path }}/../../../preproduction'
+alegria_runtime_script_src: '{{ role_path }}/../../../preproduction/served_candidate.py'
+
+alegria_runtime_template_name: served_candidate.compose.yml
+
+# La preprod pose un bloc Mailman a cote du compose ; la production, non.
+alegria_runtime_mailman: true
+
+# Kit utilise pour le rendu : celui deploye, ou un kit temporaire quand il n existe pas
+# encore (mode a blanc sur un hote neuf). Pose par les taches qui suivent.
+alegria_runtime_render_kit: '{{ alegria_runtime_kit }}'
 
 # Sante du conteneur.
 alegria_runtime_health_retries: 18

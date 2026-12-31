@@ -64,19 +64,21 @@ def need(condition, note):
         raise Refused(note)
 
 
-def check_image(image):
-    need(IMAGE.fullmatch(image) is not None, 'image non epinglee par digest attendu')
+def check_image(image, pattern=None):
+    motif = re.compile(pattern) if pattern else IMAGE
+    need(motif.fullmatch(image) is not None, 'image non epinglee par digest attendu')
     return image
 
 
-def check_project(project):
-    need(PROJECT.fullmatch(project) is not None, 'nom de projet inattendu')
+def check_project(project, pattern=None):
+    motif = re.compile(pattern) if pattern else PROJECT
+    need(motif.fullmatch(project) is not None, 'nom de projet inattendu')
     return project
 
 
-def check_port(port):
-    need(isinstance(port, int) and FIRST_PORT <= port <= LAST_PORT,
-         f'port candidat hors de {FIRST_PORT}-{LAST_PORT}')
+def check_port(port, low=FIRST_PORT, high=LAST_PORT):
+    need(isinstance(port, int) and low <= port <= high,
+         f'port candidat hors de {low}-{high}')
     return port
 
 
@@ -124,10 +126,12 @@ def render_mailman_env(password, archiver_secret=None):
     return ''.join(f'{key}={block[key]}\n' for key in sorted(block))
 
 
-def render_compose(template, project, image, port, runtime_env, mailman_env, socket_dir):
-    check_project(project)
-    check_image(image)
-    check_port(port)
+def render_compose(template, project, image, port, runtime_env, mailman_env, socket_dir,
+                   project_pattern=None, port_range=None, image_pattern=None):
+    low, high = (port_range or (FIRST_PORT, LAST_PORT))
+    check_project(project, project_pattern)
+    check_image(image, image_pattern)
+    check_port(port, low, high)
     values = {
         '__PROJECT__': project,
         '__IMAGE__': image,
@@ -163,15 +167,21 @@ def write_new(path, text, mode):
 
 
 def prepare(root, project, image, port, runtime_env, mailman_core_env, socket_dir, template=None,
-            archiver_secret_file=ARCHIVER_SECRET_FILE, deploy_root=None):
+            archiver_secret_file=ARCHIVER_SECRET_FILE, deploy_root=None, with_mailman=True,
+            project_pattern=None, port_range=None, image_pattern=None):
     root = Path(root)
     need(root.is_dir() and not root.is_symlink(), 'repertoire du candidat absent')
     need(not root.stat().st_mode & 0o077, 'repertoire du candidat trop ouvert')
     need(Path(runtime_env).is_file(), 'runtime.env partage absent')
-    need(Path(socket_dir).is_dir(), 'repertoire de socket du broker absent')
+    if with_mailman:
+        need(mailman_core_env is not None, 'core.env Mailman requis pour le bloc Mailman')
+    # Le socket de provisionnement n est exige que si le modele le monte : la production
+    # n a pas encore ce repertoire, et son modele ne le reference pas.
     template_path = Path(template) if template else TEMPLATE
     template_text = template_path.read_text(encoding='utf-8')
-    password = read_rest_password(mailman_core_env)
+    if '__SOCKET_DIR__' in template_text:
+        need(Path(socket_dir).is_dir(), 'repertoire de socket du broker absent')
+    password = read_rest_password(mailman_core_env) if with_mailman else None
     compose_path = root / 'compose.yml'
     mailman_path = root / 'mailman.env'
     # Le rendu peut se faire dans un repertoire temporaire : les fichiers y sont ecrits, mais
@@ -179,9 +189,12 @@ def prepare(root, project, image, port, runtime_env, mailman_core_env, socket_di
     # sinon le conteneur pointerait vers /tmp au demarrage.
     mailman_env_in_compose = (Path(deploy_root) if deploy_root else root) / 'mailman.env'
     compose = render_compose(template_text, project, image, port, runtime_env,
-                             mailman_env_in_compose, socket_dir)
-    mailman = render_mailman_env(password, read_archiver_secret(archiver_secret_file))
+                             mailman_env_in_compose, socket_dir, project_pattern, port_range,
+                             image_pattern)
     write_new(compose_path, compose, 0o644)
+    if not with_mailman:
+        return compose_path, None
+    mailman = render_mailman_env(password, read_archiver_secret(archiver_secret_file))
     try:
         write_new(mailman_path, mailman, 0o600)
     except Exception:
@@ -199,22 +212,32 @@ def main(argv=None):
     render.add_argument('--image', required=True)
     render.add_argument('--port', type=int, required=True)
     render.add_argument('--runtime-env', required=True)
-    render.add_argument('--mailman-core-env', required=True)
+    render.add_argument('--mailman-core-env', default=None)
     render.add_argument('--socket-dir', required=True)
     render.add_argument('--template')
     render.add_argument('--archiver-secret', default=ARCHIVER_SECRET_FILE)
     render.add_argument('--deploy-root', default=None)
+    render.add_argument('--no-mailman', action='store_true')
+    render.add_argument('--project-pattern', default=None)
+    render.add_argument('--port-range', default=None)
+    render.add_argument('--image-pattern', default=None)
     arguments = parser.parse_args(argv)
     try:
         compose, mailman = prepare(arguments.root, arguments.project, arguments.image,
                                    arguments.port, arguments.runtime_env, arguments.mailman_core_env,
                                    arguments.socket_dir, arguments.template,
-                                   arguments.archiver_secret, arguments.deploy_root)
+                                   arguments.archiver_secret, arguments.deploy_root,
+                                   not arguments.no_mailman,
+                                   arguments.project_pattern,
+                                   (tuple(int(x) for x in arguments.port_range.split('-'))
+                                    if arguments.port_range else None),
+                                   arguments.image_pattern)
     except Refused as error:
         print('refus : ' + str(error), file=sys.stderr)
         return 2
     print('compose ecrit : ' + str(Path(arguments.root) / 'compose.yml'))
-    print('environnement Mailman ecrit : ' + str(Path(arguments.root) / 'mailman.env') + ' (0600)')
+    if mailman is not None:
+        print('environnement Mailman ecrit : ' + str(mailman) + ' (0600)')
     print('bloc ALEGRIA_MAILMAN_* complet, mot de passe lu sur l hote, jamais affiche')
     print('runtime.env partage : non modifie')
     return 0

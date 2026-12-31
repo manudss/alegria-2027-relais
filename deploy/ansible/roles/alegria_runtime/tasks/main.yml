@@ -58,14 +58,21 @@
     group: root
     mode: '0700'
 
-- name: Poser le kit de rendu sur l hote
+- name: Poser le script de rendu sur l hote
   ansible.builtin.copy:
-    src: '{{ alegria_runtime_template_src }}/{{ item }}'
-    dest: '{{ alegria_runtime_kit }}/{{ item }}'
+    src: '{{ alegria_runtime_script_src }}'
+    dest: '{{ alegria_runtime_kit }}/served_candidate.py'
     owner: root
     group: root
     mode: '0600'
-  loop: [served_candidate.py, served_candidate.compose.yml]
+
+- name: Poser le modele de compose du slot
+  ansible.builtin.copy:
+    src: '{{ alegria_runtime_template_src }}/{{ alegria_runtime_template_name }}'
+    dest: '{{ alegria_runtime_kit }}/{{ alegria_runtime_template_name }}'
+    owner: root
+    group: root
+    mode: '0600'
 
 - name: Creer le repertoire du slot
   ansible.builtin.file:
@@ -99,15 +106,50 @@
     path: '{{ alegria_runtime_kit }}/served_candidate.py'
   register: alegria_runtime_kit_script
 
+# Le rendu part toujours du kit du depot, pose dans un repertoire temporaire sous /tmp :
+# le kit deja installe sur l hote peut etre plus ancien que le depot, et un --check doit
+# montrer ce que le depot produirait, pas ce que l ancien script produisait.
+- name: Preparer le kit de rendu dans un repertoire temporaire
+  block:
+    - name: Creer le kit temporaire
+      check_mode: false
+      changed_when: false
+      ansible.builtin.file:
+        path: '/tmp/alegria-runtime-kit-{{ alegria_runtime_project }}'
+        state: directory
+        mode: '0700'
+
+    - name: Poser le script de rendu dans le kit temporaire
+      check_mode: false
+      changed_when: false
+      ansible.builtin.copy:
+        src: '{{ alegria_runtime_script_src }}'
+        dest: '/tmp/alegria-runtime-kit-{{ alegria_runtime_project }}/served_candidate.py'
+        mode: '0600'
+
+    - name: Poser le modele de compose dans le kit temporaire
+      check_mode: false
+      changed_when: false
+      ansible.builtin.copy:
+        src: '{{ alegria_runtime_template_src }}/{{ alegria_runtime_template_name }}'
+        dest: '/tmp/alegria-runtime-kit-{{ alegria_runtime_project }}/{{ alegria_runtime_template_name }}'
+        mode: '0600'
+
+    - name: Rendre le kit temporaire actif pour le rendu
+      ansible.builtin.set_fact:
+        alegria_runtime_render_kit: '/tmp/alegria-runtime-kit-{{ alegria_runtime_project }}'
+
 # Le script de rendu ecrit deux fichiers a partir du modele. Il ecrit dans un repertoire
 # temporaire : les fichiers reels sont poses ensuite par `copy`, seul juge du changement.
 # En mode --check ce rendu tourne quand meme, sans effet sur l installation.
 - name: Rendre le compose et le bloc Mailman dans un repertoire temporaire
+  when:
+    - alegria_runtime_mailman | bool
   check_mode: false
   ansible.builtin.command:
     argv:
       - python3
-      - '{{ alegria_runtime_kit }}/served_candidate.py'
+      - '{{ alegria_runtime_render_kit }}/served_candidate.py'
       - render
       - --root
       - '/tmp/alegria-runtime-{{ alegria_runtime_project }}'
@@ -124,11 +166,51 @@
       - --socket-dir
       - '{{ alegria_runtime_socket_dir }}'
       - --template
-      - '{{ alegria_runtime_kit }}/served_candidate.compose.yml'
+      - '{{ alegria_runtime_render_kit }}/{{ alegria_runtime_template_name }}'
       - --deploy-root
       - '{{ alegria_runtime_root }}/{{ alegria_runtime_project }}'
+      - --project-pattern
+      - '{{ alegria_runtime_project_pattern }}'
+      - --port-range
+      - '{{ alegria_runtime_port_range }}'
+      - --image-pattern
+      - '{{ alegria_runtime_image_pattern }}'
   changed_when: false
-  when: alegria_runtime_kit_script.stat.exists or not ansible_check_mode
+
+# Meme rendu, sans bloc Mailman : c est la forme attendue en production.
+- name: Rendre le compose seul dans un repertoire temporaire
+  when:
+    - not alegria_runtime_mailman | bool
+  check_mode: false
+  ansible.builtin.command:
+    argv:
+      - python3
+      - '{{ alegria_runtime_render_kit }}/served_candidate.py'
+      - render
+      - --root
+      - '/tmp/alegria-runtime-{{ alegria_runtime_project }}'
+      - --project
+      - '{{ alegria_runtime_project }}'
+      - --image
+      - '{{ alegria_runtime_image }}'
+      - --port
+      - '{{ alegria_runtime_port | string }}'
+      - --runtime-env
+      - '{{ alegria_runtime_env }}'
+      - --socket-dir
+      - '{{ alegria_runtime_socket_dir }}'
+      - --template
+      - '{{ alegria_runtime_render_kit }}/{{ alegria_runtime_template_name }}'
+      - --deploy-root
+      - '{{ alegria_runtime_root }}/{{ alegria_runtime_project }}'
+      - --no-mailman
+      - --project-pattern
+      - '{{ alegria_runtime_project_pattern }}'
+      - --port-range
+      - '{{ alegria_runtime_port_range }}'
+      - --image-pattern
+      - '{{ alegria_runtime_image_pattern }}'
+  changed_when: false
 
 # En mode --check sur un slot qui n existe pas encore, le repertoire n a pas ete cree : la
 # comparaison de fichier n aurait pas de sens. Sur un slot deja deploye, elle a lieu.
@@ -151,6 +233,7 @@
 
 - name: Poser le bloc Mailman du slot
   when:
+    - alegria_runtime_mailman | bool
     - alegria_runtime_slot_dir.stat.exists or not ansible_check_mode
     - alegria_runtime_kit_script.stat.exists or not ansible_check_mode
   ansible.builtin.copy:

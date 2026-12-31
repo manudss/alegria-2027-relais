@@ -59,9 +59,14 @@
         alegria_runtime_core_env: '{{ alegria_prod_core_env }}'
         alegria_runtime_socket_dir: '{{ alegria_prod_root }}/volunteer-socket'
         alegria_runtime_kit: '{{ alegria_prod_root }}/.runtime-kit'
+        # Modele de compose propre a la production : un service api, pas de bloc Mailman.
+        alegria_runtime_template_src: '{{ playbook_dir }}/../production'
+        alegria_runtime_template_name: served_production.compose.yml
+        alegria_runtime_mailman: false
         # La production n'a ni la meme image ni la meme plage de ports que la preprod.
         alegria_runtime_image_pattern: '^ghcr[.]io/manudss/intranet-allegria-2027-vps-production@sha256:[0-9a-f]{64}$'
         alegria_runtime_port_pattern: '^1809[01]$'
+        alegria_runtime_port_range: 18090-18091
         # La production actuelle s'appelle `alegria-production-neon`, pas
         # `alegria-production-<sha>` : le motif du role est elargi ici pour que la
         # verification puisse aller jusqu'au bout, sans rien renommer.
