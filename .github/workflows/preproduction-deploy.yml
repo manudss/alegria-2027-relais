@@ -28,12 +28,18 @@ concurrency:
 
 jobs:
   build_publish:
+    # Pas de comparaison avec github.sha ici : pour un evenement workflow_run, ce
+    # n est pas le SHA du run declencheur mais le dernier commit de la branche par
+    # defaut. La comparaison devenait donc fausse des que main avancait entre deux
+    # fusions, et la preprod etait silencieusement ignoree (constate le 31/12).
+    # C est le relais « preprod automatique apres main » qui verifie, juste avant
+    # de deployer, que la tete de main n a pas bouge.
     if: >-
       github.repository == 'manudss/intranet-allegria-2027' && github.ref == 'refs/heads/main' &&
       ((github.event_name == 'workflow_dispatch' && inputs.published_run_id == '' && !inputs.neon_readonly) ||
        (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' &&
-        github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_sha == github.sha))
+        github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:

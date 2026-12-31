@@ -10,7 +10,8 @@ import {
 } from '@angular/core';
 import { registerLocaleData } from '@angular/common';
 import localeFr from '@angular/common/locales/fr';
-import { provideRouter } from '@angular/router';
+import { provideRouter, TitleStrategy } from '@angular/router';
+import { AlegriaTitleStrategy } from './app-title.strategy';
 import { TUI_FRENCH_LANGUAGE } from '@taiga-ui/i18n/languages';
 import { TUI_LANGUAGE } from '@taiga-ui/i18n';
 import { provideTaiga, TUI_DARK_MODE } from '@taiga-ui/core';
@@ -25,6 +26,7 @@ export const appConfig: ApplicationConfig = {
     provideBrowserGlobalErrorListeners(),
     provideZonelessChangeDetection(),
     provideRouter(appRoutes),
+    { provide: TitleStrategy, useClass: AlegriaTitleStrategy },
     provideHttpClient(
       withInterceptors([apiBaseUrlInterceptor, httpErrorInterceptor]),
     ),

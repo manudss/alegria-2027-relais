@@ -43,6 +43,8 @@ export class NeonActivityService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(NeonActivityService.name);
   private activeFile: string;
   private readonly intervalMs: number;
+  /** Delai maximum d un appel a l API Neon, avant d abandonner le releve. */
+  private readonly timeoutMs = 20_000;
   private timer: NodeJS.Timeout | null = null;
   private lastError: string | null = null;
   private running = false;
@@ -88,9 +90,16 @@ export class NeonActivityService implements OnModuleInit, OnModuleDestroy {
     if (!this.enabled || this.running) return null;
     this.running = true;
     try {
+      // Sans delai maximum, un appel qui ne rend jamais la main laissait `running`
+      // a vrai pour toujours : tous les releves suivants devenaient des non-actions
+      // silencieuses, et l echantillonnage s arretait sans une ligne de journal
+      // (constate le 31/12 en production, cinq releves puis plus rien).
       const response = await fetch(
         `https://console.neon.tech/api/v2/projects/${this.projectId}/endpoints/${this.endpointId}`,
-        { headers: { Authorization: `Bearer ${this.apiKey}`, Accept: 'application/json' } },
+        {
+          headers: { Authorization: `Bearer ${this.apiKey}`, Accept: 'application/json' },
+          signal: AbortSignal.timeout(this.timeoutMs),
+        },
       );
       if (!response.ok) {
         throw new Error(`Neon API ${response.status}`);
