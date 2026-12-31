@@ -14,7 +14,7 @@
       - alegria_runtime_image is search(alegria_runtime_image_pattern)
       - alegria_runtime_port | string is search(alegria_runtime_port_pattern)
       - alegria_runtime_project is string
-      - alegria_runtime_project is search('^alegria-(served-candidate|production|production-b)-[0-9a-f]{8,40}$')
+      - alegria_runtime_project is search(alegria_runtime_project_pattern)
     fail_msg: 'Refus : racine, image epinglee par digest, port de slot et nom de projet attendus.'
     quiet: true
 
@@ -92,6 +92,13 @@
     state: directory
     mode: '0700'
 
+# En mode a blanc sur un hote qui n a pas encore le kit, la pose du kit n a pas eu lieu :
+# le rendu ne peut pas tourner. On le saute alors, au lieu d echouer sur un fichier absent.
+- name: Relever la presence du script de rendu
+  ansible.builtin.stat:
+    path: '{{ alegria_runtime_kit }}/served_candidate.py'
+  register: alegria_runtime_kit_script
+
 # Le script de rendu ecrit deux fichiers a partir du modele. Il ecrit dans un repertoire
 # temporaire : les fichiers reels sont poses ensuite par `copy`, seul juge du changement.
 # En mode --check ce rendu tourne quand meme, sans effet sur l installation.
@@ -121,6 +128,7 @@
       - --deploy-root
       - '{{ alegria_runtime_root }}/{{ alegria_runtime_project }}'
   changed_when: false
+  when: alegria_runtime_kit_script.stat.exists or not ansible_check_mode
 
 # En mode --check sur un slot qui n existe pas encore, le repertoire n a pas ete cree : la
 # comparaison de fichier n aurait pas de sens. Sur un slot deja deploye, elle a lieu.
@@ -130,7 +138,9 @@
   register: alegria_runtime_slot_dir
 
 - name: Poser le compose du slot
-  when: alegria_runtime_slot_dir.stat.exists or not ansible_check_mode
+  when:
+    - alegria_runtime_slot_dir.stat.exists or not ansible_check_mode
+    - alegria_runtime_kit_script.stat.exists or not ansible_check_mode
   ansible.builtin.copy:
     src: '/tmp/alegria-runtime-{{ alegria_runtime_project }}/compose.yml'
     dest: '{{ alegria_runtime_root }}/{{ alegria_runtime_project }}/compose.yml'
@@ -140,7 +150,9 @@
     mode: '0600'
 
 - name: Poser le bloc Mailman du slot
-  when: alegria_runtime_slot_dir.stat.exists or not ansible_check_mode
+  when:
+    - alegria_runtime_slot_dir.stat.exists or not ansible_check_mode
+    - alegria_runtime_kit_script.stat.exists or not ansible_check_mode
   ansible.builtin.copy:
     src: '/tmp/alegria-runtime-{{ alegria_runtime_project }}/mailman.env'
     dest: '{{ alegria_runtime_root }}/{{ alegria_runtime_project }}/mailman.env'

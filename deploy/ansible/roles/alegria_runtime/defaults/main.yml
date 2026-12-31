@@ -19,6 +19,11 @@ alegria_runtime_image: ''
 # Port de boucle locale servi par Caddy pour ce slot.
 alegria_runtime_port: 0
 
+# Motif de nom de projet accepte. La preprod nomme ses candidats d apres le commit ;
+# la production actuelle s appelle `alegria-production-neon`, d ou l elargissement
+# possible par le playbook appelant.
+alegria_runtime_project_pattern: '^alegria-(served-candidate|production|production-b)-[0-9a-f]{8,40}$'
+
 # Motif d image accepte : la preprod et la production n ont pas la meme.
 alegria_runtime_image_pattern: '^ghcr[.]io/manudss/intranet-allegria-2027-preproduction@sha256:[0-9a-f]{64}$'
 
