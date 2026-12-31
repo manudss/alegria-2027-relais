@@ -13,7 +13,10 @@ if (!existsSync('tools/document-signatures/target/classpath.txt') && process.env
       '-f',
       'tools/document-signatures/pom.xml',
       'compile',
-      'dependency:build-classpath',
+      // Coordonnees completes : `dependency:` seul demande a Maven de resoudre un prefixe,
+      // et ce runner repond parfois « No plugin found for prefix 'dependency' », ce qui
+      // faisait echouer toute la CI pour une etape d outillage.
+      'org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath',
       '-Dmdep.outputFile=target/classpath.txt',
     ],
     { encoding: 'utf8' },
