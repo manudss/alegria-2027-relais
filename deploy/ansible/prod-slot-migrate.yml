@@ -31,7 +31,7 @@
   tasks:
     - name: Refuser une image non epinglee
       ansible.builtin.assert:
-        that: alegria_prod_migration_image is search('^ghcr[.]io/manudss/intranet-allegria-2027-vps-production@sha256:[0-9a-f]{64}$')
+        that: alegria_prod_migration_image is search('^ghcr[.]io/manudss/(intranet-allegria-2027|alegria-2027-relais)-vps-production@sha256:[0-9a-f]{64}$')
         fail_msg: 'Refus : image de migration attendue, epinglee par digest.'
         quiet: true
 

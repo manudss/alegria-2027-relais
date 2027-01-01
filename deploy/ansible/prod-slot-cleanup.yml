@@ -117,7 +117,7 @@
             digest = image.split('@')[-1]
             keep[digest] = slot
 
-        families = ('intranet-allegria-2027-vps-production',)
+        families = ('intranet-allegria-2027-vps-production', 'alegria-2027-relais-vps-production')
         listed = subprocess.run(
             ['docker', 'image', 'ls', '--no-trunc', '--format', '{{ '{{' }}.ID{{ '}}' }} {{ '{{' }}.Repository{{ '}}' }}'],
             capture_output=True, text=True, check=True).stdout.splitlines()
