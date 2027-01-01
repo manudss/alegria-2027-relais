@@ -1,11 +1,16 @@
 import {
   ConflictException,
   Injectable,
+  Logger,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 
 import { assertIdentityWritesEnabled, durableDemoSignInTarget, durableEndpointPair, isDurableAuthCanary, durableSignupEnabled, isDurableSignupAddress } from './ovh-durable-auth';
+
+// Trace de l echange de verificateur : presence et longueur du verificateur, code
+// de reponse du fournisseur. Jamais de jeton, jamais d adresse.
+const trace = new Logger('NeonAuth');
 
 const SESSION = '__Secure-neon-auth.session_token';
 const COOKIE_NAME = /^__Secure-neon-auth\.(session_token|session_data|dont_remember)$/;
@@ -264,17 +269,30 @@ export class NeonAuth {
    * doit avoir consomme la preuve navigateur Alegria avant cet echange.
    */
   async exchangeSessionVerifier(verifier: unknown) {
-    if (isDurableAuthCanary()) return null;
-    if (!validMailValue(verifier)) return null;
+    if (isDurableAuthCanary()) {
+      trace.warn('Echange de verificateur saute : mode canari actif.');
+      return null;
+    }
+    if (!validMailValue(verifier)) {
+      trace.warn(`Verificateur de session absent ou invalide (type ${typeof verifier}, longueur ${typeof verifier === 'string' ? verifier.length : 0}).`);
+      return null;
+    }
     const query = new URLSearchParams({ neon_auth_session_verifier: verifier, disableCookieCache: 'true' });
     const response = await this.request(`get-session?${query}`, { proxy: true });
-    if ([400, 401, 403].includes(response.status)) return null;
-    if (!response.ok) throw new ServiceUnavailableException('Connexion par fournisseur indisponible.');
+    if (!response.ok) {
+      trace.warn(`Verificateur de session refuse par le fournisseur (reponse ${response.status}, longueur ${verifier.length}).`);
+      if ([400, 401, 403].includes(response.status)) return null;
+      throw new ServiceUnavailableException('Connexion par fournisseur indisponible.');
+    }
     const cookies = browserCookies(response.headers);
     const cookie = neonCookie(cookies.find((part) => part.startsWith(`${SESSION}=`))?.split(';')[0]);
-    if (!cookie) return null;
+    if (!cookie) {
+      trace.warn(`Echange accepte mais sans cookie de session (reponse ${response.status}, ${cookies.length} cookie(s) de session, longueur ${verifier.length}).`);
+      return null;
+    }
     const user = await this.getSession(cookie).catch(() => null);
     if (!user) {
+      trace.warn('Echange accepte mais session illisible.');
       await this.signOut(cookie).catch(() => undefined);
       return null;
     }
