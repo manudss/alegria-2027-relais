@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fetch only a prior, successful, exact prod publication. Missing history means no ability to rehearse DDL.
 set -euo pipefail
-[[ "$GITHUB_REPOSITORY" == manudss/intranet-allegria-2027 ]]
+case "$GITHUB_REPOSITORY" in manudss/intranet-allegria-2027|manudss/alegria-2027-relais) ;; *) exit 1 ;; esac
 if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
   [[ ${PR_REHEARSAL-} == true && ${GITHUB_BASE_REF-} == prod && "$GITHUB_REF" =~ ^refs/pull/[1-9][0-9]*/merge$ ]]
 else

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "$GITHUB_REPOSITORY" == manudss/intranet-allegria-2027 && "$GITHUB_REF" == refs/heads/prod && "$GITHUB_EVENT_NAME" == push ]]
+[[ ( "$GITHUB_REPOSITORY" == manudss/intranet-allegria-2027 || "$GITHUB_REPOSITORY" == manudss/alegria-2027-relais ) && "$GITHUB_REF" == refs/heads/prod && "$GITHUB_EVENT_NAME" == push ]]
 [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_RUN_ID" =~ ^[1-9][0-9]+$ && "$CI_RUN" =~ ^[1-9][0-9]+$ ]]
-[[ "$LOCAL" == alegria-vps-candidate && "$REGISTRY_IMAGE" == ghcr.io/manudss/intranet-allegria-2027-vps-production ]]
+[[ "$LOCAL" == alegria-vps-candidate && "$REGISTRY_IMAGE" =~ ^ghcr\.io/manudss/(intranet-allegria-2027|alegria-2027-relais)-vps-production$ ]]
 prod_is_current() { [[ $(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/prod" --jq .object.sha) == "$GITHUB_SHA" ]]; }
 prod_is_current
 publish() {
