@@ -128,7 +128,7 @@ describe('VolunteerTeamsPage', () => {
     expect(page.needsParent()).toBe(true);
     expect(page.parentOptions().map((option) => option.id)).toEqual([1]);
 
-    page.setParent('1');
+    page.setParent(1);
     expect(page.model()).toMatchObject({ organizationKind: 'SUB_COMMISSION', parentTeamId: 1 });
 
     // Changer de place remet le parent à zéro.
