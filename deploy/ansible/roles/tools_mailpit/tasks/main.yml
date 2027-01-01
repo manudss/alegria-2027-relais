@@ -64,6 +64,67 @@
   loop_control:
     label: "{{ item.dest }}"
 
+- name: Refuser une surface publique sans ses fichiers
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ tools_mailpit_tls_dir }}/current/leaf-chain.pem"
+    - "{{ tools_mailpit_tls_dir }}/current/private.pem"
+    - "{{ tools_mailpit_smtp_auth_file }}"
+  register: tools_mailpit_public_files
+  when: tools_mailpit_public_smtp | bool
+
+- name: Refuser une surface publique dont un fichier manque
+  ansible.builtin.assert:
+    that:
+      - tools_mailpit_public_files.results | rejectattr('stat.exists') | list | length == 0
+    fail_msg: "Certificat, cle ou fichier d authentification SMTP absent : la surface publique ne peut pas etre servie."
+    quiet: true
+  when: tools_mailpit_public_smtp | bool
+
+- name: Verifier le reseau interne de la poignee de main
+  ansible.builtin.command:
+    cmd: docker network inspect {{ tools_mailpit_handoff_network }}
+  register: tools_mailpit_handoff
+  changed_when: false
+  failed_when: false
+  when: tools_mailpit_public_smtp | bool
+
+- name: Creer le reseau interne de la poignee de main s il manque
+  ansible.builtin.command:
+    cmd: docker network create --internal {{ tools_mailpit_handoff_network }}
+  when:
+    - tools_mailpit_public_smtp | bool
+    - tools_mailpit_handoff.rc != 0
+
+- name: Refuser une surface publique sans son relais authentifie
+  ansible.builtin.assert:
+    that:
+      - tools_mailpit_edge_relay_password | length > 0
+    fail_msg: "La surface publique exige le mot de passe du relais (tools_mailpit_edge_relay_password)."
+    quiet: true
+  when: tools_mailpit_public_smtp | bool
+
+- name: Verifier le fichier de relais du bord
+  ansible.builtin.stat:
+    path: "{{ tools_mailpit_state }}/auth/edge-handoff.yaml"
+  register: tools_mailpit_edge_config
+
+- name: Retirer un repertoire laisse a la place du fichier de relais
+  ansible.builtin.file:
+    path: "{{ tools_mailpit_state }}/auth/edge-handoff.yaml"
+    state: absent
+  when: tools_mailpit_edge_config.stat.isdir | default(false)
+
+- name: Rendre le fichier de relais du bord
+  ansible.builtin.template:
+    src: edge-handoff.yaml.j2
+    dest: "{{ tools_mailpit_state }}/auth/edge-handoff.yaml"
+    owner: "{{ tools_mailpit_uid }}"
+    group: "{{ tools_mailpit_gid }}"
+    mode: '0640'
+  no_log: true
+
 - name: Rendre le compose du projet
   ansible.builtin.template:
     src: compose.yml.j2
@@ -110,11 +171,25 @@
     fail_msg: "La passerelle n ecoute pas sur le port attendu."
     quiet: true
 
+- name: Refuser une surface publique dont un port n ecoute pas
+  ansible.builtin.assert:
+    that:
+      - item in tools_mailpit_sockets.stdout
+    fail_msg: "Le port {{ item }} de la surface publique n ecoute pas."
+    quiet: true
+  loop:
+    - '0.0.0.0:465 '
+    - '0.0.0.0:2465 '
+    - '0.0.0.0:2525 '
+    - '127.0.0.1:1465 '
+  when: tools_mailpit_public_smtp | bool
+
 - name: Dire l etat
   ansible.builtin.debug:
     msg:
       - "projet : {{ tools_mailpit_project }} ({{ tools_mailpit_root }})"
       - "UI capture : 127.0.0.1:{{ tools_mailpit_ui_port }}"
       - "passerelle : 127.0.0.1:{{ tools_mailpit_gate_port }}"
-      - "SMTP de bord (rodage) : 127.0.0.1:{{ tools_mailpit_smtp_loopback_port }}"
-      - "l ancienne pile /opt/alegria-mailpit n est pas touchee"
+      - "SMTP de bord (rodage) : 127.0.0.1:{{ tools_mailpit_edge_port }}"
+      - "surface publique : {{ 'servie' if tools_mailpit_public_smtp | bool else 'inactive' }}"
+      - "l ancienne pile /opt/alegria-mailpit n est pas touchee par ce role"

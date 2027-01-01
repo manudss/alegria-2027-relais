@@ -35,3 +35,34 @@ tools_mailpit_ui_port: 18185
 tools_mailpit_smtp_loopback_port: 11025
 tools_mailpit_caddy_site: /etc/caddy/alegria-tools-mailpit.caddy
 tools_mailpit_write_confirmed: false
+
+# Surface SMTP publique : inactive tant que la pile de service la porte.
+# La bascule consiste a passer tools_mailpit_public_smtp=true, a remettre les
+# ports servis (UI 18085, 465/2465/2525, 1465, bord 1026) et a arreter
+# /opt/alegria-mailpit dans le meme passage : deux piles ne peuvent pas tenir
+# les memes ports. Voir CUTOVER.md.
+tools_mailpit_public_smtp: false
+tools_mailpit_public_smtp_ports:
+  - '0.0.0.0:465:1025/tcp'
+  - '0.0.0.0:2465:1025/tcp'
+  - '0.0.0.0:2525:1025/tcp'
+  - '127.0.0.1:1465:1025/tcp'
+
+# Port du bord d entree. 11025 en rodage, 1026 apres la bascule.
+tools_mailpit_edge_port: 11025
+
+# Fichiers de la surface publique, partages avec la pile de service et montes
+# en lecture seule : certificat, cle et fichier d authentification SMTP.
+tools_mailpit_tls_dir: /var/lib/alegria-mailpit/tls
+tools_mailpit_smtp_auth_file: /var/lib/alegria-mailpit/auth/smtp.htpasswd
+
+# Reseau interne de la poignee de main. Le bord y relaie vers l alias, donc la
+# capture doit rejoindre le meme reseau sous le meme nom.
+tools_mailpit_handoff_network: alegria-mailpit_handoff
+tools_mailpit_handoff_alias: mailpit.alegria2027.fr
+
+# Relais du bord vers la capture. En rodage il passe par le reseau du projet,
+# en clair. Apres la bascule il passe par l alias interne, sous TLS et avec
+# authentification : le mot de passe vient d un fichier, jamais du depot.
+tools_mailpit_edge_relay_user: mx-internal
+tools_mailpit_edge_relay_password: ""

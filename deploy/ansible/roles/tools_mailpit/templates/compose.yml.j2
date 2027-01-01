@@ -1,5 +1,16 @@
 # Rendu par le role tools_mailpit. Ne pas editer sur le serveur.
 name: {{ tools_mailpit_project }}
+{% if tools_mailpit_public_smtp | bool %}
+
+# Surface publique : la capture et le bord rejoignent le reseau interne de la
+# poignee de main, celui de la pile de service, pour que le relais du bord
+# resolve le meme alias. Le reseau est cree par les taches du role s il manque.
+networks:
+  ingress: {}
+  handoff:
+    external: true
+    name: {{ tools_mailpit_handoff_network }}
+{% endif %}
 
 x-hardening: &hardening
   image: {{ tools_mailpit_image }}
@@ -31,19 +42,49 @@ services:
       MP_BLOCK_REMOTE_CSS_AND_FONTS: 'true'
       MP_QUIET: 'true'
       MP_UI_AUTH_FILE: /etc/alegria/web.htpasswd
+{% if tools_mailpit_public_smtp | bool %}
+      # Soumission publique : TLS obligatoire et authentification par fichier.
+      MP_SMTP_BIND_ADDR: 0.0.0.0:1025
+      MP_SMTP_AUTH_FILE: /etc/alegria/smtp.htpasswd
+      MP_SMTP_TLS_CERT: /tls/current/leaf-chain.pem
+      MP_SMTP_TLS_KEY: /tls/current/private.pem
+      MP_SMTP_REQUIRE_TLS: 'true'
+{% else %}
       MP_SMTP_BIND_ADDR: 127.0.0.1:1025
+{% endif %}
     ports:
       - '127.0.0.1:{{ tools_mailpit_ui_port }}:8025/tcp'
+{% if tools_mailpit_public_smtp | bool %}
+{% for port in tools_mailpit_public_smtp_ports %}
+      - '{{ port }}'
+{% endfor %}
+{% endif %}
     volumes:
       - '{{ tools_mailpit_state }}/data:/data'
       - '{{ tools_mailpit_state }}/auth/web.htpasswd:/etc/alegria/web.htpasswd:ro'
+{% if tools_mailpit_public_smtp | bool %}
+      - '{{ tools_mailpit_smtp_auth_file }}:/etc/alegria/smtp.htpasswd:ro'
+      - '{{ tools_mailpit_tls_dir }}:/tls:ro'
+    networks:
+      ingress: {}
+      handoff:
+        aliases: ['{{ tools_mailpit_handoff_alias }}']
+{% endif %}
 
   mx:
     <<: *hardening
     environment:
       MP_DATABASE: /data/edge.sqlite
       MP_UI_BIND_ADDR: 127.0.0.1:8025
+{% if tools_mailpit_public_smtp | bool %}
+      # Bord d entree : il accepte le courrier entrant en clair sur le port 25
+      # publie en boucle locale et le relaie, sous TLS, vers la capture.
+      MP_SMTP_BIND_ADDR: 0.0.0.0:1025
+      MP_SMTP_TLS_CERT: /tls/current/leaf-chain.pem
+      MP_SMTP_TLS_KEY: /tls/current/private.pem
+{% else %}
       MP_SMTP_BIND_ADDR: 127.0.0.1:1025
+{% endif %}
       MP_SMTP_RELAY_CONFIG: /etc/alegria/edge-handoff.yaml
       MP_SMTP_RELAY_MATCHING: '(?i)^[^@]+@test\.alegria2027\.fr\z'
       MP_SMTP_ALLOWED_RECIPIENTS: '(?i)^[^@]+@test\.alegria2027\.fr\z'
@@ -55,10 +96,16 @@ services:
       MP_DISABLE_VERSION_CHECK: 'true'
       MP_QUIET: 'true'
     ports:
-      - '127.0.0.1:{{ tools_mailpit_smtp_loopback_port }}:1025/tcp'
+      - '127.0.0.1:{{ tools_mailpit_edge_port }}:1025/tcp'
     volumes:
       - '{{ tools_mailpit_state }}/edge:/data'
       - '{{ tools_mailpit_state }}/auth/edge-handoff.yaml:/etc/alegria/edge-handoff.yaml:ro'
+{% if tools_mailpit_public_smtp | bool %}
+      - '{{ tools_mailpit_tls_dir }}:/tls:ro'
+    networks:
+      ingress: {}
+      handoff: {}
+{% endif %}
 
   gate:
     image: {{ tools_mailpit_gate_image }}

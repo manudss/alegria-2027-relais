@@ -1,0 +1,17 @@
+# Rendu par le role tools_mailpit. Ne pas editer sur le serveur.
+# Le bord d entree relaie vers la capture, jamais l inverse.
+{% if tools_mailpit_public_smtp | bool %}
+host: {{ tools_mailpit_handoff_alias }}
+port: 1025
+tls: true
+allow-insecure: false
+auth: plain
+username: {{ tools_mailpit_edge_relay_user }}
+password: {{ tools_mailpit_edge_relay_password }}
+{% else %}
+host: capture
+port: 1025
+tls: false
+{% endif %}
+preserve-message-ids: true
+forward-smtp-errors: true
