@@ -2,7 +2,7 @@ import { Injectable, Logger, NotFoundException, ServiceUnavailableException, Una
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User, UserRole } from '../entities';
-import { NeonAuth, authMailEnabled, authMailLiveProduction, managedIssuer, neonConfig, neonCookie, siblingMobileOrigin, validMailValue, type NeonIdentity } from './neon-auth';
+import { NeonAuth, authMailEnabled, authMailLiveProduction, challengeFromHeader, managedIssuer, neonConfig, neonCookie, siblingMobileOrigin, validMailValue, type NeonIdentity } from './neon-auth';
 import { MagicMailAttempt, newMagicAttempt, type MailSurface } from './magic-mail-attempt';
 import { googleEnabled, googleLinkVerifiedEmail } from './auth-social';
 import { emailVerificationEnabled } from './auth-verification';
@@ -108,10 +108,12 @@ export class AuthService {
     await this.magicAttempts.remember(attempt, SOCIAL_PROOF, surface);
     const callback = new URL(`/api/auth/social/callback/${surface}`, origin);
     callback.searchParams.set('attempt', attempt.id);
-    const url = await this.neon.startSocial('google', callback.href,
+    const { url, challenge } = await this.neon.startSocial('google', callback.href,
       `${origin}${surface === 'mobile' ? '/m/login' : '/login'}?auth=google-error`);
     // Meme forme que la demande de lien : le controleur pose les cookies tels quels.
-    return { url, cookies: [attempt.cookie] };
+    // Le defi du fournisseur voyage avec la preuve : c est le navigateur qui le rendra
+    // au retour, et l echange du verificateur le reclame.
+    return { url, cookies: [attempt.cookie, ...challenge] };
   }
 
   /**
@@ -127,7 +129,7 @@ export class AuthService {
       this.logger.warn(`Connexion sociale refusee : preuve navigateur absente ou perimee (ecran ${surface}).`);
       return null;
     }
-    const session = await this.neon.exchangeSessionVerifier(verifier);
+    const session = await this.neon.exchangeSessionVerifier(verifier, challengeFromHeader(header));
     if (!session) {
       this.logger.warn('Connexion sociale refusee : echange du verificateur de session refuse.');
       return null;
