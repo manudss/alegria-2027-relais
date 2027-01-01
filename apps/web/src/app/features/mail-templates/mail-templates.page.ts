@@ -52,7 +52,7 @@ type Variable = { name: string; description: string };
           <div class="variables">
             <b>Variables</b>
             @for (v of variables(); track v.name) {
-              <code (click)="insert(v.name)" [title]="v.description">{{ '{{' + v.name + '}}' }}</code>
+              <button type="button" class="chip" (click)="insert(v.name)" [title]="v.description">{{ '{{' + v.name + '}}' }}</button>
             }
             <span class="muted">Cliquez pour insérer.</span>
           </div>
@@ -86,7 +86,7 @@ type Variable = { name: string; description: string };
     `.split{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}`,
     `.preview{width:100%;min-height:20rem;border:1px solid var(--tui-border-normal);border-radius:.6rem;background:#fff}`,
     `.variables{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;font-size:.8rem}`,
-    `.variables code{cursor:pointer;background:#fff4f7;color:#a82748;border-radius:.4rem;padding:.15rem .4rem}`,
+    `.chip{cursor:pointer;background:#fff4f7;color:#a82748;border:1px solid #f0c2ce;border-radius:.4rem;padding:.15rem .45rem;font:inherit;font-size:.78rem}`,
     `.notice{margin:0;padding:.6rem .8rem;border-radius:.6rem;background:#f0f9f2;color:#245c37;font-size:.85rem}`,
     `.error{margin:0;color:var(--tui-status-negative);font-size:.85rem}`,
     `.actions{display:flex;flex-wrap:wrap;gap:.5rem}`,
