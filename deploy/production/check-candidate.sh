@@ -87,8 +87,8 @@ seed_prod_managed_identity_registry() {
 
 if [[ -n ${PREVIOUS_SHA-} ]]; then
   [[ "$PREVIOUS_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
-  [[ "$PREVIOUS_RUNTIME" =~ ^ghcr\.io/manudss/intranet-allegria-2027-vps-production@sha256:[a-f0-9]{64}$ &&
-     "$PREVIOUS_MIGRATION" =~ ^ghcr\.io/manudss/intranet-allegria-2027-vps-production@sha256:[a-f0-9]{64}$ ]]
+  [[ "$PREVIOUS_RUNTIME" =~ ^ghcr\.io/manudss/(intranet-allegria-2027|alegria-2027-relais)-vps-production@sha256:[a-f0-9]{64}$ &&
+     "$PREVIOUS_MIGRATION" =~ ^ghcr\.io/manudss/(intranet-allegria-2027|alegria-2027-relais)-vps-production@sha256:[a-f0-9]{64}$ ]]
   seed_prod_managed_identity_registry
   migrate "$PREVIOUS_MIGRATION"
   previous_base="http://$(launch "$project-previous" "$PREVIOUS_RUNTIME")"
@@ -97,6 +97,11 @@ if [[ -n ${PREVIOUS_SHA-} ]]; then
   sql "INSERT INTO participants (id, \"firstName\", \"lastName\") VALUES (990117, 'Fixture', 'Cycle release')"
   participant_count=1
   verify_fixture
+else
+  # Première publication d'un paquet : aucune publication antérieure à rejouer, mais la base
+  # de production a déjà NeonManagedIdentity à son registre. On part du même registre, sinon
+  # la répétition s'arrête sur cette migration qui exige une connexion Neon.
+  seed_prod_managed_identity_registry
 fi
 migrate
 [[ $(inventory | jq -er '.pending | tostring') == 0 ]]
