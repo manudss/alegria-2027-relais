@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MailingListsService } from './mailing-lists.service';
 
 /**
@@ -6,6 +6,13 @@ import { MailingListsService } from './mailing-lists.service';
  * de liste. C'est le cas d'une sous-commission creee a la main : elle existe, elle porte ses
  * personnes, et elle n'apparait que si l'annuaire ne la filtre pas.
  */
+/** Espace d'adresses de recette : les listes geres portent le prefixe `test-`. */
+beforeAll(() => {
+  vi.stubEnv('ALEGRIA_MAILMAN_MODE', 'lab');
+  vi.stubEnv('ALEGRIA_MAILMAN_LIST_DOMAIN', 'lists.alegria2027.fr');
+});
+afterAll(() => vi.unstubAllEnvs());
+
 const makeService = () => {
   const teams = [
     { id: 11, name: 'Logistique', code: 'LOG', organizationKind: 'COMMISSION', parentTeamId: null, isActive: true },
@@ -16,7 +23,7 @@ const makeService = () => {
     {
       id: 1,
       teamId: 11,
-      localPart: 'logistique',
+      localPart: 'test-logistique',
       policy: 'open',
       audience: 'members',
       managerTeamId: 11,
