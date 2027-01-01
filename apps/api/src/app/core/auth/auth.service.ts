@@ -2,7 +2,7 @@ import { Injectable, Logger, NotFoundException, ServiceUnavailableException, Una
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User, UserRole } from '../entities';
-import { NeonAuth, authMailEnabled, managedIssuer, neonConfig, neonCookie, validMailValue, type NeonIdentity } from './neon-auth';
+import { NeonAuth, authMailEnabled, managedIssuer, neonConfig, neonCookie, siblingMobileOrigin, validMailValue, type NeonIdentity } from './neon-auth';
 import { MagicMailAttempt, newMagicAttempt, type MailSurface } from './magic-mail-attempt';
 import { googleEnabled, googleLinkVerifiedEmail } from './auth-social';
 import { emailVerificationEnabled } from './auth-verification';
@@ -10,6 +10,18 @@ import { durableDemoSignInTarget, isDurableDemoEmail, isDurableAuthCanary, durab
 
 @Injectable()
 export class AuthService {
+
+  /**
+   * Origine de l'hote qui a lance la demande. Le cookie de preuve est un
+   * `__Host-` : il n'est valable que sur l'hote exact qui l'a recu. Le retour du
+   * fournisseur doit donc revenir sur ce meme hote, sinon la preuve est perdue
+   * et le formulaire se reaffiche. L'application mobile a son propre hote.
+   */
+  private surfaceOrigin(surface: MailSurface): string {
+    const { origin } = neonConfig();
+    if (surface !== 'mobile') return origin;
+    return siblingMobileOrigin(origin) ?? origin;
+  }
   private readonly logger = new Logger(AuthService.name);
   constructor(
     @InjectRepository(User) private readonly users: Repository<User>,
@@ -64,7 +76,7 @@ export class AuthService {
     if (!email.endsWith('@test.alegria2027.fr')) return acknowledgement;
     const account = await this.users.findOneBy({ email, isActive: true });
     if (!account?.neonAuthId) return acknowledgement;
-    const { origin } = neonConfig();
+    const origin = this.surfaceOrigin(surface);
     try {
       if (kind === 'reset') {
         await this.neon.requestPasswordReset(email, `${origin}/api/auth/password-reset/callback/${surface}`);
@@ -89,7 +101,7 @@ export class AuthService {
    */
   async startSocialLogin(surface: MailSurface): Promise<{ url: string; cookies: string[] }> {
     if (!googleEnabled()) throw new ServiceUnavailableException('Connexion par fournisseur non configurée.');
-    const { origin } = neonConfig();
+    const origin = this.surfaceOrigin(surface);
     const attempt = newMagicAttempt();
     await this.magicAttempts.remember(attempt, SOCIAL_PROOF, surface);
     const callback = new URL(`/api/auth/social/callback/${surface}`, origin);
