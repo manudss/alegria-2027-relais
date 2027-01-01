@@ -87,3 +87,11 @@ Une affirmation sur l'état du dépôt, du serveur ou d'une application se véri
 - **Une API se livre dans `apps/api`**, jamais comme service séparé à côté : pas de petit serveur Node à part, pas de broker à elle, pas de conteneur dédié sur le serveur pour porter une route.
 - **Ce qui existe déjà en service isolé se porte dans `apps/api`** avant d'être retiré : on lit ce qu'il fait, on l'écrit dans `apps/api` avec ses tests, on le déploie, et seulement ensuite on supprime le service et son code de déploiement.
 - **Toute API lancée comme service séparé se signale**, même ancienne, même à l'arrêt : c'est un écart à corriger, pas une exception tolérée.
+
+## 11. Les listes déroulantes sont des composants Taiga UI
+
+Énoncé par Emmanuel le 1/1/2027 : « il y a des problèmes avec les selects, ils ne sont pas dans le style Taiga UI. Ajoute une skill dans le projet pour expliquer comment l'utiliser et forcer à l'utiliser partout où l'on utilise. »
+
+- **Aucun `<select>` natif** dans `apps/web`. Une liste déroulante est `app-select-field` (la forme par défaut, avec libellé) ou `<select tuiSelect [items]>` dans un champ compact. La recette et les pièges sont dans `.agents/skills/taiga-selects/SKILL.md`.
+- **C'est vérifié, pas seulement écrit** : `scripts/check-taiga-selects.mjs` refuse tout select natif hors de la liste de dette, et toute entrée de dette devenue inutile. La liste ne peut que diminuer ; un écran qu'on reprend rembourse sa dette.
+- **Convertir fait partie du travail sur l'écran**, pas d'un lot séparé : on ne livre pas une page en laissant ses selects natifs.
