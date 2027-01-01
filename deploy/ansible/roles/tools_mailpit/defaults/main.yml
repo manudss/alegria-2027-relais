@@ -1,0 +1,37 @@
+---
+# Role tools_mailpit : Mailpit 1.35.1 derriere la passerelle SSO Better Auth.
+#
+# Deux services, jamais fusionnes : `capture` (bac a sable de test) et `mx`
+# (bord d entree qui relaie vers la poignee de main interne). La passerelle
+# s ajoute devant l UI de capture ; le SMTP ne passe jamais par elle.
+#
+# Toutes les valeurs sensibles viennent de fichiers, jamais du depot.
+
+tools_mailpit_root: /opt/alegria-tools/mailpit
+tools_mailpit_state: /var/lib/alegria-tools/mailpit
+tools_mailpit_project: alegria-tools-mailpit
+
+# Image epinglee par digest : un tag flottant n a pas sa place ici.
+tools_mailpit_image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+tools_mailpit_uid: 10485
+tools_mailpit_gid: 10485
+
+# Passerelle SSO
+tools_mailpit_gate_image: node:22-alpine
+tools_mailpit_gate_uid: 10485
+tools_mailpit_gate_port: 19443
+tools_mailpit_browser_host: mailpit.alegria2027.fr
+tools_mailpit_intranet_origin: https://intranet.alegria2027.fr
+tools_mailpit_issuer: ""
+tools_mailpit_client_id: ""
+tools_mailpit_client_secret_file: ""       # fichier local lisible par Ansible
+tools_mailpit_entitlement_secret_file: ""  # fichier local lisible par Ansible
+
+# Ports de rodage : volontairement differents de ceux de la pile en service,
+# pour que la repetition puisse tourner a cote sans lui prendre ses ports.
+# La bascule consiste a remettre les ports servis (18085 pour l UI, 1025/465/2525
+# pour le SMTP) et a pointer la route Caddy sur ce projet.
+tools_mailpit_ui_port: 18185
+tools_mailpit_smtp_loopback_port: 11025
+tools_mailpit_caddy_site: /etc/caddy/alegria-tools-mailpit.caddy
+tools_mailpit_write_confirmed: false

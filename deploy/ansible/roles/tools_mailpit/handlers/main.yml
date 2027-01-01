@@ -1,0 +1,4 @@
+---
+- name: Recharger Caddy
+  ansible.builtin.command: caddy reload --config /etc/caddy/Caddyfile
+  changed_when: true
