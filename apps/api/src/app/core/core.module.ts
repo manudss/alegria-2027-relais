@@ -34,6 +34,7 @@ import { DelegationsModule } from './delegations/delegations.module';
 import { GatheringTransportsModule } from './gathering-transports/gathering-transports.module';
 import { MailingListsModule } from './mailing-lists/mailing-lists.module';
 import { FeedbackModule } from './feedback/feedback.module';
+import { FirstAccessModule } from './first-access/first-access.module';
 
 @Module({
   imports: [
@@ -72,6 +73,7 @@ import { FeedbackModule } from './feedback/feedback.module';
     GatheringTransportsModule,
     MailingListsModule,
     FeedbackModule,
+    FirstAccessModule,
   ],
 })
 export class CoreModule {}

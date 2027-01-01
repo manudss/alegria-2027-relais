@@ -7,6 +7,8 @@ import { User } from '../entities';
 import { CreateUserDto, UpdateUserDto } from './auth.types';
 import { NeonAuth } from './neon-auth';
 import { AuthService } from './auth.service';
+import { ModuleRef } from '@nestjs/core';
+import { FirstAccessService } from '../first-access/first-access.service';
 import { isValidEmail } from '../text/input-normalize';
 
 export interface UserSearchParams {
@@ -43,7 +45,23 @@ export class UsersService {
     private readonly usersRepository: Repository<User>,
     private readonly neon: NeonAuth,
     private readonly auth: AuthService,
+    private readonly moduleRef: ModuleRef,
   ) {}
+
+  /**
+   * Envoie le lien de premiere connexion sans faire dependre le module
+   * d'authentification du module de premiere connexion : la resolution se fait
+   * a l'execution, et un echec d'envoi ne defait jamais la validation.
+   */
+  private async sendFirstAccess(userId: number): Promise<boolean> {
+    try {
+      const firstAccess = this.moduleRef.get(FirstAccessService, { strict: false });
+      const result = await firstAccess.sendForUser(userId);
+      return result.sent;
+    } catch {
+      return false;
+    }
+  }
 
   async create(dto: CreateUserDto): Promise<User> {
     assertIdentityWritesEnabled();
@@ -323,7 +341,7 @@ export class UsersService {
   /** Crée le compte d'une fiche existante (rôle ANIMATOR par défaut, comme les bénévoles validés). */
   async createAccountFor(volunteerId: number, email?: string, teamIds?: number[] | null) {
     assertIdentityWritesEnabled();
-    return this.usersRepository.manager.transaction(async (manager) => {
+    const created = await this.usersRepository.manager.transaction(async (manager) => {
       const [vol] = await manager.query(`SELECT id, email, user_id FROM volunteers WHERE id = $1 FOR UPDATE`, [volunteerId]);
       if (!vol) throw new NotFoundException(`Fiche bénévole ${volunteerId} introuvable`);
       if (vol.user_id !== null) throw new ConflictException('Cette fiche a déjà un compte.');
@@ -331,6 +349,10 @@ export class UsersService {
       if (!mail) throw new BadRequestException("Un email est nécessaire pour créer le compte.");
       return this.createAccountForVolunteer(manager, volunteerId, mail, teamIds);
     });
+    // Un compte existant a deja un mot de passe : on n'envoie que pour un compte neuf.
+    if (!created.provisionalPassword) return created;
+    const firstAccessSent = await this.sendFirstAccess(created.userId);
+    return { ...created, firstAccessSent };
   }
 
   /** Ajoute un nouveau bénévole (fiche), avec compte si un email est donné. */
@@ -371,10 +393,14 @@ export class UsersService {
     );
   }
 
-  /** Valide une candidature : fiche bénévole + compte + rôle ANIMATOR. Aucun email envoyé. */
+  /**
+   * Valide une candidature : fiche bénévole, compte, rôle ANIMATOR, puis lien de
+   * première connexion par courriel. L'envoi vient après la validation : un
+   * courriel qui échoue ne défait pas une validation décidée par un humain.
+   */
   async approveApplication(id: number) {
     assertIdentityWritesEnabled();
-    return this.usersRepository.manager.transaction(async (manager) => {
+    const approved = await this.usersRepository.manager.transaction(async (manager) => {
       const [app] = await manager.query(`SELECT * FROM volunteer_applications WHERE id = $1 FOR UPDATE`, [id]);
       if (!app) throw new NotFoundException('Candidature introuvable.');
       if (app.status !== 'PENDING') throw new BadRequestException('Candidature déjà traitée.');
@@ -386,6 +412,8 @@ export class UsersService {
       await manager.query(`UPDATE volunteer_applications SET status = 'APPROVED' WHERE id = $1`, [id]);
       return { volunteerId: Number(row.id), ...acc };
     });
+    const firstAccessSent = await this.sendFirstAccess(approved.userId);
+    return { ...approved, firstAccessSent };
   }
 
   async rejectApplication(id: number) {
