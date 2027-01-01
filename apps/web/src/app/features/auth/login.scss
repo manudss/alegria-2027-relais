@@ -5,8 +5,13 @@
   background: var(--appearance-bg);
   padding: 1rem;
 }
-.card {
+.stack {
   width: min(100%, 26rem);
+  display: grid;
+  gap: 1rem;
+}
+.card {
+  width: 100%;
   background: var(--appearance-surface);
   border: 0;
   padding: 2rem;
@@ -19,19 +24,95 @@
 .card h1 {
   margin: 1.5rem 0 0.25rem;
   color: var(--allegria-primary);
+  font-size: 1.6rem;
+  line-height: 1.15;
+}
+.sub {
+  margin: 0;
+  color: var(--allegria-muted);
+}
+.hint {
+  margin: 0 0 0 0.125rem;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--allegria-muted);
+}
+.google-signin,
+.link-primary {
+  width: 100%;
+  margin-top: 1.25rem;
+}
+.sep {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1rem 0 0;
+  color: var(--allegria-muted);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.sep:before,
+.sep:after {
+  content: '';
+  height: 1px;
+  background: var(--tui-border-normal);
+  flex: 1;
+}
+.sep span {
+  white-space: nowrap;
 }
 form {
   display: grid;
   gap: 0.75rem;
-  margin-top: 1.5rem;
+  margin-top: 1rem;
+}
+.notice {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 1.25rem;
+  padding: 0.9rem 1rem;
+  border-radius: 0.75rem;
+  border: 1px solid #cfe8d6;
+  background: #f0f9f2;
+  color: #245c37;
+  font-size: 0.9rem;
+  line-height: 1.4;
 }
 .error {
   color: var(--tui-status-negative);
   margin: 0;
 }
-
-.auth-actions {
+.error button {
+  margin-top: 0.35rem;
+}
+.account {
+  padding: 1.25rem 1.5rem;
+}
+.account-title {
   display: flex;
-  flex-wrap: wrap;
-  margin-top: 0.75rem;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.35rem;
+}
+.badge {
+  background: #fff2dc;
+  color: #8a5a00;
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+.steps {
+  margin: 0.75rem 0 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+.account a {
+  margin-top: 1rem;
+  width: 100%;
 }

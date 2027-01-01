@@ -45,7 +45,12 @@ export class LoginComponent {
   readonly mailError = signal('');
   readonly mailNotice = signal('');
   readonly mailBusy = signal(false);
-  readonly heading = computed(() => ({ login: 'Connexion', forgot: 'Mot de passe oublié',
+  /** Lien envoye depuis l'ecran d'arrivee : la confirmation remplace le formulaire, sans page. */
+  readonly magicSent = signal(false);
+  readonly magicSentTo = signal('');
+  readonly resendIn = signal(0);
+  private resendTimer: ReturnType<typeof setInterval> | null = null;
+  readonly heading = computed(() => ({ login: 'Entrez dans l’intranet', forgot: 'Mot de passe oublié',
     magic: 'Connexion par lien', reset: 'Nouveau mot de passe' }[this.mailMode()]));
 
   constructor() {
@@ -76,7 +81,54 @@ export class LoginComponent {
     });
   }
 
+  /** Envoie le lien de connexion depuis l'ecran d'arrivee, avec l'adresse deja saisie. */
+  sendMagicLink() {
+    if (!this.mailEnabled() || this.mailBusy()) return;
+    this.mailError.set('');
+    this.error.set('');
+    const email = this.model().email.trim();
+    if (email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      this.mailError.set('Saisissez une adresse e-mail valide pour recevoir le lien.');
+      return;
+    }
+    this.mailBusy.set(true);
+    this.authApi.requestAuthMail('magic-link', email, 'web')
+      .pipe(finalize(() => this.mailBusy.set(false))).subscribe({
+        next: () => {
+          this.magicSentTo.set(email);
+          this.magicSent.set(true);
+          this.startResendCountdown();
+        },
+        error: ({ status }) => this.mailError.set(status === 429
+          ? 'Trop de demandes. Réessayez dans quelques minutes.' : 'L’envoi du lien est indisponible. Réessayez.'),
+      });
+  }
+
+  cancelMagic() {
+    this.magicSent.set(false);
+    this.mailError.set('');
+    this.mailNotice.set('');
+  }
+
+  private startResendCountdown() {
+    if (this.resendTimer) clearInterval(this.resendTimer);
+    this.resendIn.set(30);
+    this.resendTimer = setInterval(() => {
+      const next = this.resendIn() - 1;
+      this.resendIn.set(next > 0 ? next : 0);
+      if (next <= 0 && this.resendTimer) {
+        clearInterval(this.resendTimer);
+        this.resendTimer = null;
+      }
+    }, 1000);
+  }
+
+  ngOnDestroy() {
+    if (this.resendTimer) clearInterval(this.resendTimer);
+  }
+
   showMailMode(mode: 'login' | 'forgot' | 'magic') {
+    this.magicSent.set(false);
     this.mailMode.set(mode);
     this.mailEmail.set(this.model().email);
     this.nextPassword.set('');
@@ -140,7 +192,9 @@ export class LoginComponent {
             void this.router.navigateByUrl(
               this.route.snapshot.queryParamMap.get('returnUrl') ?? '/accueil',
             ),
-          error: (error) => this.error.set(error.status === 401 ? 'Email ou mot de passe invalide' : 'La connexion est indisponible. Réessayez.'),
+          error: (error) => this.error.set(error.status === 401
+            ? 'Adresse ou mot de passe incorrect. Si vous n’avez pas de mot de passe, recevez un lien de connexion.'
+            : 'La connexion est indisponible. Réessayez.'),
         });
     });
   }
