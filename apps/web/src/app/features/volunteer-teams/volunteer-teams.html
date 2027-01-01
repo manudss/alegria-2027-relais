@@ -96,7 +96,7 @@
         testId="role-a-ajouter"
         [options]="roleOptions"
         [value]="newMemberRole()"
-        (valueChange)="$event && newMemberRole.set($event)"
+        (valueChange)="setNewMemberRole($event)"
       />
       <button tuiButton [disabled]="!newMemberId()" (click)="addMember()">Ajouter</button>
     </div>

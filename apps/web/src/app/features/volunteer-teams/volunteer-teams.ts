@@ -373,13 +373,18 @@ export class VolunteerTeamsPage implements OnInit {
     this.mode.set('edit');
   }
 
-  setKind(value: VolunteerTeamKind | 'HORS' | null): void {
+  setKind(value: string | null): void {
     // Changer de place remet le parent a zero : une commission n'en porte pas.
     this.model.update((m) => ({
       ...m,
-      organizationKind: !value || value === 'HORS' ? null : value,
+      organizationKind: !value || value === 'HORS' ? null : (value as VolunteerTeamKind),
       parentTeamId: null,
     }));
+  }
+
+  /** Role choisi pour la personne a ajouter : seules les deux valeurs connues sont retenues. */
+  setNewMemberRole(value: string | null): void {
+    if (value === 'Membre' || value === 'Responsable') this.newMemberRole.set(value);
   }
 
   setParent(value: number | null): void {
