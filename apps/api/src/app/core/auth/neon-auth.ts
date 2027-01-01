@@ -67,6 +67,31 @@ export function neonCookie(header: string | undefined): string {
   return values.length === 1 && /^[\x21-\x7e]+$/.test(values[0]) ? values[0] : '';
 }
 
+// Le depart d une connexion sociale pose chez le fournisseur deux cookies de defi
+// de session (dont une variante avec une faute dans son propre nom). L echange du
+// verificateur les reclame : sans eux il repond 400 SESSION_CHALLENGE_COOKIE_NOT_FOUND.
+// Ils voyagent donc par le navigateur, sur notre hote et pour le seul chemin social.
+const CHALLENGE_NAME = /^__Secure-neon-auth[.]session_chall(?:enge|ange)$/;
+
+function challengePart(cookie: string) {
+  return cookie.split('=')[0].trim();
+}
+
+export function challengeCookies(headers: Headers): string[] {
+  return headers.getSetCookie().flatMap((raw) => {
+    const cookie = raw.split(';')[0].trim();
+    if (!CHALLENGE_NAME.test(challengePart(cookie))) return [];
+    // Meme duree que le fournisseur, et un chemin qui couvre le depart et le retour.
+    return [[cookie, 'Path=/api/auth/social', 'HttpOnly', 'Secure', 'SameSite=Lax', 'Max-Age=600'].join('; ')];
+  });
+}
+
+export function challengeFromHeader(header: string | undefined): string | undefined {
+  const parts = (header ?? '').split(';').map((value) => value.trim())
+    .filter((value) => value.length > 0 && CHALLENGE_NAME.test(challengePart(value)));
+  return parts.length > 0 ? parts.join('; ') : undefined;
+}
+
 export function browserCookies(headers: Headers): string[] {
   return headers.getSetCookie().flatMap((raw) => {
     const [cookie, ...attrs] = raw.split(';').map((x) => x.trim());
@@ -156,7 +181,7 @@ export class NeonAuth {
    * Demarre une connexion par fournisseur social et renvoie l'URL de redirection.
    * Le fournisseur gere le consentement ; l'application ne voit aucun secret.
    */
-  async startSocial(provider: 'google', callbackURL: string, errorCallbackURL: string): Promise<string> {
+  async startSocial(provider: 'google', callbackURL: string, errorCallbackURL: string) {
     const response = await this.request('sign-in/social', {
       body: { provider, callbackURL, errorCallbackURL },
       proxy: true,
@@ -164,7 +189,8 @@ export class NeonAuth {
     const data = await response.json().catch(() => null);
     const url = typeof data?.url === 'string' && /^https:\/\/[^\s]+$/.test(data.url) ? data.url : null;
     if (!response.ok || !url) throw new ServiceUnavailableException('Connexion par fournisseur indisponible.');
-    return url;
+    // Le defi suit le navigateur : c est lui qui le rendra au retour, sur notre hote.
+    return { url, challenge: challengeCookies(response.headers) };
   }
 
   /** Demande l'envoi du lien de validation de l'adresse e-mail. */
@@ -268,7 +294,7 @@ export class NeonAuth {
    * retour d'un fournisseur social presente un verificateur different. L'appelant
    * doit avoir consomme la preuve navigateur Alegria avant cet echange.
    */
-  async exchangeSessionVerifier(verifier: unknown) {
+  async exchangeSessionVerifier(verifier: unknown, challenge?: string) {
     if (isDurableAuthCanary()) {
       trace.warn('Echange de verificateur saute : mode canari actif.');
       return null;
@@ -278,9 +304,9 @@ export class NeonAuth {
       return null;
     }
     const query = new URLSearchParams({ neon_auth_session_verifier: verifier, disableCookieCache: 'true' });
-    const response = await this.request(`get-session?${query}`, { proxy: true });
+    const response = await this.request(`get-session?${query}`, { proxy: true, cookie: challenge });
     if (!response.ok) {
-      trace.warn(`Verificateur de session refuse par le fournisseur (reponse ${response.status}, longueur ${verifier.length}).`);
+      trace.warn(`Verificateur de session refuse par le fournisseur (reponse ${response.status}, longueur ${verifier.length}, defi ${challenge ? 'present' : 'absent'}).`);
       if ([400, 401, 403].includes(response.status)) return null;
       throw new ServiceUnavailableException('Connexion par fournisseur indisponible.');
     }
