@@ -40,6 +40,21 @@ export function authMailEnabled(env: NodeJS.ProcessEnv = process.env) {
   return env.PREVIEW_DEPLOYMENT === 'true' && capture && PREVIEW_MAIL_ORIGIN.test(origin);
 }
 
+/**
+ * Production servie : envoi reel autorise, sur les hotes de production seulement.
+ *
+ * Le mode « capture » de la preprod ne retient que les adresses de recette ; la
+ * production, elle, ecrit a de vrais benevoles. Ce predicat dit laquelle des deux
+ * situations s'applique, pour que les demandes de courriel ne restent pas
+ * bloquees par la restriction de recette.
+ */
+export function authMailLiveProduction(env: NodeJS.ProcessEnv = process.env) {
+  const origin = env.NEON_AUTH_APP_ORIGIN ?? '';
+  return PROD_MAIL_ORIGIN.test(origin)
+    && env.NEON_AUTH_EMAIL_LINKS_MODE === 'live'
+    && env.ALEGRIA_AUTH_MAIL_LIVE === 'true';
+}
+
 export function neonCookie(header: string | undefined): string {
   // Neither application cookies nor the provider's cached session_data are sent upstream.
   const values = (header ?? '').split(';').map((piece) => piece.trim())

@@ -1,0 +1,120 @@
+---
+# Mailpit derriere la passerelle SSO. Rien n est ecrit sans
+# tools_mailpit_write_confirmed=true, comme les playbooks de production.
+
+- name: Refuser d ecrire sans confirmation explicite
+  ansible.builtin.assert:
+    that:
+      - tools_mailpit_write_confirmed | bool
+    fail_msg: "Passer -e tools_mailpit_write_confirmed=true pour ecrire reellement."
+    quiet: true
+
+- name: Refuser une passerelle sans ses parametres OAuth
+  ansible.builtin.assert:
+    that:
+      - tools_mailpit_issuer | length > 0
+      - tools_mailpit_client_id | length > 0
+      - tools_mailpit_client_secret_file | length > 0
+      - tools_mailpit_entitlement_secret_file | length > 0
+    fail_msg: "La passerelle exige issuer, client_id et les deux fichiers de secret."
+    quiet: true
+
+- name: Creer les repertoires du projet
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('root') }}"
+    group: "{{ item.group | default('root') }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ tools_mailpit_root }}", mode: '0750' }
+    - { path: "{{ tools_mailpit_root }}/gate/mailpit", mode: '0750' }
+    - { path: "{{ tools_mailpit_state }}", mode: '0750' }
+    - { path: "{{ tools_mailpit_state }}/data", owner: "{{ tools_mailpit_uid }}", group: "{{ tools_mailpit_gid }}", mode: '0750' }
+    - { path: "{{ tools_mailpit_state }}/edge", owner: "{{ tools_mailpit_uid }}", group: "{{ tools_mailpit_gid }}", mode: '0750' }
+    - { path: "{{ tools_mailpit_state }}/auth", mode: '0750' }
+    - { path: "{{ tools_mailpit_state }}/secrets", owner: "{{ tools_mailpit_gate_uid }}", group: "{{ tools_mailpit_gate_uid }}", mode: '0700' }
+
+- name: Poser les sources de la passerelle
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: '0640'
+  loop:
+    - { src: "{{ playbook_dir }}/../deploy/ovh-tools-isolated/policy.mjs", dest: "{{ tools_mailpit_root }}/gate/policy.mjs" }
+    - { src: "{{ playbook_dir }}/../deploy/ovh-tools-isolated/mailpit/run.mjs", dest: "{{ tools_mailpit_root }}/gate/mailpit/run.mjs" }
+    - { src: "{{ playbook_dir }}/../deploy/ovh-tools-isolated/mailpit/gate.mjs", dest: "{{ tools_mailpit_root }}/gate/mailpit/gate.mjs" }
+    - { src: "{{ playbook_dir }}/../deploy/ovh-tools-isolated/mailpit/identity.mjs", dest: "{{ tools_mailpit_root }}/gate/mailpit/identity.mjs" }
+  loop_control:
+    label: "{{ item.dest }}"
+
+- name: Poser les secrets de la passerelle
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: "{{ tools_mailpit_gate_uid }}"
+    group: "{{ tools_mailpit_gate_uid }}"
+    mode: '0600'
+  loop:
+    - { src: "{{ tools_mailpit_client_secret_file }}", dest: "{{ tools_mailpit_state }}/secrets/oauth-client" }
+    - { src: "{{ tools_mailpit_entitlement_secret_file }}", dest: "{{ tools_mailpit_state }}/secrets/entitlement" }
+  no_log: true
+  loop_control:
+    label: "{{ item.dest }}"
+
+- name: Rendre le compose du projet
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ tools_mailpit_root }}/compose.yml"
+    owner: root
+    group: root
+    mode: '0640'
+
+- name: Demarrer la pile
+  ansible.builtin.command:
+    cmd: docker compose -f {{ tools_mailpit_root }}/compose.yml up -d --remove-orphans
+    chdir: "{{ tools_mailpit_root }}"
+  register: tools_mailpit_up
+  changed_when: "'Started' in tools_mailpit_up.stderr or 'Created' in tools_mailpit_up.stderr or 'Recreated' in tools_mailpit_up.stderr"
+
+- name: Attendre que la pile soit en service
+  ansible.builtin.command:
+    cmd: docker compose -f {{ tools_mailpit_root }}/compose.yml ps --format json
+    chdir: "{{ tools_mailpit_root }}"
+  register: tools_mailpit_ps
+  until: (tools_mailpit_ps.stdout | from_json | selectattr('State', 'ne', 'running') | list | length) == 0
+  retries: 12
+  delay: 5
+  changed_when: false
+
+- name: Verifier l UI de capture en boucle locale
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ tools_mailpit_ui_port }}/"
+    status_code: [200, 401]
+  register: tools_mailpit_ui
+  retries: 6
+  delay: 5
+  until: tools_mailpit_ui.status in [200, 401]
+
+- name: Verifier que la passerelle ecoute
+  ansible.builtin.command: ss -lnt
+  register: tools_mailpit_sockets
+  changed_when: false
+
+- name: Refuser une passerelle qui n ecoute pas
+  ansible.builtin.assert:
+    that:
+      - ("127.0.0.1:" ~ tools_mailpit_gate_port) in tools_mailpit_sockets.stdout
+    fail_msg: "La passerelle n ecoute pas sur le port attendu."
+    quiet: true
+
+- name: Dire l etat
+  ansible.builtin.debug:
+    msg:
+      - "projet : {{ tools_mailpit_project }} ({{ tools_mailpit_root }})"
+      - "UI capture : 127.0.0.1:{{ tools_mailpit_ui_port }}"
+      - "passerelle : 127.0.0.1:{{ tools_mailpit_gate_port }}"
+      - "SMTP de bord (rodage) : 127.0.0.1:{{ tools_mailpit_smtp_loopback_port }}"
+      - "l ancienne pile /opt/alegria-mailpit n est pas touchee"

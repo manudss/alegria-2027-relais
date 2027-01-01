@@ -1,0 +1,94 @@
+# Rendu par le role tools_mailpit. Ne pas editer sur le serveur.
+name: {{ tools_mailpit_project }}
+
+x-hardening: &hardening
+  image: {{ tools_mailpit_image }}
+  restart: unless-stopped
+  user: '{{ tools_mailpit_uid }}:{{ tools_mailpit_gid }}'
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  cpus: 0.25
+  mem_limit: 192m
+  pids_limit: 64
+  tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=16m']
+  logging:
+    driver: json-file
+    options: {max-size: '5m', max-file: '2'}
+
+services:
+  capture:
+    <<: *hardening
+    environment:
+      MP_DATABASE: /data/capture.sqlite
+      MP_MAX_MESSAGES: '100'
+      MP_MAX_AGE: '48h'
+      MP_MAX_MESSAGE_SIZE: '20'
+      MP_SMTP_MAX_RECIPIENTS: '300'
+      MP_SMTP_ALLOWED_RECIPIENTS: '(?i)^[^@]+@test\.alegria2027\.fr\z'
+      MP_SMTP_DISABLE_RDNS: 'true'
+      MP_DISABLE_VERSION_CHECK: 'true'
+      MP_BLOCK_REMOTE_CSS_AND_FONTS: 'true'
+      MP_QUIET: 'true'
+      MP_UI_AUTH_FILE: /etc/alegria/web.htpasswd
+      MP_SMTP_BIND_ADDR: 127.0.0.1:1025
+    ports:
+      - '127.0.0.1:{{ tools_mailpit_ui_port }}:8025/tcp'
+    volumes:
+      - '{{ tools_mailpit_state }}/data:/data'
+      - '{{ tools_mailpit_state }}/auth/web.htpasswd:/etc/alegria/web.htpasswd:ro'
+
+  mx:
+    <<: *hardening
+    environment:
+      MP_DATABASE: /data/edge.sqlite
+      MP_UI_BIND_ADDR: 127.0.0.1:8025
+      MP_SMTP_BIND_ADDR: 127.0.0.1:1025
+      MP_SMTP_RELAY_CONFIG: /etc/alegria/edge-handoff.yaml
+      MP_SMTP_RELAY_MATCHING: '(?i)^[^@]+@test\.alegria2027\.fr\z'
+      MP_SMTP_ALLOWED_RECIPIENTS: '(?i)^[^@]+@test\.alegria2027\.fr\z'
+      MP_SMTP_MAX_RECIPIENTS: '300'
+      MP_MAX_MESSAGES: '100'
+      MP_MAX_AGE: '48h'
+      MP_MAX_MESSAGE_SIZE: '20'
+      MP_SMTP_DISABLE_RDNS: 'true'
+      MP_DISABLE_VERSION_CHECK: 'true'
+      MP_QUIET: 'true'
+    ports:
+      - '127.0.0.1:{{ tools_mailpit_smtp_loopback_port }}:1025/tcp'
+    volumes:
+      - '{{ tools_mailpit_state }}/edge:/data'
+      - '{{ tools_mailpit_state }}/auth/edge-handoff.yaml:/etc/alegria/edge-handoff.yaml:ro'
+
+  gate:
+    image: {{ tools_mailpit_gate_image }}
+    restart: unless-stopped
+    user: '{{ tools_mailpit_gate_uid }}:{{ tools_mailpit_gate_uid }}'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    cpus: 0.25
+    mem_limit: 192m
+    pids_limit: 64
+    tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=16m']
+    logging:
+      driver: json-file
+      options: {max-size: '5m', max-file: '2'}
+    environment:
+      ALEGRIA_TOOLS_ISOLATED: 'true'
+      NODE_ENV: production
+    command:
+      - node
+      - /app/mailpit/run.mjs
+      - https://{{ tools_mailpit_browser_host }}
+      - '{{ tools_mailpit_issuer }}'
+      - '{{ tools_mailpit_intranet_origin }}'
+      - '{{ tools_mailpit_client_id }}'
+      - /run/secrets/oauth-client
+      - /run/secrets/entitlement
+    volumes:
+      - '{{ tools_mailpit_root }}/gate:/app:ro'
+      - '{{ tools_mailpit_state }}/secrets/oauth-client:/run/secrets/oauth-client:ro'
+      - '{{ tools_mailpit_state }}/secrets/entitlement:/run/secrets/entitlement:ro'
+    ports:
+      - '127.0.0.1:{{ tools_mailpit_gate_port }}:19443/tcp'
