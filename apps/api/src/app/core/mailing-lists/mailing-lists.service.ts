@@ -542,7 +542,9 @@ export class MailingListsService {
           }))
           .sort((left, right) => (left.role === right.role ? 0 : left.role === 'team' ? -1 : 1)),
       }))
-      .filter((node) => node.lists.length > 0)
+      // Toutes les commissions figurent dans l'annuaire, meme sans liste : une sous-commission
+      // creee a la main n'en a aucune tant qu'on ne l'a pas provisionnee, et la filtrer la
+      // faisait disparaitre de l'arbre (constat d'Emmanuel le 1/1/2027 a 23:48).
       .sort((left, right) => left.name.localeCompare(right.name, 'fr'));
     return { ready: namespace.ready, domain: namespace.domain, nodes };
   }
