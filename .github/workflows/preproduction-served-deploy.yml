@@ -23,11 +23,11 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ghcr.io/manudss/intranet-allegria-2027-preproduction
+  IMAGE: ghcr.io/manudss/${{ github.event.repository.name == 'alegria-2027-relais' && 'alegria-2027-relais' || 'intranet-allegria-2027' }}-preproduction
 
 jobs:
   build:
-    if: github.repository == 'manudss/intranet-allegria-2027' && github.ref == 'refs/heads/main'
+    if: (github.repository == 'manudss/intranet-allegria-2027' || github.repository == 'manudss/alegria-2027-relais') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -83,7 +83,7 @@ jobs:
           docker logout ghcr.io
 
   deploy:
-    if: github.repository == 'manudss/intranet-allegria-2027' && github.ref == 'refs/heads/main'
+    if: (github.repository == 'manudss/intranet-allegria-2027' || github.repository == 'manudss/alegria-2027-relais') && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 25
