@@ -30,7 +30,7 @@ concurrency:
 jobs:
   deploy:
     if: >-
-      github.repository == 'manudss/intranet-allegria-2027' &&
+      (github.repository == 'manudss/intranet-allegria-2027' || github.repository == 'manudss/alegria-2027-relais') &&
       github.event.workflow_run.event == 'workflow_run' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.conclusion == 'success'
@@ -61,8 +61,8 @@ jobs:
           image=$(jq -r '.images.runtime.ref' "$RUNNER_TEMP/receipt/receipt.json")
           migration=$(jq -r '.images.migration.ref' "$RUNNER_TEMP/receipt/receipt.json")
           sha=$(jq -r '.source_sha' "$RUNNER_TEMP/receipt/receipt.json")
-          printf '%s' "$image" | grep -Eq '^ghcr[.]io/manudss/intranet-allegria-2027-preproduction@sha256:[0-9a-f]{64}$'
-          printf '%s' "$migration" | grep -Eq '^ghcr[.]io/manudss/intranet-allegria-2027-preproduction@sha256:[0-9a-f]{64}$'
+          printf '%s' "$image" | grep -Eq '^ghcr[.]io/manudss/(intranet-allegria-2027|alegria-2027-relais)-preproduction@sha256:[0-9a-f]{64}$'
+          printf '%s' "$migration" | grep -Eq '^ghcr[.]io/manudss/(intranet-allegria-2027|alegria-2027-relais)-preproduction@sha256:[0-9a-f]{64}$'
           printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'
           {
             echo "IMAGE=$image"
