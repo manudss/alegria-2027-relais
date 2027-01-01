@@ -1,0 +1,85 @@
+---
+# Pose les variables ALEGRIA_JITSI_* dans le runtime.env de production.
+#
+# Le drapeau ALEGRIA_JITSI_SSO_ENABLED reste a false par defaut : les endpoints
+# de visio repondent 404 tant que la pile Jitsi n est pas passee en
+# authentification par jeton. Aucun redemarrage ici : les variables prennent
+# effet au prochain demarrage du conteneur, et la bascule du drapeau est une
+# decision separee, prise avec la pile (voir tools-visio-jwt.md).
+#
+# Le secret est le meme des deux cotes : JWT_APP_SECRET pour Prosody,
+# ALEGRIA_JITSI_APP_SECRET pour l API. Il ne doit jamais transiter par le depot.
+#
+# Variables attendues (fichier passe avec -e @...):
+#   alegria_jitsi_sso_enabled, alegria_jitsi_domain, alegria_jitsi_jwt_subject,
+#   alegria_jitsi_app_id, alegria_jitsi_audience, alegria_jitsi_app_secret,
+#   alegria_jitsi_invitation_secret (facultatif)
+- name: Variables API pour la visio
+  hosts: alegria
+  gather_facts: false
+  become: true
+  vars:
+    alegria_prod_root: /opt/alegria-production-neon
+    alegria_prod_runtime_env: '{{ alegria_prod_root }}/runtime.env'
+  tasks:
+    - name: Refuser d ecrire sans confirmation explicite
+      ansible.builtin.assert:
+        that:
+          - tools_visio_write_confirmed | default(false) | bool
+        fail_msg: "Passer -e tools_visio_write_confirmed=true pour ecrire reellement."
+        quiet: true
+
+    - name: Refuser une variable manquante ou mal formee
+      ansible.builtin.assert:
+        that:
+          - alegria_jitsi_domain is match('^[a-z0-9.-]+\.[a-z]{2,}$')
+          - alegria_jitsi_jwt_subject is match('^[a-z0-9.-]+\.[a-z]{2,}$')
+          - alegria_jitsi_app_id is match('^[A-Za-z0-9_.-]{1,128}$')
+          - alegria_jitsi_audience is match('^[A-Za-z0-9_.-]{1,128}$')
+          - alegria_jitsi_app_secret | length >= 32
+        fail_msg: "Domaine, sujet, identifiant, audience et secret doivent etre fournis et bien formes."
+        quiet: true
+
+    - name: Refuser un secret d invitation identique au secret de signature
+      ansible.builtin.assert:
+        that:
+          - alegria_jitsi_invitation_secret | default('') != alegria_jitsi_app_secret
+        fail_msg: "Le secret d invitation doit differer du secret de signature."
+        quiet: true
+
+    - name: Sauvegarder le runtime.env
+      ansible.builtin.copy:
+        src: '{{ alegria_prod_runtime_env }}'
+        dest: '{{ alegria_prod_runtime_env }}.avant-visio-{{ ansible_date_time.iso8601_basic_short | default("bak") }}'
+        remote_src: true
+        mode: '0600'
+      check_mode: false
+
+    - name: Poser le bloc visio
+      ansible.builtin.blockinfile:
+        path: '{{ alegria_prod_runtime_env }}'
+        marker: '# {mark} ALEGRIA JITSI SSO'
+        block: |
+          ALEGRIA_JITSI_SSO_ENABLED={{ alegria_jitsi_sso_enabled }}
+          ALEGRIA_JITSI_DOMAIN={{ alegria_jitsi_domain }}
+          ALEGRIA_JITSI_JWT_SUBJECT={{ alegria_jitsi_jwt_subject }}
+          ALEGRIA_JITSI_APP_ID={{ alegria_jitsi_app_id }}
+          ALEGRIA_JITSI_AUDIENCE={{ alegria_jitsi_audience }}
+          ALEGRIA_JITSI_APP_SECRET={{ alegria_jitsi_app_secret }}
+          ALEGRIA_JITSI_INVITATION_SECRET={{ alegria_jitsi_invitation_secret | default('') }}
+        mode: '0600'
+      no_log: true
+
+    - name: Verifier la presence des cles sans afficher les valeurs
+      ansible.builtin.shell:
+        cmd: grep -c '^ALEGRIA_JITSI_' {{ alegria_prod_runtime_env }}
+      register: visio_keys
+      changed_when: false
+      check_mode: false
+
+    - name: Dire l etat
+      ansible.builtin.debug:
+        msg:
+          - "cles ALEGRIA_JITSI_ posees : {{ visio_keys.stdout }}"
+          - "drapeau : {{ alegria_jitsi_sso_enabled }} (aucun redemarrage ici)"
+          - "secret de signature : {{ 'identique cote pile (JWT_APP_SECRET)' }}"
