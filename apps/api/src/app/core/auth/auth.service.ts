@@ -2,7 +2,7 @@ import { Injectable, Logger, NotFoundException, ServiceUnavailableException, Una
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User, UserRole } from '../entities';
-import { NeonAuth, authMailEnabled, managedIssuer, neonConfig, neonCookie, siblingMobileOrigin, validMailValue, type NeonIdentity } from './neon-auth';
+import { NeonAuth, authMailEnabled, authMailLiveProduction, managedIssuer, neonConfig, neonCookie, siblingMobileOrigin, validMailValue, type NeonIdentity } from './neon-auth';
 import { MagicMailAttempt, newMagicAttempt, type MailSurface } from './magic-mail-attempt';
 import { googleEnabled, googleLinkVerifiedEmail } from './auth-social';
 import { emailVerificationEnabled } from './auth-verification';
@@ -73,7 +73,9 @@ export class AuthService {
     // Keep the response shape the same for fictitious addresses whether linked or not.
     const attempt = kind === 'magic' ? newMagicAttempt() : null;
     const acknowledgement = attempt ? [attempt.cookie] : [];
-    if (!email.endsWith('@test.alegria2027.fr')) return acknowledgement;
+    // En production servie, le courriel part vers de vrais benevoles : la
+    // restriction aux adresses de recette ne s'applique qu'ailleurs.
+    if (!authMailLiveProduction() && !email.endsWith('@test.alegria2027.fr')) return acknowledgement;
     const account = await this.users.findOneBy({ email, isActive: true });
     if (!account?.neonAuthId) return acknowledgement;
     const origin = this.surfaceOrigin(surface);
