@@ -23,7 +23,7 @@ jobs:
     steps:
       - name: Wait for green CI on this exact prod SHA before publishing anything
         id: exact
-        if: github.event_name == 'push' && github.repository == 'manudss/intranet-allegria-2027' && github.ref == 'refs/heads/prod'
+        if: github.event_name == 'push' && contains(fromJSON('["manudss/intranet-allegria-2027","manudss/alegria-2027-relais"]'), github.repository) && github.ref == 'refs/heads/prod'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

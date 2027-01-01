@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   from-main:
-    if: github.repository == 'manudss/intranet-allegria-2027'
+    if: contains(fromJSON('["manudss/intranet-allegria-2027","manudss/alegria-2027-relais"]'), github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 4
     steps:
