@@ -18,6 +18,7 @@ import {
 } from '../../services/api.services';
 import { SHARED_IMPORTS } from '../../shared/shared-imports';
 import { DataTableColumn } from '../../shared/data-table';
+import { SelectFieldComponent, SelectOption } from '../../shared/select-field.component';
 import { MarkdownEditorComponent } from '../../shared/rich-text/markdown-editor.component';
 import { RichTextComponent } from '../../shared/rich-text/rich-text.component';
 
@@ -80,7 +81,7 @@ const blank = (): VolunteerTeamPayload => ({
 @Component({
   selector: 'app-volunteer-teams',
   standalone: true,
-  imports: [RichTextComponent, MarkdownEditorComponent, ...SHARED_IMPORTS],
+  imports: [RichTextComponent, MarkdownEditorComponent, SelectFieldComponent, ...SHARED_IMPORTS],
   templateUrl: './volunteer-teams.html',
   styleUrls: ['../../shared/crud.scss'],
   styles: `
@@ -220,6 +221,37 @@ export class VolunteerTeamsPage implements OnInit {
   newMemberId = signal<number | null>(null);
   newMemberRole = signal<'Membre' | 'Responsable'>('Membre');
 
+  /** Listes deroulantes Taiga UI : aucun select natif dans cet ecran. */
+  readonly roleOptions: readonly SelectOption<string>[] = [
+    { value: 'Membre', label: 'Membre' },
+    { value: 'Responsable', label: 'Responsable' },
+  ];
+  readonly kindOptions: readonly SelectOption<VolunteerTeamKind | 'HORS'>[] = [
+    { value: 'HORS', label: 'Hors organigramme' },
+    ...(Object.keys(KIND_LABELS) as VolunteerTeamKind[]).map((kind) => ({
+      value: kind,
+      label: KIND_LABELS[kind],
+    })),
+  ];
+  /** Roles d'une personne : la valeur en place reste visible meme si elle sort du vocabulaire connu. */
+  roleOptionsFor(member: VolunteerTeamMember): readonly SelectOption<string>[] {
+    const current = member.role ?? 'Membre';
+    return this.roleOptions.some((option) => option.value === current)
+      ? this.roleOptions
+      : [{ value: current, label: current }, ...this.roleOptions];
+  }
+  /** Personnes proposees a l'ajout, dans la liste Taiga. */
+  readonly candidateOptions = computed<readonly SelectOption<number>[]>(() =>
+    this.candidates().map((volunteer) => ({
+      value: volunteer.id,
+      label: `${volunteer.lastName} ${volunteer.firstName}`,
+    })),
+  );
+  /** Commissions et sous-commissions de rattachement possibles. */
+  readonly parentSelectOptions = computed<readonly SelectOption<number>[]>(() =>
+    this.parentOptions().map((option) => ({ value: option.id, label: option.name })),
+  );
+
   setDescription(value: string): void {
     this.model.update((m) => ({ ...m, description: value }));
   }
@@ -341,17 +373,17 @@ export class VolunteerTeamsPage implements OnInit {
     this.mode.set('edit');
   }
 
-  setKind(value: string): void {
+  setKind(value: VolunteerTeamKind | 'HORS' | null): void {
     // Changer de place remet le parent a zero : une commission n'en porte pas.
     this.model.update((m) => ({
       ...m,
-      organizationKind: value ? (value as VolunteerTeamKind) : null,
+      organizationKind: !value || value === 'HORS' ? null : value,
       parentTeamId: null,
     }));
   }
 
-  setParent(value: string): void {
-    this.model.update((m) => ({ ...m, parentTeamId: value ? Number(value) : null }));
+  setParent(value: number | null): void {
+    this.model.update((m) => ({ ...m, parentTeamId: value || null }));
   }
 
   save(): void {

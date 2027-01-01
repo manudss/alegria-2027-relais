@@ -57,16 +57,14 @@
           {{ member.name }}
           @if (!member.isCurrent) { <em>(période terminée)</em> }
         </span>
-        <select
+        <app-select-field
           class="role"
+          label="Rôle"
+          testId="role-membre"
+          [options]="roleOptionsFor(member)"
           [value]="member.role ?? 'Membre'"
-          (change)="setMemberRole(member, $any($event.target).value)"
-          [attr.aria-label]="'Rôle de ' + member.name"
-        >
-          <option [value]="member.role ?? 'Membre'">{{ member.role ?? 'Membre' }}</option>
-          @if (!member.isResponsable) { <option value="Responsable">Responsable</option> }
-          @if (member.isResponsable) { <option value="Membre">Membre</option> }
-        </select>
+          (valueChange)="$event && setMemberRole(member, $event)"
+        />
         <button tuiButton appearance="flat" size="xs" (click)="removeMember(member)">Retirer</button>
       </li>
       }
@@ -84,25 +82,22 @@
           (focus)="openMemberPicker()"
         />
       </tui-textfield>
-      <label class="field-block">
-        <span class="field-label">Personne</span>
-        <select
-          [value]="newMemberId() ?? ''"
-          (change)="newMemberId.set($any($event.target).value ? +$any($event.target).value : null)"
-        >
-          <option value="">Choisir…</option>
-          @for (volunteer of candidates(); track volunteer.id) {
-          <option [value]="volunteer.id">{{ volunteer.lastName }} {{ volunteer.firstName }}</option>
-          }
-        </select>
-      </label>
-      <label class="field-block">
-        <span class="field-label">Rôle</span>
-        <select [value]="newMemberRole()" (change)="newMemberRole.set($any($event.target).value)">
-          <option value="Membre">Membre</option>
-          <option value="Responsable">Responsable</option>
-        </select>
-      </label>
+      <app-select-field
+        label="Personne"
+        icon="@tui.user"
+        testId="personne-a-ajouter"
+        placeholder="Choisir…"
+        [options]="candidateOptions()"
+        [value]="newMemberId() ?? 0"
+        (valueChange)="newMemberId.set($event || null)"
+      />
+      <app-select-field
+        label="Rôle"
+        testId="role-a-ajouter"
+        [options]="roleOptions"
+        [value]="newMemberRole()"
+        (valueChange)="$event && newMemberRole.set($event)"
+      />
       <button tuiButton [disabled]="!newMemberId()" (click)="addMember()">Ajouter</button>
     </div>
   </section>
@@ -118,34 +113,24 @@
       <label for="code-2" tuiLabel>Code</label
       ><input tuiInput [formField]="teamForm.code" id="code-2" />
     </tui-textfield>
-    <label class="field-block">
-      <span class="field-label">Place dans l'organigramme</span>
-      <select
-        [value]="model().organizationKind ?? ''"
-        (change)="setKind($any($event.target).value)"
-        aria-label="Place dans l'organigramme"
-      >
-        <option value="">Hors organigramme</option>
-        <option value="COMMISSION">Commission</option>
-        <option value="SUB_COMMISSION">Sous-commission</option>
-        <option value="TEAM">Équipe Jour J</option>
-        <option value="COPIL">COPIL</option>
-      </select>
-    </label>
+    <app-select-field
+      label="Place dans l'organigramme"
+      icon="@tui.sitemap"
+      testId="place-organigramme"
+      [options]="kindOptions"
+      [value]="model().organizationKind ?? 'HORS'"
+      (valueChange)="setKind($event)"
+    />
     @if (needsParent()) {
-    <label class="field-block">
-      <span class="field-label">Commission de rattachement</span>
-      <select
-        [value]="model().parentTeamId ?? ''"
-        (change)="setParent($any($event.target).value)"
-        aria-label="Commission de rattachement"
-      >
-        <option value="">Choisir…</option>
-        @for (option of parentOptions(); track option.id) {
-        <option [value]="option.id">{{ option.name }}</option>
-        }
-      </select>
-    </label>
+    <app-select-field
+      label="Commission de rattachement"
+      icon="@tui.network"
+      testId="commission-rattachement"
+      placeholder="Choisir…"
+      [options]="parentSelectOptions()"
+      [value]="model().parentTeamId ?? 0"
+      (valueChange)="setParent($event || null)"
+    />
     }
     <label class="check"> <input type="checkbox" [formField]="teamForm.isActive" /> Active </label>
     } @else {
