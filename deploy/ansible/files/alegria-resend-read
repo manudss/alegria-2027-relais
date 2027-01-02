@@ -15,6 +15,15 @@ API = 'https://api.resend.com/emails'
 
 
 def api_key():
+    """Cle fournie par l appelant, sinon celle du fichier d environnement."""
+    if len(sys.argv) > 2:
+        try:
+            with open(sys.argv[2], encoding='utf-8') as stream:
+                value = stream.read().strip()
+            if value:
+                return value
+        except OSError as exc:
+            print('fichier de cle illisible : ' + str(exc))
     try:
         with open(ENV_FILE, encoding='utf-8') as stream:
             for line in stream:
