@@ -1,5 +1,5 @@
 ---
-# Etat du fournisseur OAuth de la production, en lecture seule.
+# Etat du fournisseur OAuth de la production, et emission du secret de la passerelle Mailpit.
 #
 # Sert a preparer le branchement de Mailpit sur le SSO : la passerelle a besoin
 # d'un client OAuth confidentiel sur la branche de production. Ce bouton lit
@@ -8,6 +8,12 @@
 name: "Alegria : etat du fournisseur OAuth de la production"
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "state = lire l etat (aucune ecriture) ; secret = emettre un secret pour la passerelle et l ecrire sur l hote"
+        type: choice
+        options: [state, secret]
+        default: state
 permissions: {}
 concurrency:
   group: alegria-tools-mailpit-oauth
@@ -88,7 +94,15 @@ jobs:
           echo "$RUNNER_TEMP/ansible/bin" >> "$GITHUB_PATH"
 
       - name: Lire l etat du fournisseur OAuth de la production
+        env:
+          MODE: ${{ inputs.mode }}
         run: |
           set -euo pipefail
-          ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" \
-            deploy/ansible/tools-mailpit-oauth-state.yml
+          if [ "$MODE" = "secret" ]; then
+            ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" \
+              deploy/ansible/tools-mailpit-oauth-secret.yml \
+              -e alegria_mailpit_write_confirmed=true
+          else
+            ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" \
+              deploy/ansible/tools-mailpit-oauth-state.yml
+          fi
