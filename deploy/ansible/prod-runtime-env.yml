@@ -35,6 +35,10 @@
       NEON_API_KEY: NEON_MONITORING_API_KEY
       NEON_PROJECT_ID: NEON_MONITORING_PROJECT_ID
       NEON_ENDPOINT_ID: NEON_MONITORING_ENDPOINT_ID
+      FAMILY_RESEND_API_KEY: ALEGRIA_FAMILY_RESEND_KEY
+      FAMILY_HEALTH_ENCRYPTION_KEY: ALEGRIA_FAMILY_HEALTH_KEY
+    # Les cinq cles ecrites par ce playbook, dans l'ordre du fichier.
+    alegria_runtime_env_keys: 'NEON_API_KEY|NEON_PROJECT_ID|NEON_ENDPOINT_ID|FAMILY_RESEND_API_KEY|FAMILY_HEALTH_ENCRYPTION_KEY'
   tasks:
     - name: Refuser un etat inconnu
       ansible.builtin.assert:
@@ -49,11 +53,15 @@
           - lookup('env', 'NEON_MONITORING_API_KEY') is match('^[A-Za-z0-9_-]{20,200}$')
           - lookup('env', 'NEON_MONITORING_PROJECT_ID') is match('^[a-z0-9-]{4,64}$')
           - lookup('env', 'NEON_MONITORING_ENDPOINT_ID') is match('^ep-[a-z0-9-]{4,64}$')
+          - lookup('env', 'ALEGRIA_FAMILY_RESEND_KEY') is match('^[A-Za-z0-9_-]{20,200}$')
+          - lookup('env', 'ALEGRIA_FAMILY_HEALTH_KEY') is match('^[A-Za-z0-9+/]{43}=$')
         fail_msg: >-
-          Refus : NEON_MONITORING_API_KEY, NEON_MONITORING_PROJECT_ID et
-          NEON_MONITORING_ENDPOINT_ID doivent etre fournis dans l'environnement,
+          Refus : NEON_MONITORING_API_KEY, NEON_MONITORING_PROJECT_ID,
+          NEON_MONITORING_ENDPOINT_ID, ALEGRIA_FAMILY_RESEND_KEY et
+          ALEGRIA_FAMILY_HEALTH_KEY doivent etre fournis dans l'environnement,
           sans espace ni retour a la ligne. Ce sont les valeurs du compte Neon de
-          production, pas celles de la CI.
+          production et les deux cles de l'espace famille, jamais celles de la CI.
+          La cle de sante est la representation base64 d'exactement 32 octets.
         quiet: true
 
     - name: Verifier le fichier d'environnement du runtime
@@ -89,15 +97,15 @@
 
     - name: Relever les cles deja presentes (noms seulement)
       ansible.builtin.shell: >-
-        grep -cE '^(NEON_API_KEY|NEON_PROJECT_ID|NEON_ENDPOINT_ID)=' {{ alegria_runtime_env_path }} || true
+        grep -cE '^({{ alegria_runtime_env_keys }})=' {{ alegria_runtime_env_path }} || true
       register: alegria_runtime_env_present
       changed_when: false
 
-    - name: Afficher l etat des cles Neon
+    - name: Afficher l etat des cles du runtime
       ansible.builtin.debug:
         msg: >-
-          cles Neon deja presentes dans runtime.env :
-          {{ alegria_runtime_env_present.stdout | trim }} / 3
+          cles du runtime deja presentes dans runtime.env :
+          {{ alegria_runtime_env_present.stdout | trim }} / 5
 
     # Le journal d'activite Neon est monte depuis l'hote (voir le compose rendu
     # par prod-slot-start.yml). Sans ce repertoire, le fichier resterait dans le
@@ -111,7 +119,7 @@
         mode: '0750'
       when: alegria_runtime_env_state == 'apply'
 
-    - name: Ecrire les trois variables Neon
+    - name: Ecrire les cinq variables du runtime
       ansible.builtin.lineinfile:
         path: '{{ alegria_runtime_env_path }}'
         regexp: '^{{ item.key }}='
@@ -127,18 +135,18 @@
     - name: Verifier le fichier apres ecriture
       when: alegria_runtime_env_state in ['apply', 'verify']
       block:
-        - name: Relever les cles Neon apres ecriture
+        - name: Relever les cles du runtime apres ecriture
           ansible.builtin.shell: >-
-            grep -cE '^(NEON_API_KEY|NEON_PROJECT_ID|NEON_ENDPOINT_ID)=' {{ alegria_runtime_env_path }} || true
+            grep -cE '^({{ alegria_runtime_env_keys }})=' {{ alegria_runtime_env_path }} || true
           register: alegria_runtime_env_after
           changed_when: false
 
-        - name: Refuser un fichier sans les trois cles
+        - name: Refuser un fichier sans les cinq cles
           ansible.builtin.assert:
             that:
-              - alegria_runtime_env_after.stdout | trim | int == 3
+              - alegria_runtime_env_after.stdout | trim | int == 5
             fail_msg: >-
-              Les trois cles Neon ne sont pas toutes presentes dans runtime.env.
+              Les cinq cles ne sont pas toutes presentes dans runtime.env.
             quiet: true
 
         - name: Relever les cles en double
