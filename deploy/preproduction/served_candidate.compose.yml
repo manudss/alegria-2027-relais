@@ -56,7 +56,8 @@ services:
       NEON_AUTH_EMAIL_LINKS_MODE: 'capture'
       OVH_MANAGED_VOLUNTEER_PROVISION: v1
       PREPROD_DISABLE_EXTERNAL_MAP_SERVICES: 'true'
-      FAMILY_HEALTH_DEMO_OPEN: ''
+      # Rodage : dossier de sante fictif ouvert en preprod aussi (decision du 2 janvier).
+      FAMILY_HEALTH_DEMO_OPEN: 'fictional-only'
       FAMILY_MAIL_PROVIDER: ${FAMILY_MAIL_PROVIDER:-smtp}
       FAMILY_SMTP_HOST: ${FAMILY_SMTP_HOST:-172.30.0.1}
       FAMILY_SMTP_PORT: ${FAMILY_SMTP_PORT:-25}
