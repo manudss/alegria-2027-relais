@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "check = valide sans hote ; apply = ecrit les trois variables ; verify = controle le fichier"
+        description: "check = valide sans hote ; apply = ecrit les cinq variables ; verify = controle le fichier"
         type: choice
         options: [check, apply, verify]
         default: check
@@ -43,6 +43,8 @@ jobs:
       NEON_MONITORING_API_KEY: ${{ secrets.NEON_MONITORING_API_KEY }}
       NEON_MONITORING_PROJECT_ID: ${{ vars.NEON_MONITORING_PROJECT_ID }}
       NEON_MONITORING_ENDPOINT_ID: ${{ vars.NEON_MONITORING_ENDPOINT_ID }}
+      ALEGRIA_FAMILY_RESEND_KEY: ${{ secrets.ALEGRIA_FAMILY_RESEND_KEY }}
+      ALEGRIA_FAMILY_HEALTH_KEY: ${{ secrets.ALEGRIA_FAMILY_HEALTH_KEY }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:
