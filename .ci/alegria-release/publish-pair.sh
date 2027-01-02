@@ -2,7 +2,12 @@
 set -euo pipefail
 umask 077
 out=${1:?}
-[[ "$IMAGE" == ghcr.io/manudss/intranet-allegria-2027-preproduction ]]
+# Le depot d'origine et le relais publient la meme paire, chacun dans son paquet :
+# le nom du paquet suit le depot qui construit, comme pour les workflows.
+case "$IMAGE" in
+  ghcr.io/manudss/intranet-alegria-2027-preproduction|ghcr.io/manudss/alegria-2027-relais-preproduction) ;;
+  *) echo "Paquet d images hors des depots autorises : $IMAGE" >&2; exit 1 ;;
+esac
 [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_RUN_ID" =~ ^[1-9][0-9]*$ && "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
 [[ $(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha) == "$GITHUB_SHA" ]]
 cred=$(mktemp -d "$RUNNER_TEMP/regcred.XXXXXXXX")

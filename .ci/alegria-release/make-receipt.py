@@ -6,7 +6,10 @@ import re
 import sys
 from pathlib import Path
 
-REPO='manudss/intranet-allegria-2027'
+# Le depot d'origine et le relais publient la meme paire d'images, chacun sous son nom :
+# le paquet et l'identite du recu suivent le depot qui construit, comme pour les workflows.
+ALLOWED=('manudss/intranet-alegria-2027','manudss/alegria-2027-relais')
+REPO=os.environ.get('GITHUB_REPOSITORY','')
 REF='refs/heads/main'
 ENV='preproduction'
 REGISTRY='ghcr.io/'+REPO+'-preproduction'
@@ -18,7 +21,7 @@ def expect(ok):
         raise ValueError('unsafe release input')
 
 def make(sizing, env):
-    expect(env['GITHUB_REPOSITORY']==REPO and env['GITHUB_REF']==REF and env['RUNNER_ENVIRONMENT']=='github-hosted')
+    expect(REPO in ALLOWED and env['GITHUB_REF']==REF and env['RUNNER_ENVIRONMENT']=='github-hosted')
     sha,tree,wf=(env[k] for k in ('RELEASE_SHA','RELEASE_TREE','GITHUB_WORKFLOW_SHA'))
     expect(all(re.fullmatch(SHA,h) for h in (sha,tree,wf)))
     expect(re.fullmatch(r'[1-9][0-9]*',env['GITHUB_RUN_ID']) and re.fullmatch(r'[1-9][0-9]*',env['GITHUB_RUN_ATTEMPT']))

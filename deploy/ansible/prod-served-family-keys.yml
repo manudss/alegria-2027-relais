@@ -1,0 +1,112 @@
+---
+# Pose les deux cles de l'espace famille dans le runtime.env de la production.
+#
+# La production n'avait aucun transport de courriel pour l'espace famille (le
+# code refusait donc d'envoyer les codes d'inscription) et le dossier de sante
+# fictif etait ferme. Ce playbook ecrit les deux valeurs que l'application lit :
+# FAMILY_RESEND_API_KEY (envoi reel, domaine alegria2027.fr verifie) et
+# FAMILY_HEALTH_ENCRYPTION_KEY (32 octets en base64, seule forme acceptee par le
+# service de sante).
+#
+# Il ne redemarre rien : les variables seront lues au prochain demarrage du slot
+# servi. La valeur n'est jamais affichee : elle arrive par l'environnement du
+# processus Ansible et l'ecriture est en no_log.
+- name: Poser les cles de l espace famille du runtime de production
+  hosts: alegria
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  serial: 1
+  vars:
+    alegria_prod_root: /opt/alegria-production-neon
+    alegria_runtime_env: '{{ alegria_prod_root }}/runtime.env'
+    # nom dans runtime.env -> nom de l'entree cote Ansible
+    alegria_family_keys:
+      FAMILY_RESEND_API_KEY: ALEGRIA_FAMILY_RESEND_KEY
+      FAMILY_HEALTH_ENCRYPTION_KEY: ALEGRIA_FAMILY_HEALTH_KEY
+      # Le compose du slot en service a ete rendu avant ces reglages : il ne porte
+      # ni le transport ni l'expediteur. On les pose donc dans runtime.env, ou
+      # l'application les lit de toute facon.
+      FAMILY_MAIL_PROVIDER: ALEGRIA_FAMILY_MAIL_PROVIDER
+      FAMILY_MAIL_FROM: ALEGRIA_FAMILY_MAIL_FROM
+  tasks:
+    - name: Refuser un chemin inattendu
+      ansible.builtin.assert:
+        that:
+          - alegria_runtime_env is string
+          - alegria_runtime_env is search('^/opt/alegria-production-neon/runtime[.]env$')
+        fail_msg: 'Refus : runtime.env de la production servie attendu.'
+        quiet: true
+
+    - name: Refuser une entree absente ou mal formee
+      ansible.builtin.assert:
+        that:
+          - lookup('env', 'ALEGRIA_FAMILY_RESEND_KEY') is match('^[A-Za-z0-9_-]{20,200}$')
+          - lookup('env', 'ALEGRIA_FAMILY_HEALTH_KEY') is match('^[A-Za-z0-9+/]{43}=$')
+          - lookup('env', 'ALEGRIA_FAMILY_MAIL_PROVIDER') in ['resend', 'smtp']
+          - lookup('env', 'ALEGRIA_FAMILY_MAIL_FROM') is match('^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$')
+        fail_msg: >-
+          Refus : ALEGRIA_FAMILY_RESEND_KEY et ALEGRIA_FAMILY_HEALTH_KEY doivent
+          etre fournies dans l'environnement. La cle de sante est la
+          representation base64 d'exactement 32 octets.
+        quiet: true
+
+    - name: Verifier que la cible est bien la pile servie
+      ansible.builtin.stat:
+        path: '{{ alegria_prod_root }}/.release-current'
+      register: alegria_prod_release
+
+    - name: Refuser une pile qui n est pas celle servie
+      ansible.builtin.assert:
+        that:
+          - alegria_prod_release.stat.exists
+        fail_msg: 'Refus : {{ alegria_prod_root }} n a pas de recu .release-current.'
+        quiet: true
+
+    - name: Exiger le runtime.env existant et protege
+      ansible.builtin.stat:
+        path: '{{ alegria_runtime_env }}'
+      register: alegria_runtime_env_stat
+      failed_when: not alegria_runtime_env_stat.stat.exists
+
+    - name: Refuser un fichier mal protege
+      ansible.builtin.assert:
+        that:
+          - alegria_runtime_env_stat.stat.isreg
+          - alegria_runtime_env_stat.stat.pw_name == 'root'
+          - alegria_runtime_env_stat.stat.mode == '0600'
+        fail_msg: 'Refus : {{ alegria_runtime_env }} doit appartenir a root et etre en mode 600.'
+        quiet: true
+
+    - name: Sauvegarder avant toute modification
+      ansible.builtin.copy:
+        src: '{{ alegria_runtime_env }}'
+        dest: '{{ alegria_runtime_env }}.bak-{{ lookup("pipe", "date +%Y%m%d%H%M%S") }}'
+        remote_src: true
+        mode: '0600'
+        force: false
+
+    - name: Ecrire les reglages de l espace famille
+      ansible.builtin.lineinfile:
+        path: '{{ alegria_runtime_env }}'
+        regexp: '^{{ item.key }}=.*$'
+        line: '{{ item.key }}={{ lookup("env", item.value) }}'
+        mode: '0600'
+        backup: false
+      loop: "{{ alegria_family_keys | dict2items }}"
+      loop_control:
+        label: '{{ item.key }}'
+      no_log: true
+
+    - name: Controler la presence des quatre reglages
+      ansible.builtin.shell: >-
+        grep -cE '^(FAMILY_RESEND_API_KEY|FAMILY_HEALTH_ENCRYPTION_KEY|FAMILY_MAIL_PROVIDER|FAMILY_MAIL_FROM)=' {{ alegria_runtime_env }} || true
+      register: alegria_family_after
+      changed_when: false
+      failed_when: alegria_family_after.stdout | trim | int != 4
+
+    - name: Rapporter sans les valeurs
+      ansible.builtin.debug:
+        msg: >-
+          Les quatre reglages de l espace famille sont poses dans {{ alegria_runtime_env }}.
+          Aucun conteneur relance : elles seront lues au prochain demarrage du slot servi.

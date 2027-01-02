@@ -34,6 +34,13 @@ export const appRoutes: Route[] = [
     loadComponent: () => import('./features/auth/login').then((m) => m.LoginComponent),
   },
   {
+    // Page publique : le benevole arrive du courriel avec un jeton a usage unique.
+    path: 'premiere-connexion',
+    title: 'Première connexion',
+    loadComponent: () =>
+      import('./features/first-access/first-access.page').then((m) => m.FirstAccessPage),
+  },
+  {
     path: '',
     component: Layout,
     canActivate: [dbAwakeGuard, authGuard],
@@ -52,6 +59,14 @@ export const appRoutes: Route[] = [
         path: 'accueil',
         title: 'Accueil',
         loadComponent: () => import('./pages/accueil').then((m) => m.Accueil),
+      },
+      {
+        path: 'modeles-courriel',
+        title: 'Modèles de courriel',
+        canActivate: [roleGuard],
+        data: { roles: ['ADMIN'] },
+        loadComponent: () =>
+          import('./features/mail-templates/mail-templates.page').then((m) => m.MailTemplatesPage),
       },
       {
         path: 'glossaire',
