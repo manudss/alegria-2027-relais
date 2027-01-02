@@ -1,0 +1,127 @@
+---
+# Que sont devenus les messages envoyes a une adresse donnee ?
+#
+# Lecture seule. Cherche le destinataire dans les journaux du serveur de courriel
+# de l hote (Postfix), et rapporte les lignes qui disent si le message a ete
+# accepte, remis, refuse ou differe. Sert a prouver une remise, ou a montrer ou
+# elle s est arretee.
+- name: Journaux de courriel pour un destinataire
+  hosts: alegria
+  gather_facts: false
+  become: true
+  vars:
+    alegria_mail_log_recipient: ''
+    alegria_mail_log_lines: 80
+  tasks:
+    - name: Refuser une recherche sans destinataire
+      ansible.builtin.assert:
+        that:
+          - alegria_mail_log_recipient | length > 3
+        fail_msg: 'Refus : indiquer le destinataire a chercher (alegria_mail_log_recipient).'
+        quiet: true
+
+    - name: Chercher le destinataire dans les journaux de Postfix
+      ansible.builtin.shell: |
+        set -uo pipefail
+        address='{{ alegria_mail_log_recipient }}'
+        total=0
+        # 1. Journaux de fichier, s il y en a.
+        for source in /var/log/mail.log /var/log/mail.log.1 /var/log/maillog; do
+          if [ -r "$source" ]; then
+            hits=$(grep -F "$address" "$source" 2>/dev/null | grep -v 'ansible-ansible' | tail -n '{{ alegria_mail_log_lines }}')
+            if [ -n "$hits" ]; then
+              total=$((total + $(printf '%s\n' "$hits" | wc -l)))
+              echo "=== $source"
+              printf '%s\n' "$hits"
+            fi
+          fi
+        done
+        # 2. Journal systeme, en visant les unites Postfix et en excluant la
+        #    ligne de cette commande elle-meme, qui contient l adresse cherchee.
+        journal=$(journalctl --no-pager --since 'today' 2>/dev/null \
+          | grep -iE 'postfix|opendkim|dovecot' \
+          | grep -F "$address" \
+          | grep -v 'ansible-ansible' \
+          | tail -n '{{ alegria_mail_log_lines }}' || true)
+        if [ -n "$journal" ]; then
+          total=$((total + $(printf '%s\n' "$journal" | wc -l)))
+          echo '=== journal systeme (postfix)'
+          printf '%s\n' "$journal"
+        fi
+        # 3. Etat de la file : un message encore en attente se voit ici.
+        if command -v postqueue >/dev/null 2>&1; then
+          echo '=== file d attente'
+          postqueue -p 2>/dev/null | grep -F "$address" || echo 'aucun message en attente pour cette adresse'
+        fi
+        echo "=== total de lignes trouvees : $total"
+        if [ "$total" = 0 ]; then
+          echo "aucune trace de $address dans les journaux de courriel de cet hote"
+        fi
+      register: alegria_mail_log
+      changed_when: false
+
+    - name: Chercher le destinataire dans la boite de test Mailpit
+      ansible.builtin.shell: |
+        set -uo pipefail
+        address='{{ alegria_mail_log_recipient }}'
+        found=0
+        # 1. L API de Mailpit, sur la boucle locale, si elle repond.
+        for port in 18085 18185 8025; do
+          if curl -sS --max-time 4 "http://127.0.0.1:$port/api/v1/messages?limit=500" -o /tmp/mailpit-messages.json 2>/dev/null; then
+            hits=$(python3 - /tmp/mailpit-messages.json "$address" <<'PY'
+        import json
+        import sys
+        try:
+            data = json.load(open(sys.argv[1], encoding='utf-8'))
+        except Exception:
+            sys.exit(0)
+        needle = sys.argv[2].lower()
+        for message in data.get('messages', []):
+            blob = json.dumps(message).lower()
+            if needle in blob:
+                print(json.dumps({k: message.get(k) for k in ('ID', 'Created', 'Subject', 'From', 'To')}, ensure_ascii=False))
+        PY
+        )
+            if [ -n "$hits" ]; then
+              found=1
+              echo "=== Mailpit (port $port)"
+              printf '%s\n' "$hits"
+            fi
+          fi
+        done
+        # 2. A defaut, la base de la boite de capture, en lecture seule.
+        for base in /var/lib/alegria-mailpit/data/capture.sqlite /var/lib/alegria-tools/mailpit/data/capture.sqlite; do
+          if [ -r "$base" ]; then
+            echo "=== base $base"
+            python3 - "$base" "$address" <<'PY'
+        import sqlite3
+        import sys
+        path, needle = sys.argv[1], sys.argv[2].lower()
+        try:
+            con = sqlite3.connect('file:' + path + '?mode=ro', uri=True)
+        except Exception as exc:
+            print('illisible : ' + str(exc))
+            raise SystemExit(0)
+        tables = [row[0] for row in con.execute("select name from sqlite_master where type='table'")]
+        print('tables : ' + ', '.join(tables))
+        for table in tables:
+            try:
+                columns = [row[1] for row in con.execute('pragma table_info(' + table + ')')]
+            except Exception:
+                continue
+            for row in con.execute('select * from ' + table + ' limit 500'):
+                blob = ' '.join(str(value) for value in row).lower()
+                if needle in blob:
+                    print(table + ' : ' + ' | '.join(str(value)[:120] for value in row))
+        PY
+          fi
+        done
+        if [ "$found" = 0 ]; then
+          echo "aucune trace de $address dans la boite de test Mailpit"
+        fi
+      register: alegria_mailpit_search
+      changed_when: false
+
+    - name: Rapporter ce que disent les journaux
+      ansible.builtin.debug:
+        msg: '{{ alegria_mail_log.stdout_lines | default([]) + (alegria_mailpit_search.stdout_lines | default([])) }}'

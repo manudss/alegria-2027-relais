@@ -19,7 +19,7 @@ on:
       mode:
         description: "check = lit l etat sans rien redemarrer ; reload = redemarre le slot servi pour relire runtime.env"
         type: choice
-        options: [check, reload]
+        options: [check, reload, health-demo]
         default: check
 permissions: {}
 concurrency:
@@ -105,7 +105,12 @@ jobs:
           MODE: ${{ inputs.mode }}
         run: |
           set -euo pipefail
-          if [ "$MODE" = "reload" ]; then
+          if [ "$MODE" = "health-demo" ]; then
+            ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" \
+              deploy/ansible/prod-served-slot-reload.yml \
+              -e alegria_prod_write_confirmed=true \
+              -e alegria_health_demo_value=fictional-only
+          elif [ "$MODE" = "reload" ]; then
             ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" \
               deploy/ansible/prod-served-slot-reload.yml \
               -e alegria_prod_write_confirmed=true
