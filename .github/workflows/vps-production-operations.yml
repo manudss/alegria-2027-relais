@@ -22,7 +22,7 @@ on:
       operation:
         description: "L'opération à exécuter."
         type: choice
-        options: [status, deploy, rollback]
+        options: [status, deploy, rollback, rehearse]
         default: status
         required: true
       branch:
@@ -70,8 +70,8 @@ jobs:
         run: |
           set -eu
           case "$OPERATION" in
-            status|deploy|rollback) ;;
-            *) echo "Refus : operation attendue parmi status, deploy, rollback (recu: $OPERATION)." >&2; exit 1 ;;
+            status|deploy|rollback|rehearse) ;;
+            *) echo "Refus : operation attendue parmi status, deploy, rollback, rehearse (recu: $OPERATION)." >&2; exit 1 ;;
           esac
           case "$BRANCH" in
             prod|main) ;;
@@ -193,6 +193,22 @@ jobs:
           ansible-playbook -i "$INVENTORY" deploy/ansible/prod-slot-verify.yml -e alegria_prod_slot=b
           ansible alegria -i "$INVENTORY" -b -m ansible.builtin.shell \
             -a "grep -oE '127[.]0[.]0[.]1:1809[01]' /etc/caddy/alegria-production-neon.caddy | sort -u"
+
+      - name: Repetition a blanc du cycle complet (aucune ecriture, aucune bascule)
+        if: inputs.operation == 'rehearse'
+        run: |
+          set -eu
+          INVENTORY="$RUNNER_TEMP/ssh/inventory.json"
+          test -n "${ACTIVE_RUNTIME:-}" -a -n "${ACTIVE_MIGRATION:-}"
+          echo "repetition sur le slot en attente ($TARGET_SLOT) avec les images du slot servi ($ACTIVE_SLOT)"
+          ansible-playbook -i "$INVENTORY" deploy/ansible/prod-release.yml --check \
+            -e "alegria_prod_slot=$TARGET_SLOT" \
+            -e "alegria_prod_target_port=$TARGET_PORT" \
+            -e "alegria_prod_runtime_image=$PROD_IMAGE@$ACTIVE_RUNTIME" \
+            -e "alegria_prod_migration_image=$PROD_IMAGE@$ACTIVE_MIGRATION" \
+            -e "alegria_prod_sha=$SHA" \
+            -e "alegria_prod_publication_run=$ACTIVE_PUBLICATION" \
+            -e "alegria_prod_ci_run=$ACTIVE_CI"
 
       - name: Retrouver la publication de production du SHA
         if: inputs.operation == 'deploy'
