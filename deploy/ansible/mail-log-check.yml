@@ -1,0 +1,49 @@
+---
+# Que sont devenus les messages envoyes a une adresse donnee ?
+#
+# Lecture seule. Cherche le destinataire dans les journaux du serveur de courriel
+# de l hote (Postfix), et rapporte les lignes qui disent si le message a ete
+# accepte, remis, refuse ou differe. Sert a prouver une remise, ou a montrer ou
+# elle s est arretee.
+- name: Journaux de courriel pour un destinataire
+  hosts: alegria
+  gather_facts: false
+  become: true
+  vars:
+    alegria_mail_log_recipient: ''
+    alegria_mail_log_lines: 80
+  tasks:
+    - name: Refuser une recherche sans destinataire
+      ansible.builtin.assert:
+        that:
+          - alegria_mail_log_recipient | length > 3
+        fail_msg: 'Refus : indiquer le destinataire a chercher (alegria_mail_log_recipient).'
+        quiet: true
+
+    - name: Chercher le destinataire dans les journaux de Postfix
+      ansible.builtin.shell: |
+        set -uo pipefail
+        address='{{ alegria_mail_log_recipient }}'
+        found=0
+        for source in /var/log/mail.log /var/log/mail.log.1 /var/log/syslog; do
+          if [ -r "$source" ]; then
+            hits=$(grep -F "$address" "$source" 2>/dev/null | tail -n '{{ alegria_mail_log_lines }}')
+            if [ -n "$hits" ]; then
+              found=1
+              echo "=== $source"
+              printf '%s\n' "$hits"
+            fi
+          fi
+        done
+        if [ "$found" = 0 ]; then
+          echo '=== journalctl (postfix)'
+          journalctl -u postfix@- --no-pager --since 'today' 2>/dev/null | grep -F "$address" | tail -n '{{ alegria_mail_log_lines }}' || true
+          echo '=== journalctl (tout)'
+          journalctl --no-pager --since 'today' 2>/dev/null | grep -F "$address" | tail -n '{{ alegria_mail_log_lines }}' || true
+        fi
+      register: alegria_mail_log
+      changed_when: false
+
+    - name: Rapporter ce que disent les journaux
+      ansible.builtin.debug:
+        msg: '{{ alegria_mail_log.stdout_lines | default([]) }}'
