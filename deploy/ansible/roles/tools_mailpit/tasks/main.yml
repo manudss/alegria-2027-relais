@@ -84,15 +84,15 @@
   changed_when: "'Started' in tools_mailpit_up.stderr or 'Created' in tools_mailpit_up.stderr or 'Recreated' in tools_mailpit_up.stderr"
 
 - name: Attendre que la pile soit en service
-  # `docker compose ps --format json` ecrit un objet JSON par service, une ligne
-  # a la fois : on compte les services qui ne tournent pas encore, plutot que de
-  # lire la sortie comme un objet unique.
+  # On compare le nombre de conteneurs du projet a celui des conteneurs qui
+  # tournent : pas de JSON a decouper, et la tache ne depend pas du format de
+  # sortie de `docker compose ps`.
   ansible.builtin.shell: |
-    set -euo pipefail
-    docker compose -f {{ tools_mailpit_root }}/compose.yml ps --format json |
-      python3 -c 'import json, sys
-rows = [json.loads(line) for line in sys.stdin.read().splitlines() if line.strip().startswith("{")]
-print(sum(1 for row in rows if row.get("State") != "running"))'
+    set -uo pipefail
+    compose_file="{{ tools_mailpit_root }}/compose.yml"
+    total=$(docker compose -f "$compose_file" ps -a -q | wc -l)
+    running=$(docker compose -f "$compose_file" ps -q | wc -l)
+    echo $(( total - running ))
   args:
     chdir: "{{ tools_mailpit_root }}"
   register: tools_mailpit_ps
