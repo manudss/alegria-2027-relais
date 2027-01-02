@@ -28,6 +28,7 @@
     mode: "{{ item.mode }}"
   loop:
     - { path: "{{ tools_mailpit_root }}", group: "{{ tools_mailpit_gate_uid }}", mode: '0750' }
+    - { path: "{{ tools_mailpit_root }}/gate", group: "{{ tools_mailpit_gate_uid }}", mode: '0750' }
     - { path: "{{ tools_mailpit_root }}/gate/mailpit", group: "{{ tools_mailpit_gate_uid }}", mode: '0750' }
     - { path: "{{ tools_mailpit_state }}", mode: '0750' }
     - { path: "{{ tools_mailpit_state }}/data", owner: "{{ tools_mailpit_uid }}", group: "{{ tools_mailpit_gid }}", mode: '0750' }
@@ -185,6 +186,16 @@
   delay: 5
   until: tools_mailpit_ui.status in [200, 401]
 
+- name: Relever les droits du chemin, de la racine jusqu au dossier monte
+  ansible.builtin.shell: |
+    set -uo pipefail
+    for path in /opt /opt/alegria-tools "{{ tools_mailpit_root }}" "{{ tools_mailpit_root }}/gate" "{{ tools_mailpit_root }}/gate/mailpit"; do
+      ls -ldn "$path" 2>&1 || true
+    done
+  register: tools_mailpit_path_modes
+  changed_when: false
+  failed_when: false
+
 - name: Verifier ce que la passerelle voit de ses propres fichiers
   ansible.builtin.command:
     argv:
@@ -233,7 +244,7 @@
   ansible.builtin.assert:
     that:
       - ("127.0.0.1:" ~ tools_mailpit_gate_port) in tools_mailpit_sockets.stdout
-    fail_msg: "La passerelle n ecoute pas sur le port attendu. Etat : {{ tools_mailpit_gate_diag.stdout_lines | default([]) }} Vue du conteneur : {{ tools_mailpit_gate_view.stdout_lines | default([]) }} {{ tools_mailpit_gate_view.stderr | default('') }}"
+    fail_msg: "La passerelle n ecoute pas sur le port attendu. Etat : {{ tools_mailpit_gate_diag.stdout_lines | default([]) }} Droits du chemin : {{ tools_mailpit_path_modes.stdout_lines | default([]) }} Vue du conteneur : {{ tools_mailpit_gate_view.stdout_lines | default([]) }} {{ tools_mailpit_gate_view.stderr | default('') }}"
     quiet: true
 
 - name: Dire l etat
