@@ -144,10 +144,12 @@ describe('Écran des listes de diffusion', () => {
       candidates: [{ teamId: 13, name: 'Accueil des cars', kind: 'TEAM', parentTeamId: 12 }],
     });
     expect(text()).toContain('Ajouter une liste sur');
-    const select = (fixture.nativeElement as HTMLElement).querySelector(
-      '.creator select',
-    ) as HTMLSelectElement;
-    expect(select.value).toBe('13');
+    // Le choix du noeud est un champ Taiga : il affiche le libelle du noeud, pas son identifiant.
+    const field = (fixture.nativeElement as HTMLElement).querySelector(
+      '.creator app-select-field input',
+    ) as HTMLInputElement;
+    expect(field).not.toBeNull();
+    expect(field.value).toContain('Accueil des cars');
     const form = (fixture.nativeElement as HTMLElement).querySelector('.creator') as HTMLFormElement;
     form.dispatchEvent(new Event('submit'));
     const request = http.expectOne('/api/mailing-lists');

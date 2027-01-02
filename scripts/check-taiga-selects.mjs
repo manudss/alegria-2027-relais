@@ -30,7 +30,6 @@ export const SELECTS_DEBT = [
   'apps/web/src/app/features/family-registrations/family-health-staff.ts',
   'apps/web/src/app/features/family-registrations/family-registrations.ts',
   'apps/web/src/app/features/family-registrations/registration-dossier.ts',
-  'apps/web/src/app/features/mailing-lists/mailing-lists.page.ts',
   'apps/web/src/app/features/programme/fiche-evenement/fiche-evenement.html',
   'apps/web/src/app/features/programme/programme.html',
   'apps/web/src/app/features/volunteer-audit-logs/volunteer-audit-logs.html',

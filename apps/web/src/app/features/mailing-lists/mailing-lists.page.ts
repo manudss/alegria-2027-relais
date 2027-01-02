@@ -14,6 +14,7 @@ import {
 } from '../../services/api.services';
 import { LoadingSkeletonComponent } from '../../shared/loading-skeleton.component';
 import { PageLayoutComponent } from '../../shared/ui-components';
+import { SelectFieldComponent, SelectOption } from '../../shared/select-field.component';
 
 /** Les deux listes d'un même nœud : la discussion d'équipe et la diffusion vers le dessous. */
 type NodeGroup = {
@@ -47,7 +48,7 @@ const groupByNode = (entries: readonly MailingListOverviewEntry[]): NodeGroup[] 
   return [...nodes.values()];
 };
 
-type Draft = { policy: string; audience: string };
+type Draft = { policy: string; audience: string; digest: boolean };
 
 const POLICIES: readonly { value: string; label: string }[] = [
   { value: 'team-discussion', label: "Discussion d'équipe" },
@@ -93,7 +94,7 @@ const REASONS: Record<string, string> = {
 @Component({
   selector: 'app-mailing-lists',
   standalone: true,
-  imports: [NgTemplateOutlet, PageLayoutComponent, LoadingSkeletonComponent, TuiButton, TuiBadge],
+  imports: [SelectFieldComponent, NgTemplateOutlet, PageLayoutComponent, LoadingSkeletonComponent, TuiButton, TuiBadge],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page-layout
@@ -228,16 +229,14 @@ const REASONS: Record<string, string> = {
 
         @if (data.candidates.length) {
           <form class="creator" (submit)="createList($event)">
-            <label>
-              Ajouter une liste sur
-              <select [value]="candidate() ?? ''" (change)="setCandidate($event)">
-                @for (choice of data.candidates; track choice.teamId) {
-                  <option [value]="choice.teamId">
-                    {{ choice.name }} ({{ kindLabel(choice.kind) }})
-                  </option>
-                }
-              </select>
-            </label>
+            <app-select-field
+              label="Ajouter une liste sur"
+              icon="@tui.list"
+              testId="noeud-nouvelle-liste"
+              [options]="candidateOptions()"
+              [value]="candidate() ?? 0"
+              (valueChange)="candidate.set($event || null)"
+            />
             <button tuiButton type="submit" size="s" [disabled]="busy()">Créer la liste</button>
           </form>
         }
@@ -409,22 +408,27 @@ const REASONS: Record<string, string> = {
 
           @if (editing() === entry.id) {
             <form class="editor" (submit)="save($event, entry)">
-              <label>
-                Politique
-                <select [value]="draft().policy" (change)="setDraft('policy', $event)">
-                  @for (policy of policies; track policy.value) {
-                    <option [value]="policy.value">{{ policy.label }}</option>
-                  }
-                </select>
-              </label>
-              <label>
-                Audience
-                <select [value]="draft().audience" (change)="setDraft('audience', $event)">
-                  @for (audience of audiences; track audience.value) {
-                    <option [value]="audience.value">{{ audience.label }}</option>
-                  }
-                </select>
-              </label>
+              <app-select-field
+                label="Politique"
+                testId="politique-liste"
+                [options]="policyOptions"
+                [value]="draft().policy"
+                (valueChange)="setDraft('policy', $event)"
+              />
+              <app-select-field
+                label="Audience"
+                testId="audience-liste"
+                [options]="audienceOptions"
+                [value]="draft().audience"
+                (valueChange)="setDraft('audience', $event)"
+              />
+              <app-select-field
+                label="Récapitulatif"
+                testId="recapitulatif-liste"
+                [options]="digestOptions"
+                [value]="draft().digest"
+                (valueChange)="setDigest($event === true)"
+              />
               <div class="editor-actions">
                 <button tuiButton type="submit" size="s" [disabled]="busy()">Enregistrer</button>
                 <button tuiButton type="button" size="s" appearance="flat" (click)="cancelEdit()">
@@ -605,6 +609,7 @@ export class MailingListsPage {
   protected readonly draft = signal<Draft>({
     policy: 'moderated-broadcast',
     audience: 'team-and-descendants',
+    digest: false,
   });
   protected readonly message = signal('');
   protected readonly candidate = signal<number | null>(null);
@@ -632,8 +637,20 @@ export class MailingListsPage {
     };
   });
 
-  protected readonly policies = POLICIES;
-  protected readonly audiences = AUDIENCES;
+  /** Memes choix, en options Taiga UI : aucun select natif sur cet ecran. */
+  protected readonly policyOptions: readonly SelectOption<string>[] = POLICIES.map((policy) => ({
+    value: policy.value,
+    label: policy.label,
+  }));
+  protected readonly audienceOptions: readonly SelectOption<string>[] = AUDIENCES.map((audience) => ({
+    value: audience.value,
+    label: audience.label,
+  }));
+  /** Recapitulatif quotidien : le choix par personne existe deja, ce reglage est celui de la liste. */
+  protected readonly digestOptions: readonly SelectOption<boolean>[] = [
+    { value: false, label: 'Envoi immédiat' },
+    { value: true, label: 'Récapitulatif quotidien' },
+  ];
 
   protected readonly copil = computed(() =>
     groupByNode((this.overview()?.lists ?? []).filter((entry) => entry.teamKind === 'COPIL')),
@@ -727,9 +744,13 @@ export class MailingListsPage {
     );
   }
 
-  protected setCandidate(event: Event) {
-    this.candidate.set(Number((event.target as HTMLSelectElement).value));
-  }
+  /** Noeuds sans liste, proposes a la creation. */
+  protected readonly candidateOptions = computed<readonly SelectOption<number>[]>(() =>
+    (this.overview()?.candidates ?? []).map((choice) => ({
+      value: choice.teamId,
+      label: `${choice.name} (${this.kindLabel(choice.kind)})`,
+    })),
+  );
 
   protected async createList(event: Event) {
     event.preventDefault();
@@ -798,6 +819,7 @@ export class MailingListsPage {
     this.draft.set({
       policy: entry.policy,
       audience: entry.audience,
+      digest: entry.weeklyDigestEnabled,
     });
   }
 
@@ -805,9 +827,13 @@ export class MailingListsPage {
     this.editing.set(null);
   }
 
-  protected setDraft(field: 'policy' | 'audience', event: Event) {
-    const value = (event.target as HTMLSelectElement).value;
+  protected setDraft(field: 'policy' | 'audience', value: string | null) {
+    if (!value) return;
     this.draft.update((draft) => ({ ...draft, [field]: value }));
+  }
+
+  protected setDigest(value: boolean) {
+    this.draft.update((draft) => ({ ...draft, digest: value }));
   }
 
   protected async save(event: Event, entry: MailingListOverviewEntry) {
@@ -819,6 +845,7 @@ export class MailingListsPage {
         this.api.update(entry.id, {
           policy: this.draft().policy,
           audience: this.draft().audience,
+          weeklyDigestEnabled: this.draft().digest,
         }),
       );
       this.editing.set(null);
