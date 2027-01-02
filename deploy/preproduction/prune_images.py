@@ -13,7 +13,12 @@ import re
 import subprocess
 import sys
 
-REPOSITORY = 'ghcr.io/manudss/intranet-alegria-2027-preproduction'
+# Le depot d'origine et le relais publient chacun dans son paquet : les deux sont entretenus,
+# et aucun autre nom n'est touche.
+REPOSITORIES = (
+    'ghcr.io/manudss/intranet-alegria-2027-preproduction',
+    'ghcr.io/manudss/alegria-2027-relais-preproduction',
+)
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 
 
@@ -34,13 +39,15 @@ def docker(*arguments):
 
 def images():
     """Images du depot de preproduction presentes sur l'hote, par identifiant."""
-    raw = docker('image', 'ls', '--no-trunc', '--format', '{{json .}}', REPOSITORY)
+    raw = ''.join(
+        docker('image', 'ls', '--no-trunc', '--format', '{{json .}}', repository)
+        for repository in REPOSITORIES)
     found = {}
     for line in raw.splitlines():
         if not line.strip():
             continue
         entry = json.loads(line)
-        if entry.get('Repository') != REPOSITORY:
+        if entry.get('Repository') not in REPOSITORIES:
             continue
         identifier = entry.get('ID', '')
         need(re.fullmatch(r'sha256:[0-9a-f]{64}', identifier) is not None,

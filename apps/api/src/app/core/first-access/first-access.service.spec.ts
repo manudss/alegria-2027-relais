@@ -6,6 +6,12 @@ import { FirstAccessService } from './first-access.service';
 
 vi.mock('./first-access-mail', () => ({ sendFirstAccessMail: vi.fn() }));
 
+// L'essai d'un modele construit son lien depuis l'adresse du site : on la fixe.
+vi.mock('../auth/neon-auth', () => ({
+  neonConfig: () => ({ origin: 'https://test-intranet.alegria2027.fr' }),
+  NeonAuth: class {},
+}));
+
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
 type UserRow = { id: number; email: string; isActive: boolean; neon_auth_id: string | null };
@@ -135,6 +141,34 @@ describe('FirstAccessService', () => {
     expect(result.sent).toBe(false);
     expect(result.reason).toContain('SMTP');
     expect(state.issued).toHaveLength(1);
+  });
+
+  it('envoie un essai du modele demande, sans emettre de jeton', async () => {
+    const { service, state, templates } = makeService();
+    const result = await service.sendTest('layout', 'admin@example.org');
+    expect(result).toEqual({ sent: true });
+
+    // Le modele demande, pas un autre : l'apercu et l'essai doivent montrer la meme chose.
+    expect(templates.render).toHaveBeenCalledTimes(1);
+    expect(templates.render.mock.calls[0][0]).toBe('layout');
+    const variables = templates.render.mock.calls[0][1] as Record<string, string>;
+    expect(variables.email).toBe('admin@example.org');
+    expect(variables.lien.startsWith('https://test-intranet.alegria2027.fr/premiere-connexion?jeton=')).toBe(true);
+
+    // Aucun jeton emis, aucun lien reel invalide.
+    expect(state.issued).toHaveLength(0);
+    expect(state.deleted).toHaveLength(0);
+
+    const [, to] = vi.mocked(sendFirstAccessMail).mock.calls[0];
+    expect(to).toBe('admin@example.org');
+  });
+
+  it('dit qu un essai n est pas parti sans lever', async () => {
+    vi.mocked(sendFirstAccessMail).mockRejectedValue(new Error('SMTP indisponible'));
+    const { service } = makeService();
+    const result = await service.sendTest('volunteer_first_access', 'admin@example.org');
+    expect(result.sent).toBe(false);
+    expect(result.reason).toContain('SMTP');
   });
 
   it('refuse un jeton mal forme ou un mot de passe hors bornes', async () => {
