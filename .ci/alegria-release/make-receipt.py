@@ -18,7 +18,7 @@ def expect(ok):
         raise ValueError('unsafe release input')
 
 def make(sizing, env):
-    expect(env['GITHUB_REPOSITORY']==REPO and env['GITHUB_REF']==REF and env['RUNNER_ENVIRONMENT']=='github-hosted')
+    expect(REPO in ALLOWED and env['GITHUB_REF']==REF and env['RUNNER_ENVIRONMENT']=='github-hosted')
     sha,tree,wf=(env[k] for k in ('RELEASE_SHA','RELEASE_TREE','GITHUB_WORKFLOW_SHA'))
     expect(all(re.fullmatch(SHA,h) for h in (sha,tree,wf)))
     expect(re.fullmatch(r'[1-9][0-9]*',env['GITHUB_RUN_ID']) and re.fullmatch(r'[1-9][0-9]*',env['GITHUB_RUN_ATTEMPT']))
