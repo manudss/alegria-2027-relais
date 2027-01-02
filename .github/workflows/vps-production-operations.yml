@@ -191,7 +191,7 @@ jobs:
           INVENTORY="$RUNNER_TEMP/ssh/inventory.json"
           ansible-playbook -i "$INVENTORY" deploy/ansible/prod-slot-verify.yml -e alegria_prod_slot=a
           ansible-playbook -i "$INVENTORY" deploy/ansible/prod-slot-verify.yml -e alegria_prod_slot=b
-          ansible alegria -i "$INVENTORY" -b -m ansible.builtin.command \
+          ansible alegria -i "$INVENTORY" -b -m ansible.builtin.shell \
             -a "grep -oE '127[.]0[.]0[.]1:1809[01]' /etc/caddy/alegria-production-neon.caddy | sort -u"
 
       - name: Retrouver la publication de production du SHA
