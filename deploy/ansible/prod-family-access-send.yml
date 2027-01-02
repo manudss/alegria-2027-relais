@@ -1,0 +1,74 @@
+---
+# Demande un vrai code de premiere connexion a la production, depuis l hote.
+#
+# Le but est de prouver la chaine d envoi reelle : la production utilise Resend,
+# pas Postfix. Un 200 avec un identifiant de demande signifie que Resend a accepte
+# le message (le code applicatif refuse tout autre cas). Le code lui-meme n est
+# jamais affiche.
+- name: Demander un code de premiere connexion a la production
+  hosts: mailman
+  become: true
+  gather_facts: false
+  vars:
+    alegria_family_send_to: ''
+  tasks:
+    - name: Refuser une demande sans destinataire
+      ansible.builtin.assert:
+        that:
+          - alegria_family_send_to | length > 3
+          - "'@' in alegria_family_send_to"
+        fail_msg: "Destinataire manquant."
+
+    - name: Lire les reglages de courriel de la production (cle masquee)
+      ansible.builtin.shell: |
+        set -uo pipefail
+        env=/opt/alegria-production-neon/release-cycle/runtime.env
+        if [ ! -r "$env" ]; then echo "runtime.env introuvable"; exit 0; fi
+        for key in FAMILY_MAIL_PROVIDER FAMILY_MAIL_FROM FAMILY_RESEND_API_KEY; do
+          if grep -q "^$key=" "$env"; then
+            if [ "$key" = "FAMILY_RESEND_API_KEY" ]; then
+              value=$(grep "^$key=" "$env" | head -1 | cut -d= -f2-)
+              echo "$key=<pose, ${#value} caracteres>"
+            else
+              grep "^$key=" "$env" | head -1
+            fi
+          else
+            echo "$key=absent"
+          fi
+        done
+      register: alegria_family_mail_settings
+      changed_when: false
+
+    - name: Demander le code a la production
+      ansible.builtin.shell: |
+        set -uo pipefail
+        address='{{ alegria_family_send_to }}'
+        body=$(mktemp)
+        code=$(curl -sS --max-time 30 -o "$body" -w '%{http_code}' \
+          -X POST https://intranet.alegria2027.fr/api/public/family-space/access \
+          -H 'Origin: https://intranet.alegria2027.fr' \
+          -H 'Content-Type: application/json' \
+          --data-binary "{\"email\":\"$address\"}")
+        echo "code HTTP : $code"
+        python3 - "$body" <<'PY'
+        import json
+        import sys
+        try:
+            data = json.load(open(sys.argv[1], encoding='utf-8'))
+        except Exception:
+            print('corps illisible')
+            raise SystemExit(0)
+        if not isinstance(data, dict):
+            print('corps inattendu')
+            raise SystemExit(0)
+        for key in ('challengeId', 'message', 'message_fr', 'statusCode', 'error'):
+            if key in data:
+                print(str(key) + ' : ' + str(data[key]))
+        PY
+        rm -f "$body"
+      register: alegria_family_send_result
+      changed_when: false
+
+    - name: Rapporter
+      ansible.builtin.debug:
+        msg: '{{ alegria_family_mail_settings.stdout_lines | default([]) + alegria_family_send_result.stdout_lines | default([]) }}'
