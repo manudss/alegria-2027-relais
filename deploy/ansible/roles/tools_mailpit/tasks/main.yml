@@ -54,6 +54,10 @@
   ansible.builtin.copy:
     src: "{{ item.src }}"
     dest: "{{ item.dest }}"
+    # Les deux secrets vivent deja sur l hote : ils y ont ete ecrits par les
+    # playbooks qui les ont obtenus, et ils n en sortent pas. On les recopie sur
+    # place, sans passer par le poste qui lance Ansible.
+    remote_src: true
     owner: "{{ tools_mailpit_gate_uid }}"
     group: "{{ tools_mailpit_gate_uid }}"
     mode: '0600'

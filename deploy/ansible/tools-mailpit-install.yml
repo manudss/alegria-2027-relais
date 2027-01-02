@@ -1,0 +1,63 @@
+---
+# Installe Mailpit et sa passerelle SSO a cote de la pile en service.
+#
+# Le role ecrit dans /opt/alegria-tools/mailpit et /var/lib/alegria-tools/mailpit,
+# sur des ports de rodage : la pile actuelle n est pas touchee. La bascule est une
+# decision separee.
+#
+# Les deux secrets sont deja sur l hote (client OAuth et secret partage) ; ce
+# playbook ne fait que lire l adresse de l emetteur dans le runtime.env de la
+# production et passer les chemins au role.
+- name: Mailpit et sa passerelle SSO
+  hosts: alegria
+  gather_facts: false
+  become: true
+  vars:
+    alegria_prod_root: /opt/alegria-production-neon
+    alegria_runtime_env: '{{ alegria_prod_root }}/runtime.env'
+    alegria_mailpit_auth_dir: /var/lib/alegria-tools/mailpit/auth
+  tasks:
+    - name: Lire l adresse de l emetteur dans l environnement de production
+      ansible.builtin.shell: |
+        set -euo pipefail
+        python3 - "{{ alegria_runtime_env }}" <<'PY'
+        import sys
+        wanted = ('NEON_AUTH_BASE_URL', 'NEON_AUTH_APP_ORIGIN')
+        values = {}
+        with open(sys.argv[1], encoding='utf-8') as stream:
+            for line in stream:
+                for name in wanted:
+                    if line.startswith(name + '='):
+                        values[name] = line.split('=', 1)[1].strip().strip('"').strip("'")
+        issuer = values.get('NEON_AUTH_BASE_URL', '').strip()
+        if not issuer.startswith('https://'):
+            sys.exit('Emetteur SSO introuvable dans le runtime.env (NEON_AUTH_BASE_URL).')
+        print(issuer)
+        PY
+      register: alegria_mailpit_issuer
+      changed_when: false
+
+    - name: Verifier que les deux secrets sont sur l hote
+      ansible.builtin.stat:
+        path: '{{ alegria_mailpit_auth_dir }}/{{ item }}'
+      loop: [client_secret, entitlement_secret]
+      register: alegria_mailpit_secrets
+
+    - name: Refuser un secret absent
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+        fail_msg: 'Refus : {{ item.item }} absent de {{ alegria_mailpit_auth_dir }}.'
+        quiet: true
+      loop: '{{ alegria_mailpit_secrets.results }}'
+      loop_control:
+        label: '{{ item.item }}'
+
+    - name: Installer Mailpit et sa passerelle
+      ansible.builtin.include_role:
+        name: tools_mailpit
+      vars:
+        tools_mailpit_issuer: '{{ alegria_mailpit_issuer.stdout | trim }}'
+        tools_mailpit_client_id: qrdwVKIXleVWhkqyoFeiVlwltIryWldQ
+        tools_mailpit_client_secret_file: '{{ alegria_mailpit_auth_dir }}/client_secret'
+        tools_mailpit_entitlement_secret_file: '{{ alegria_mailpit_auth_dir }}/entitlement_secret'
