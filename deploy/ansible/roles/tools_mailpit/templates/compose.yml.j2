@@ -43,7 +43,9 @@ services:
     environment:
       MP_DATABASE: /data/edge.sqlite
       MP_UI_BIND_ADDR: 127.0.0.1:8025
-      MP_SMTP_BIND_ADDR: 127.0.0.1:1025
+      # Le port est publie par Docker : le service doit ecouter sur toutes les
+      # adresses du conteneur, pas sur sa seule boucle locale.
+      MP_SMTP_BIND_ADDR: 0.0.0.0:1025
       MP_SMTP_RELAY_CONFIG: /etc/alegria/edge-handoff.yaml
       MP_SMTP_RELAY_MATCHING: '(?i)^[^@]+@test\.alegria2027\.fr\z'
       MP_SMTP_ALLOWED_RECIPIENTS: '(?i)^[^@]+@test\.alegria2027\.fr\z'
