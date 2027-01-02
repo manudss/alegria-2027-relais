@@ -28,7 +28,8 @@
           if grep -q "^$key=" "$env"; then
             if [ "$key" = "FAMILY_RESEND_API_KEY" ]; then
               value=$(grep "^$key=" "$env" | head -1 | cut -d= -f2-)
-              echo "$key=<pose, ${#value} caracteres>"
+              length=$(printf '%s' "$value" | wc -c)
+              echo "$key=<pose, $length caracteres>"
             else
               grep "^$key=" "$env" | head -1
             fi
