@@ -115,11 +115,31 @@
   register: tools_mailpit_sockets
   changed_when: false
 
+- name: Lire l etat des conteneurs et les journaux de la passerelle
+  # Utile seulement quand la passerelle ne repond pas : la sortie part dans le
+  # message d echec de la tache suivante.
+  ansible.builtin.shell: |
+    set -uo pipefail
+    compose_file="{{ tools_mailpit_root }}/compose.yml"
+    docker compose -f "$compose_file" ps -a --format table 2>&1 || true
+    container=$(docker compose -f "$compose_file" ps -aq gate | head -1)
+    if [ -z "$container" ]; then
+      echo "aucun conteneur de passerelle"
+      exit 0
+    fi
+    echo "--- journaux de la passerelle"
+    docker logs --tail 40 "$container" 2>&1 || true
+  args:
+    chdir: "{{ tools_mailpit_root }}"
+  register: tools_mailpit_gate_diag
+  changed_when: false
+  failed_when: false
+
 - name: Refuser une passerelle qui n ecoute pas
   ansible.builtin.assert:
     that:
       - ("127.0.0.1:" ~ tools_mailpit_gate_port) in tools_mailpit_sockets.stdout
-    fail_msg: "La passerelle n ecoute pas sur le port attendu."
+    fail_msg: "La passerelle n ecoute pas sur le port attendu. Etat : {{ tools_mailpit_gate_diag.stdout_lines | default([]) }}"
     quiet: true
 
 - name: Dire l etat
