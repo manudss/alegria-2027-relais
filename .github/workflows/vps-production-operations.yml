@@ -47,15 +47,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: production
-    env:
-      # Le paquet d images suit le depot qui publie : le relais publie sous son
-      # propre nom, l original sous le sien. Les playbooks acceptent les deux.
-      PROD_IMAGE: ghcr.io/manudss/${{ github.repository == 'alegria-2027-relais' && 'alegria-2027-relais' || 'intranet-allegria-2027' }}-vps-production
     permissions:
       actions: read
       contents: read
       packages: read
     env:
+      # Le paquet d images suit le depot qui publie : le relais publie sous son
+      # propre nom, l original sous le sien. Les playbooks acceptent les deux.
+      PROD_IMAGE: ghcr.io/manudss/${{ github.repository == 'alegria-2027-relais' && 'alegria-2027-relais' || 'intranet-allegria-2027' }}-vps-production
       ALEGRIA_MAILMAN_SSH_HOST: ${{ secrets.ALEGRIA_MAILMAN_SSH_HOST }}
       ALEGRIA_MAILMAN_SSH_USER: ${{ secrets.ALEGRIA_MAILMAN_SSH_USER }}
       ALEGRIA_MAILMAN_SSH_KEY: ${{ secrets.ALEGRIA_MAILMAN_SSH_KEY }}
