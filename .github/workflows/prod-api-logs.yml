@@ -82,9 +82,9 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/ansible"
           "$RUNNER_TEMP/ansible/bin/pip" install -r deploy/ansible/requirements.txt
           echo "$RUNNER_TEMP/ansible/bin" >> "$GITHUB_PATH"
-      - name: Lire le dernier courriel chez Resend
+      - name: Lire les journaux applicatifs
         run: |
           set -euo pipefail
           ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" \
             deploy/ansible/prod-api-logs.yml \
-            -e alegria_resend_recipient="$TARGET_EMAIL"
+            -e alegria_logs_filter="$LOG_FILTER"
