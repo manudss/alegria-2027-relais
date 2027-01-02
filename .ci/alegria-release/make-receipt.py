@@ -6,7 +6,10 @@ import re
 import sys
 from pathlib import Path
 
-REPO='manudss/intranet-allegria-2027'
+# Le depot d'origine et le relais publient la meme paire d'images, chacun sous son nom :
+# le paquet et l'identite du recu suivent le depot qui construit, comme pour les workflows.
+ALLOWED=('manudss/intranet-alegria-2027','manudss/alegria-2027-relais')
+REPO=os.environ.get('GITHUB_REPOSITORY','')
 REF='refs/heads/main'
 ENV='preproduction'
 REGISTRY='ghcr.io/'+REPO+'-preproduction'
