@@ -1,0 +1,35 @@
+---
+# Lit les derniers journaux des conteneurs de la production, en lecture seule.
+#
+# Sert a voir ce qu une erreur 500 a laisse dans les journaux applicatifs, sans
+# ouvrir de session sur l hote.
+- name: Lire les journaux applicatifs de la production
+  hosts: mailman
+  become: true
+  gather_facts: false
+  vars:
+    alegria_logs_filter: api
+    alegria_logs_lines: 120
+  tasks:
+    - name: Lister les conteneurs qui tournent
+      ansible.builtin.shell: |
+        set -uo pipefail
+        docker ps --format table | cut -c1-200
+      register: alegria_logs_ps
+      changed_when: false
+
+    - name: Lire les journaux des conteneurs demandes
+      ansible.builtin.shell: |
+        set -uo pipefail
+        filter='{{ alegria_logs_filter }}'
+        lines='{{ alegria_logs_lines }}'
+        for id in $(docker ps -q --filter "name=$filter"); do
+          echo "=== conteneur $id"
+          docker logs --tail "$lines" "$id" 2>&1 | tail -n "$lines"
+        done
+      register: alegria_logs_read
+      changed_when: false
+
+    - name: Rapporter
+      ansible.builtin.debug:
+        msg: '{{ alegria_logs_ps.stdout_lines | default([]) + alegria_logs_read.stdout_lines | default([]) }}'
