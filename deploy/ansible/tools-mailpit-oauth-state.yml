@@ -16,6 +16,7 @@
     alegria_prod_root: /opt/alegria-production-neon
     alegria_runtime_env: '{{ alegria_prod_root }}/runtime.env'
     alegria_neon_api: https://console.neon.tech/api/v2
+    alegria_mailpit_client_id: qrdwVKIXleVWhkqyoFeiVlwltIryWldQ
   tasks:
     - name: Refuser un chemin inattendu
       ansible.builtin.assert:
@@ -105,6 +106,26 @@
         return_content: true
       register: alegria_neon_clients
       changed_when: false
+
+    - name: Lire le detail du client de la passerelle
+      ansible.builtin.uri:
+        url: '{{ alegria_neon_api }}/projects/{{ alegria_neon_project }}/branches/{{ alegria_neon_branch }}/auth/oauth-provider/clients/{{ alegria_mailpit_client_id }}'
+        method: GET
+        headers:
+          Authorization: 'Bearer {{ alegria_neon_key }}'
+          Accept: 'application/json'
+        status_code: [200, 404]
+        return_content: true
+      register: alegria_neon_client
+      changed_when: false
+
+    - name: Rapporter le client de la passerelle
+      ansible.builtin.debug:
+        msg:
+          - 'client : {{ alegria_mailpit_client_id }}'
+          - 'type : {{ alegria_neon_client.json.type | default("inconnu") }}'
+          - 'adresses de retour : {{ alegria_neon_client.json.redirect_uris | default([]) }}'
+          - 'ressources : {{ alegria_neon_client.json.resources | default([]) }}'
 
     - name: Rapporter l etat du fournisseur OAuth
       ansible.builtin.debug:
