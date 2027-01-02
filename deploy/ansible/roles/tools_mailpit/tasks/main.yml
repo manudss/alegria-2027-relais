@@ -80,6 +80,19 @@
   register: tools_mailpit_gate_npm
   changed_when: tools_mailpit_gate_npm.rc == 0
 
+- name: Verifier ce qu il y a a la place du fichier de relais
+  ansible.builtin.stat:
+    path: "{{ tools_mailpit_state }}/auth/edge-handoff.yaml"
+  register: tools_mailpit_relay_path
+
+- name: Retirer le dossier cree par Docker a la place du fichier de relais
+  # Un point de montage dont la source n existe pas encore est cree en dossier
+  # par Docker : il faut le retirer avant d ecrire le fichier.
+  ansible.builtin.file:
+    path: "{{ tools_mailpit_state }}/auth/edge-handoff.yaml"
+    state: absent
+  when: tools_mailpit_relay_path.stat.isdir | default(false)
+
 - name: Poser la configuration de relais du service de bord
   # Le service de bord relaie vers la capture par le reseau interne du projet.
   ansible.builtin.copy:
@@ -91,6 +104,13 @@
       host: capture
       port: 1025
       auth: none
+  register: tools_mailpit_relay_file
+
+- name: Redemarrer la pile pour prendre le fichier de relais
+  ansible.builtin.command:
+    cmd: docker compose -f {{ tools_mailpit_root }}/compose.yml up -d --force-recreate --remove-orphans
+    chdir: "{{ tools_mailpit_root }}"
+  when: tools_mailpit_relay_file.changed | default(false)
 
 - name: Poser les secrets de la passerelle
   ansible.builtin.copy:
