@@ -1,0 +1,115 @@
+---
+# Constat, en lecture seule, du fournisseur OAuth de la branche de production Neon.
+#
+# La passerelle SSO de Mailpit a besoin d'un client OAuth confidentiel sur la
+# branche de production. Avant de creer quoi que ce soit, ce playbook lit l'etat
+# reel : la branche, la configuration du greffon oauth-provider, et les clients
+# existants. Il n'ecrit rien et n'affiche aucun secret.
+#
+# La cle API Neon est lue dans le runtime.env de la production et reste sur
+# l'hote : elle n'est ni affichee, ni transportee ailleurs.
+- name: Constat du fournisseur OAuth de la production
+  hosts: alegria
+  gather_facts: false
+  become: true
+  vars:
+    alegria_prod_root: /opt/alegria-production-neon
+    alegria_runtime_env: '{{ alegria_prod_root }}/runtime.env'
+    alegria_neon_api: https://console.neon.tech/api/v2
+  tasks:
+    - name: Refuser un chemin inattendu
+      ansible.builtin.assert:
+        that:
+          - alegria_runtime_env is search('^/opt/alegria-production-neon/runtime[.]env$')
+        fail_msg: 'Refus : runtime.env de la production attendu.'
+        quiet: true
+
+    - name: Lire les identifiants Neon dans l environnement de production
+      ansible.builtin.shell: |
+        set -euo pipefail
+        python3 - "{{ alegria_runtime_env }}" <<'PY'
+        import json
+        import sys
+        wanted = ('NEON_API_KEY', 'NEON_PROJECT_ID', 'NEON_ENDPOINT_ID')
+        values = {}
+        with open(sys.argv[1], encoding='utf-8') as stream:
+            for line in stream:
+                for name in wanted:
+                    if line.startswith(name + '='):
+                        values[name] = line.split('=', 1)[1].strip().strip('"').strip("'")
+        missing = [name for name in ('NEON_API_KEY', 'NEON_PROJECT_ID') if not values.get(name)]
+        if missing:
+            sys.exit('Identifiants absents du runtime.env : ' + ', '.join(missing))
+        print(json.dumps(values))
+        PY
+      register: alegria_neon_env
+      changed_when: false
+      no_log: true
+
+    - name: Retenir les identifiants sans les afficher
+      ansible.builtin.set_fact:
+        alegria_neon_key: '{{ (alegria_neon_env.stdout | from_json).NEON_API_KEY }}'
+        alegria_neon_project: '{{ (alegria_neon_env.stdout | from_json).NEON_PROJECT_ID }}'
+        alegria_neon_endpoint: '{{ (alegria_neon_env.stdout | from_json).NEON_ENDPOINT_ID | default("") }}'
+      no_log: true
+
+    - name: Lister les branches du projet
+      ansible.builtin.uri:
+        url: '{{ alegria_neon_api }}/projects/{{ alegria_neon_project }}/branches'
+        method: GET
+        headers:
+          Authorization: 'Bearer {{ alegria_neon_key }}'
+          Accept: 'application/json'
+        status_code: [200]
+        return_content: true
+      register: alegria_neon_branches
+      changed_when: false
+      no_log: true
+
+    - name: Deduire la branche de production
+      ansible.builtin.set_fact:
+        alegria_neon_branch: >-
+          {{ (alegria_neon_branches.json.branches
+              | selectattr('primary', 'defined')
+              | selectattr('primary')
+              | map(attribute='id') | list | first)
+             | default((alegria_neon_branches.json.branches | map(attribute='id') | list | first), true) }}
+
+    - name: Rapporter la branche retenue
+      ansible.builtin.debug:
+        msg:
+          - 'projet : {{ alegria_neon_project }}'
+          - 'branche : {{ alegria_neon_branch }}'
+          - 'branches du projet : {{ alegria_neon_branches.json.branches | map(attribute="id") | list | length }}'
+
+    - name: Lire la configuration du greffon oauth-provider
+      ansible.builtin.uri:
+        url: '{{ alegria_neon_api }}/projects/{{ alegria_neon_project }}/branches/{{ alegria_neon_branch }}/auth/plugins/oauth-provider'
+        method: GET
+        headers:
+          Authorization: 'Bearer {{ alegria_neon_key }}'
+          Accept: 'application/json'
+        status_code: [200, 404]
+        return_content: true
+      register: alegria_neon_plugin
+      changed_when: false
+
+    - name: Lister les clients OAuth existants
+      ansible.builtin.uri:
+        url: '{{ alegria_neon_api }}/projects/{{ alegria_neon_project }}/branches/{{ alegria_neon_branch }}/auth/oauth-provider/clients'
+        method: GET
+        headers:
+          Authorization: 'Bearer {{ alegria_neon_key }}'
+          Accept: 'application/json'
+        status_code: [200, 404]
+        return_content: true
+      register: alegria_neon_clients
+      changed_when: false
+
+    - name: Rapporter l etat du fournisseur OAuth
+      ansible.builtin.debug:
+        msg:
+          - 'greffon oauth-provider : {{ "absent" if alegria_neon_plugin.status == 404 else "present" }}'
+          - 'configuration : {{ alegria_neon_plugin.json | default({}) }}'
+          - 'clients OAuth : {{ (alegria_neon_clients.json.clients | default([])) | map(attribute="client_id") | list }}'
+          - 'noms des clients : {{ (alegria_neon_clients.json.clients | default([])) | map(attribute="name") | list }}'
