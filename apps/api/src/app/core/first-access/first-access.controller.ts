@@ -63,13 +63,16 @@ export class MailTemplatesController {
     return this.templates.reset(code);
   }
 
-  /** Envoi d'essai a l'adresse du compte connecte : jamais une adresse fournie par l'appelant. */
+  /**
+   * Envoi d'essai du modele demande, a l'adresse du compte connecte : jamais une adresse
+   * fournie par l'appelant, et jamais un jeton emis pour un essai.
+   */
   @Post(':code/test')
-  @ApiOperation({ summary: 'Envoyer un essai à sa propre adresse' })
+  @ApiOperation({ summary: 'Envoyer un essai du modèle à sa propre adresse' })
   async test(@Param('code') code: string, @Req() req: UserRequest & Request) {
     const email = req.user?.email;
     if (!email) throw new BadRequestException('Adresse du compte introuvable.');
-    const sent = await this.firstAccess.sendForUser(req.user.id);
+    const sent = await this.firstAccess.sendTest(code, email);
     return { sent: sent.sent, to: email, reason: sent.reason ?? null };
   }
 }

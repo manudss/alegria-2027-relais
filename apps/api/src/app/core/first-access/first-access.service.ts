@@ -44,8 +44,7 @@ export class FirstAccessService {
       `INSERT INTO first_access_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, $3)`,
       [userId, hash(token), expires]);
 
-    const base = origin ?? neonConfig().origin;
-    const link = `${base.replace(/\/$/, '')}/premiere-connexion?jeton=${token}`;
+    const link = `${this.baseUrl(origin)}/premiere-connexion?jeton=${token}`;
     const [volunteer] = await this.db.query(
       `SELECT "firstName", "lastName" FROM volunteers WHERE user_id = $1 LIMIT 1`, [userId]);
     const rendered = await this.templates.render(FIRST_ACCESS_TEMPLATE, {
@@ -62,6 +61,38 @@ export class FirstAccessService {
     } catch (error) {
       // Le compte existe et le lien est emis : on le dit sans bloquer la validation.
       this.logger.warn(`Courriel de première connexion non envoyé pour le compte ${userId} : ${(error as Error).message}`);
+      return { sent: false, reason: (error as Error).message };
+    }
+  }
+
+  /** Adresse de base du site, sans barre finale. */
+  private baseUrl(origin?: string): string {
+    return (origin ?? neonConfig().origin).replace(/\/$/, '');
+  }
+
+  /**
+   * Envoi d'essai d'un modele a une adresse donnee. Aucun jeton n'est emis : un essai ne
+   * doit jamais invalider le lien reel d'une personne, et l'apercu comme l'essai doivent
+   * montrer le modele demande.
+   */
+  async sendTest(code: string, email: string): Promise<{ sent: boolean; reason?: string }> {
+    const rendered = await this.templates.render(code, {
+      prenom: 'Camille',
+      nom: 'Durand',
+      email,
+      lien: `${this.baseUrl()}/premiere-connexion?jeton=${'x'.repeat(43)}`,
+      expiration: new Date(Date.now() + VALIDITY_DAYS * DAY_MS).toLocaleDateString('fr-FR', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }),
+      organisation: 'Alegria 2027',
+    });
+    try {
+      await sendFirstAccessMail(this.config, email, rendered.subject, rendered.html);
+      return { sent: true };
+    } catch (error) {
+      this.logger.warn(`Modele ${code} non envoye a ${email} : ${(error as Error).message}`);
       return { sent: false, reason: (error as Error).message };
     }
   }
