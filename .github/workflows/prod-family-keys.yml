@@ -40,6 +40,9 @@ jobs:
       ALEGRIA_MAILMAN_SSH_KNOWN_HOSTS: ${{ secrets.ALEGRIA_MAILMAN_SSH_KNOWN_HOSTS }}
       ALEGRIA_FAMILY_HEALTH_KEY: ${{ secrets.ALEGRIA_FAMILY_HEALTH_KEY }}
       ALEGRIA_FAMILY_RESEND_KEY: ${{ secrets.ALEGRIA_FAMILY_RESEND_KEY }}
+      # Reglages non secrets : le transport et l'expediteur choisis pour Alegria.
+      ALEGRIA_FAMILY_MAIL_PROVIDER: resend
+      ALEGRIA_FAMILY_MAIL_FROM: bienvenue@alegria2027.fr
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:
@@ -103,13 +106,15 @@ jobs:
           "$RUNNER_TEMP/ansible/bin/pip" install -r deploy/ansible/requirements.txt
           echo "$RUNNER_TEMP/ansible/bin" >> "$GITHUB_PATH"
 
-      - name: Exiger la cle
+      - name: Exiger les entrees
         run: |
           set -euo pipefail
           printf '%s' "$ALEGRIA_FAMILY_HEALTH_KEY" | grep -Eq '^[A-Za-z0-9+/]{43}=$'
           printf '%s' "$ALEGRIA_FAMILY_RESEND_KEY" | grep -Eq '^[A-Za-z0-9_-]{20,200}$'
+          printf '%s' "$ALEGRIA_FAMILY_MAIL_PROVIDER" | grep -Eq '^(resend|smtp)$'
+          printf '%s' "$ALEGRIA_FAMILY_MAIL_FROM" | grep -Eq '^[^@[:space:]]+@[^@[:space:]]+[.][A-Za-z]{2,}$'
 
-      - name: Poser les cles dans le runtime.env de la production
+      - name: Poser les reglages dans le runtime.env de la production
         run: |
           set -euo pipefail
           ansible-playbook -i "$RUNNER_TEMP/ssh/inventory.json" \
