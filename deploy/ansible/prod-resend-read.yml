@@ -27,12 +27,20 @@
         group: root
         mode: '0700'
 
-    - name: Interroger Resend depuis l hote
-      ansible.builtin.command:
-        argv:
-          - python3
-          - /usr/local/sbin/alegria-resend-read
-          - '{{ alegria_resend_recipient }}'
+    - name: Lire la cle Resend telle que le service en service la recoit
+      # Le fichier d environnement de l hote ne suffit pas : la valeur servie est
+      # celle du conteneur, que le compose peut surcharger. On la demande donc au
+      # conteneur lui-meme, sans jamais l afficher.
+      ansible.builtin.shell: |
+        set -uo pipefail
+        container=$(docker ps -q --filter name=api | head -1)
+        if [ -z "$container" ]; then echo "conteneur api introuvable"; exit 0; fi
+        keyfile=$(mktemp)
+        chmod 600 "$keyfile"
+        docker exec "$container" printenv FAMILY_RESEND_API_KEY > "$keyfile" 2>/dev/null || true
+        if [ ! -s "$keyfile" ]; then echo "cle Resend absente du conteneur"; rm -f "$keyfile"; exit 0; fi
+        python3 /usr/local/sbin/alegria-resend-read '{{ alegria_resend_recipient }}' "$keyfile"
+        rm -f "$keyfile"
       register: alegria_resend_read
       changed_when: false
       failed_when: false
