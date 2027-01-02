@@ -1,0 +1,129 @@
+---
+# Recharge l'environnement du slot de production qui sert, sans changer de release.
+#
+# Les variables du runtime de production vivent dans runtime.env, lu par le compose
+# du slot au demarrage du conteneur. Ecrire une variable dans ce fichier ne change
+# donc rien tant que le conteneur n'a pas redemarre. Ce playbook fait exactement
+# cela, et rien d'autre : il relit l'etat du cycle de livraison pour savoir quel
+# slot sert, redemarre ce slot avec la meme image epinglee, puis verifie que le
+# service repond.
+#
+# Il ne bascule aucune route, ne touche ni a Caddy ni aux donnees, ne tire aucune
+# image et ne change pas de release. En cas d'echec de sante, le conteneur reste
+# sur la meme image : rien n'est perdu, on peut relancer.
+#
+# En mode --check, il lit l'etat et s'arrete sans rien redemarrer.
+- name: Recharger l environnement du slot de production servi
+  hosts: alegria
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  vars:
+    alegria_prod_root: /opt/alegria-production-neon
+    alegria_prod_state_path: '{{ alegria_prod_root }}/release-cycle/state.json'
+    alegria_prod_write_confirmed: false
+    alegria_prod_check: false
+  tasks:
+    - name: Refuser d ecrire sans accord explicite
+      ansible.builtin.assert:
+        that:
+          - alegria_prod_write_confirmed | bool or alegria_prod_check | bool
+        fail_msg: 'Refus : ecriture non confirmee (alegria_prod_write_confirmed).'
+        quiet: true
+
+    - name: Lire l etat du cycle de livraison
+      ansible.builtin.slurp:
+        src: '{{ alegria_prod_state_path }}'
+      register: alegria_prod_state_raw
+
+    - name: Deduire le slot servi
+      ansible.builtin.set_fact:
+        alegria_prod_slot: >-
+          {{ (alegria_prod_state_raw.content | b64decode | from_json).active | default('') }}
+        alegria_prod_served_sha: >-
+          {{ ((alegria_prod_state_raw.content | b64decode | from_json).slots | default({}))
+             [(alegria_prod_state_raw.content | b64decode | from_json).active | default('a')].sha | default('') }}
+
+    - name: Refuser un slot inconnu
+      ansible.builtin.assert:
+        that:
+          - alegria_prod_slot in ['a', 'b']
+        fail_msg: 'Refus : slot servi illisible dans {{ alegria_prod_state_path }}.'
+        quiet: true
+
+    - name: Nommer le projet, le port et le compose du slot servi
+      ansible.builtin.set_fact:
+        alegria_prod_project: 'alegria-production-neon{{ "" if alegria_prod_slot == "a" else "-b" }}'
+        alegria_prod_port: '{{ 18090 if alegria_prod_slot == "a" else 18091 }}'
+        alegria_prod_compose: '{{ alegria_prod_root }}/release-cycle/compose-{{ alegria_prod_slot }}.json'
+
+    - name: Exiger le compose du slot
+      ansible.builtin.stat:
+        path: '{{ alegria_prod_compose }}'
+      register: alegria_prod_compose_stat
+
+    - name: Refuser un compose absent
+      ansible.builtin.assert:
+        that:
+          - alegria_prod_compose_stat.stat.exists
+        fail_msg: 'Refus : {{ alegria_prod_compose }} est absent.'
+        quiet: true
+
+    - name: Relever l image du conteneur en service
+      ansible.builtin.command:
+        argv: ['docker', 'inspect', '--format', '{{ "{{.Config.Image}}" }}', '{{ alegria_prod_project }}-api-1']
+      register: alegria_prod_image_before
+      changed_when: false
+      failed_when: alegria_prod_image_before.rc != 0
+
+    - name: Dire ce qui va se passer
+      ansible.builtin.debug:
+        msg:
+          - 'slot servi : {{ alegria_prod_slot }} ({{ alegria_prod_project }}, boucle locale {{ alegria_prod_port }})'
+          - 'release en service : {{ alegria_prod_served_sha | default("inconnu") }}'
+          - 'image : {{ alegria_prod_image_before.stdout | trim }}'
+          - '{{ "mode check : rien ne sera redemarre" if alegria_prod_check | bool else "redemarrage du slot pour relire runtime.env" }}'
+
+    - name: Redemarrer le slot servi avec la meme image
+      ansible.builtin.shell: |
+        set -euo pipefail
+        docker compose -p '{{ alegria_prod_project }}' -f '{{ alegria_prod_compose }}' up -d --pull never 2>&1 | tail -5
+      when: not alegria_prod_check | bool
+
+    - name: Attendre un conteneur sain
+      ansible.builtin.shell: |
+        set -uo pipefail
+        for i in $(seq 1 24); do
+          s=$(docker inspect --format '{{ "{{" }}.State.Health.Status{{ "}}" }}' '{{ alegria_prod_project }}-api-1' 2>/dev/null || echo absent)
+          [ "$s" = healthy ] && { echo "$s"; exit 0; }
+          sleep 5
+        done
+        echo "$s"; exit 1
+      register: alegria_prod_health
+      changed_when: false
+      when: not alegria_prod_check | bool
+
+    - name: Controler la boucle locale du slot
+      ansible.builtin.shell: |
+        set -uo pipefail
+        code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 8 'http://127.0.0.1:{{ alegria_prod_port }}/api' || true)
+        echo "$code"
+        [ "$code" = 200 ] || [ "$code" = 401 ] || [ "$code" = 403 ]
+      register: alegria_prod_local
+      changed_when: false
+      when: not alegria_prod_check | bool
+
+    - name: Lire la version servie
+      ansible.builtin.shell: |
+        set -uo pipefail
+        curl -sS --max-time 8 'http://127.0.0.1:{{ alegria_prod_port }}/api/version' || true
+      register: alegria_prod_version
+      changed_when: false
+      when: not alegria_prod_check | bool
+
+    - name: Rapporter l etat apres rechargement
+      ansible.builtin.debug:
+        msg:
+          - 'conteneur : {{ alegria_prod_health.stdout | default("non redemarre") | trim }}'
+          - 'boucle locale /api : {{ alegria_prod_local.stdout | default("-") | trim }}'
+          - 'version servie : {{ alegria_prod_version.stdout | default("-") | trim }}'
