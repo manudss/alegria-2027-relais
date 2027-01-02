@@ -1,0 +1,102 @@
+---
+# Lit, chez Resend et depuis l hote, le dernier courriel envoye a une adresse.
+#
+# Sert a verifier un envoi reel sans dependre de la boite du destinataire : on
+# demande a Resend le message qu il a accepte, et on en extrait le lien de
+# premiere connexion quand il y en a un. La cle Resend ne quitte pas l hote.
+- name: Lire le dernier courriel envoye par la production
+  hosts: mailman
+  become: true
+  gather_facts: false
+  vars:
+    alegria_resend_recipient: ''
+  tasks:
+    - name: Refuser une demande sans destinataire
+      ansible.builtin.assert:
+        that:
+          - alegria_resend_recipient | length > 3
+          - "'@' in alegria_resend_recipient"
+        fail_msg: "Destinataire manquant."
+
+    - name: Interroger Resend depuis l hote
+      ansible.builtin.shell: |
+        set -uo pipefail
+        env_file=/opt/alegria-production-neon/runtime.env
+        if [ ! -r "$env_file" ]; then echo "runtime.env introuvable"; exit 0; fi
+        key=$(grep '^FAMILY_RESEND_API_KEY=' "$env_file" | head -1 | cut -d= -f2- | tr -d '"'"'"'"'"')
+        if [ -z "$key" ]; then echo "cle Resend absente du runtime.env"; exit 0; fi
+        recipient='{{ alegria_resend_recipient }}'
+        list=$(mktemp)
+        curl -sS --max-time 25 -H "Authorization: Bearer $key" \
+          "https://api.resend.com/emails?limit=100" -o "$list"
+        python3 - "$list" "$recipient" <<'PY'
+        import json
+        import sys
+
+        path, needle = sys.argv[1], sys.argv[2].lower()
+        try:
+            data = json.load(open(path, encoding='utf-8'))
+        except Exception:
+            print('reponse Resend illisible')
+            raise SystemExit(0)
+        if not isinstance(data, dict):
+            print('reponse Resend inattendue')
+            raise SystemExit(0)
+        if data.get('name') or data.get('message'):
+            print('refus Resend : ' + str(data.get('name')) + ' ' + str(data.get('message')))
+            raise SystemExit(0)
+        rows = data.get('data') or data.get('items') or []
+        print('messages recents : ' + str(len(rows)))
+        hits = [row for row in rows if any(needle == str(x).lower() for x in (row.get('to') or []))]
+        if not hits:
+            print('aucun message vers ' + needle)
+            raise SystemExit(0)
+        hits.sort(key=lambda row: str(row.get('created_at') or ''), reverse=True)
+        for row in hits[:3]:
+            print('--- id : ' + str(row.get('id')))
+            print('    sujet : ' + str(row.get('subject')))
+            print('    cree : ' + str(row.get('created_at')))
+            print('    dernier evenement : ' + str(row.get('last_event')))
+        print('IDENT=' + str(hits[0].get('id')))
+        PY
+        rm -f "$list"
+      register: alegria_resend_list
+      changed_when: false
+
+    - name: Lire le message retenu et en extraire le lien
+      ansible.builtin.shell: |
+        set -uo pipefail
+        env_file=/opt/alegria-production-neon/runtime.env
+        key=$(grep '^FAMILY_RESEND_API_KEY=' "$env_file" | head -1 | cut -d= -f2- | tr -d '"'"'"'"'"')
+        ident=$(printf '%s\n' '{{ alegria_resend_list.stdout }}' | sed -n 's/^IDENT=//p' | head -1)
+        if [ -z "$ident" ]; then echo "aucun message a lire"; exit 0; fi
+        body=$(mktemp)
+        curl -sS --max-time 25 -H "Authorization: Bearer $key" \
+          "https://api.resend.com/emails/$ident" -o "$body"
+        python3 - "$body" <<'PY'
+        import json
+        import re
+        import sys
+
+        try:
+            data = json.load(open(sys.argv[1], encoding='utf-8'))
+        except Exception:
+            print('reponse Resend illisible')
+            raise SystemExit(0)
+        if not isinstance(data, dict):
+            print('reponse Resend inattendue')
+            raise SystemExit(0)
+        print('sujet relu : ' + str(data.get('subject')))
+        print('destinataires : ' + str(data.get('to')))
+        print('dernier evenement : ' + str(data.get('last_event')))
+        text = ' '.join(str(data.get(k) or '') for k in ('html', 'text'))
+        for match in sorted(set(re.findall(r'https?://[^"\'<>\s]*premiere-connexion[^"\'<>\s]*', text))):
+            print('LIEN=' + match)
+        PY
+        rm -f "$body"
+      register: alegria_resend_mail
+      changed_when: false
+
+    - name: Rapporter
+      ansible.builtin.debug:
+        msg: '{{ alegria_resend_list.stdout_lines | default([]) + alegria_resend_mail.stdout_lines | default([]) }}'
