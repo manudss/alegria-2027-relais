@@ -33,20 +33,26 @@ export class ManagedIdentityOptionalPassword1794000000000 implements MigrationIn
       await queryRunner.query('ALTER TABLE public.users ALTER COLUMN "passwordHash" DROP NOT NULL');
     }
 
-    if (present.has('neon_auth_id')) {
+    if (!present.has('neon_auth_id')) return;
+
+    // Lignee de production seulement : la ou la colonne historique existe encore.
+    // Sur la lignee de previsualisation elle a disparu, et des comptes de fixture
+    // vivent sans aucune identite : y poser cette contrainte casserait les jeux de
+    // donnees de recette sans rien apporter.
+    if (present.has('passwordHash')) {
       await queryRunner.query(
         'ALTER TABLE public.users DROP CONSTRAINT IF EXISTS "CHK_users_managed_identity_pair"',
       );
       await queryRunner.query(
         'ALTER TABLE public.users DROP CONSTRAINT IF EXISTS "CHK_users_identity_present"',
       );
-      const legacy = present.has('passwordHash') ? '"passwordHash" IS NOT NULL OR ' : '';
       await queryRunner.query(`ALTER TABLE public.users ADD CONSTRAINT "CHK_users_identity_present"
-        CHECK (${legacy}(neon_auth_id IS NOT NULL AND length(btrim(neon_auth_id)) > 0))`);
-      await queryRunner.query(
-        'CREATE UNIQUE INDEX IF NOT EXISTS "UQ_users_neon_auth_id" ON public.users (neon_auth_id) WHERE neon_auth_id IS NOT NULL',
-      );
+        CHECK ("passwordHash" IS NOT NULL OR (neon_auth_id IS NOT NULL AND length(btrim(neon_auth_id)) > 0))`);
     }
+
+    await queryRunner.query(
+      'CREATE UNIQUE INDEX IF NOT EXISTS "UQ_users_neon_auth_id" ON public.users (neon_auth_id) WHERE neon_auth_id IS NOT NULL',
+    );
   }
 
   async down(queryRunner: QueryRunner): Promise<void> {
