@@ -60,6 +60,68 @@
       register: alegria_mail_log
       changed_when: false
 
+    - name: Chercher le destinataire dans la boite de test Mailpit
+      ansible.builtin.shell: |
+        set -uo pipefail
+        address='{{ alegria_mail_log_recipient }}'
+        found=0
+        # 1. L API de Mailpit, sur la boucle locale, si elle repond.
+        for port in 18085 18185 8025; do
+          if curl -sS --max-time 4 "http://127.0.0.1:$port/api/v1/messages?limit=500" -o /tmp/mailpit-messages.json 2>/dev/null; then
+            hits=$(python3 - /tmp/mailpit-messages.json "$address" <<'PY'
+        import json
+        import sys
+        try:
+            data = json.load(open(sys.argv[1], encoding='utf-8'))
+        except Exception:
+            sys.exit(0)
+        needle = sys.argv[2].lower()
+        for message in data.get('messages', []):
+            blob = json.dumps(message).lower()
+            if needle in blob:
+                print(json.dumps({k: message.get(k) for k in ('ID', 'Created', 'Subject', 'From', 'To')}, ensure_ascii=False))
+        PY
+        )
+            if [ -n "$hits" ]; then
+              found=1
+              echo "=== Mailpit (port $port)"
+              printf '%s\n' "$hits"
+            fi
+          fi
+        done
+        # 2. A defaut, la base de la boite de capture, en lecture seule.
+        for base in /var/lib/alegria-mailpit/data/capture.sqlite /var/lib/alegria-tools/mailpit/data/capture.sqlite; do
+          if [ -r "$base" ]; then
+            echo "=== base $base"
+            python3 - "$base" "$address" <<'PY'
+        import sqlite3
+        import sys
+        path, needle = sys.argv[1], sys.argv[2].lower()
+        try:
+            con = sqlite3.connect('file:' + path + '?mode=ro', uri=True)
+        except Exception as exc:
+            print('illisible : ' + str(exc))
+            raise SystemExit(0)
+        tables = [row[0] for row in con.execute("select name from sqlite_master where type='table'")]
+        print('tables : ' + ', '.join(tables))
+        for table in tables:
+            try:
+                columns = [row[1] for row in con.execute('pragma table_info(' + table + ')')]
+            except Exception:
+                continue
+            for row in con.execute('select * from ' + table + ' limit 500'):
+                blob = ' '.join(str(value) for value in row).lower()
+                if needle in blob:
+                    print(table + ' : ' + ' | '.join(str(value)[:120] for value in row))
+        PY
+          fi
+        done
+        if [ "$found" = 0 ]; then
+          echo "aucune trace de $address dans la boite de test Mailpit"
+        fi
+      register: alegria_mailpit_search
+      changed_when: false
+
     - name: Rapporter ce que disent les journaux
       ansible.builtin.debug:
-        msg: '{{ alegria_mail_log.stdout_lines | default([]) }}'
+        msg: '{{ alegria_mail_log.stdout_lines | default([]) + (alegria_mailpit_search.stdout_lines | default([])) }}'
