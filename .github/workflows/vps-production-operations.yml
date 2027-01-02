@@ -42,7 +42,7 @@ concurrency:
 jobs:
   operate:
     if: >-
-      github.repository == 'manudss/intranet-allegria-2027'
+      (github.repository == 'manudss/intranet-allegria-2027' || github.repository == 'manudss/alegria-2027-relais')
       && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -52,6 +52,9 @@ jobs:
       contents: read
       packages: read
     env:
+      # Le paquet d images suit le depot qui publie : le relais publie sous son
+      # propre nom, l original sous le sien. Les playbooks acceptent les deux.
+      PROD_IMAGE: ghcr.io/manudss/${{ github.repository == 'manudss/alegria-2027-relais' && 'alegria-2027-relais' || 'intranet-allegria-2027' }}-vps-production
       ALEGRIA_MAILMAN_SSH_HOST: ${{ secrets.ALEGRIA_MAILMAN_SSH_HOST }}
       ALEGRIA_MAILMAN_SSH_USER: ${{ secrets.ALEGRIA_MAILMAN_SSH_USER }}
       ALEGRIA_MAILMAN_SSH_KEY: ${{ secrets.ALEGRIA_MAILMAN_SSH_KEY }}
@@ -149,7 +152,7 @@ jobs:
         run: |
           set -eu
           INVENTORY="$RUNNER_TEMP/ssh/inventory.json"
-          ansible alegria -i "$INVENTORY" -m ansible.builtin.command \
+          ansible alegria -i "$INVENTORY" -b -m ansible.builtin.command \
             -a "cat $ROOT/release-cycle/state.json" > "$RUNNER_TEMP/state-raw.txt"
           python3 - "$RUNNER_TEMP/state-raw.txt" <<'PY'
           import json
@@ -188,7 +191,7 @@ jobs:
           INVENTORY="$RUNNER_TEMP/ssh/inventory.json"
           ansible-playbook -i "$INVENTORY" deploy/ansible/prod-slot-verify.yml -e alegria_prod_slot=a
           ansible-playbook -i "$INVENTORY" deploy/ansible/prod-slot-verify.yml -e alegria_prod_slot=b
-          ansible alegria -i "$INVENTORY" -m ansible.builtin.command \
+          ansible alegria -i "$INVENTORY" -b -m ansible.builtin.shell \
             -a "grep -oE '127[.]0[.]0[.]1:1809[01]' /etc/caddy/alegria-production-neon.caddy | sort -u"
 
       - name: Retrouver la publication de production du SHA
@@ -242,8 +245,8 @@ jobs:
           ansible-playbook -i "$INVENTORY" deploy/ansible/prod-release.yml \
             -e "alegria_prod_slot=$TARGET_SLOT" \
             -e "alegria_prod_target_port=$TARGET_PORT" \
-            -e "alegria_prod_runtime_image=ghcr.io/manudss/intranet-allegria-2027-vps-production@$RUNTIME_DIGEST" \
-            -e "alegria_prod_migration_image=ghcr.io/manudss/intranet-allegria-2027-vps-production-migrations@$MIGRATION_DIGEST" \
+            -e "alegria_prod_runtime_image=$PROD_IMAGE@$RUNTIME_DIGEST" \
+            -e "alegria_prod_migration_image=$PROD_IMAGE@$MIGRATION_DIGEST" \
             -e "alegria_prod_sha=$SHA" \
             -e "alegria_prod_publication_run=$PUBLICATION_RUN" \
             -e "alegria_prod_ci_run=$CI_RUN" \
@@ -280,5 +283,5 @@ jobs:
           set -eu
           INVENTORY="$RUNNER_TEMP/ssh/inventory.json"
           ansible-playbook -i "$INVENTORY" deploy/ansible/prod-slot-verify.yml -e "alegria_prod_slot=$TARGET_SLOT"
-          ansible alegria -i "$INVENTORY" -m ansible.builtin.command \
+          ansible alegria -i "$INVENTORY" -b -m ansible.builtin.command \
             -a "curl -sS --max-time 8 http://127.0.0.1:$TARGET_PORT/api/version"
