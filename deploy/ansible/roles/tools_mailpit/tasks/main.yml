@@ -43,10 +43,10 @@
     group: root
     mode: '0640'
   loop:
-    - { src: "{{ playbook_dir }}/../deploy/ovh-tools-isolated/policy.mjs", dest: "{{ tools_mailpit_root }}/gate/policy.mjs" }
-    - { src: "{{ playbook_dir }}/../deploy/ovh-tools-isolated/mailpit/run.mjs", dest: "{{ tools_mailpit_root }}/gate/mailpit/run.mjs" }
-    - { src: "{{ playbook_dir }}/../deploy/ovh-tools-isolated/mailpit/gate.mjs", dest: "{{ tools_mailpit_root }}/gate/mailpit/gate.mjs" }
-    - { src: "{{ playbook_dir }}/../deploy/ovh-tools-isolated/mailpit/identity.mjs", dest: "{{ tools_mailpit_root }}/gate/mailpit/identity.mjs" }
+    - { src: "{{ playbook_dir }}/../ovh-tools-isolated/policy.mjs", dest: "{{ tools_mailpit_root }}/gate/policy.mjs" }
+    - { src: "{{ playbook_dir }}/../ovh-tools-isolated/mailpit/run.mjs", dest: "{{ tools_mailpit_root }}/gate/mailpit/run.mjs" }
+    - { src: "{{ playbook_dir }}/../ovh-tools-isolated/mailpit/gate.mjs", dest: "{{ tools_mailpit_root }}/gate/mailpit/gate.mjs" }
+    - { src: "{{ playbook_dir }}/../ovh-tools-isolated/mailpit/identity.mjs", dest: "{{ tools_mailpit_root }}/gate/mailpit/identity.mjs" }
   loop_control:
     label: "{{ item.dest }}"
 
