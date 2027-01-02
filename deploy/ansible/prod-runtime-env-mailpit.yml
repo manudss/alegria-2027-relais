@@ -1,0 +1,131 @@
+---
+# Branche Mailpit sur le SSO : variables d'habilitation cote intranet, secret partage.
+#
+# Le client OAuth de la passerelle existe deja, son secret aussi (ecrit par
+# tools-mailpit-oauth-secret.yml). Il manque le cote intranet : les variables qui
+# activent les points d'entree de l'outil, et le secret que la passerelle presente
+# pour prouver l'identite qu'elle a validee.
+#
+# Le secret d'habilitation est genere ici, sur l'hote, et n'est jamais affiche :
+# il est ecrit a la fois dans le runtime.env de la production et dans le fichier
+# que lira la passerelle. Un second passage reutilise la valeur existante.
+- name: Variables d habilitation Mailpit dans la production
+  hosts: alegria
+  gather_facts: false
+  become: true
+  vars:
+    alegria_prod_root: /opt/alegria-production-neon
+    alegria_runtime_env: '{{ alegria_prod_root }}/runtime.env'
+    alegria_mailpit_client_id: qrdwVKIXleVWhkqyoFeiVlwltIryWldQ
+    alegria_mailpit_callback: https://mailpit.alegria2027.fr/oauth2/callback
+    alegria_mailpit_auth_dir: /var/lib/alegria-tools/mailpit/auth
+    alegria_mailpit_entitlement_file: '{{ alegria_mailpit_auth_dir }}/entitlement_secret'
+    alegria_mailpit_gate_uid: 10485
+    alegria_mailpit_gate_gid: 10485
+    alegria_mailpit_write_confirmed: false
+  tasks:
+    - name: Refuser d ecrire sans accord explicite
+      ansible.builtin.assert:
+        that:
+          - alegria_mailpit_write_confirmed | bool
+        fail_msg: 'Refus : ecriture non confirmee (alegria_mailpit_write_confirmed).'
+        quiet: true
+
+    - name: Refuser un chemin inattendu
+      ansible.builtin.assert:
+        that:
+          - alegria_runtime_env is search('^/opt/alegria-production-neon/runtime[.]env$')
+        fail_msg: 'Refus : runtime.env de la production attendu.'
+        quiet: true
+
+    - name: Exiger le runtime.env existant et protege
+      ansible.builtin.stat:
+        path: '{{ alegria_runtime_env }}'
+      register: alegria_runtime_env_stat
+
+    - name: Refuser un runtime.env absent
+      ansible.builtin.assert:
+        that:
+          - alegria_runtime_env_stat.stat.exists
+          - alegria_runtime_env_stat.stat.pw_name == 'root'
+        fail_msg: 'Refus : {{ alegria_runtime_env }} doit exister et appartenir a root.'
+        quiet: true
+
+    - name: Ecrire les variables d habilitation et le secret partage
+      ansible.builtin.shell: |
+        set -euo pipefail
+        runtime='{{ alegria_runtime_env }}'
+        cp -a "$runtime" "$runtime.avant-mailpit-sso-$(date +%Y%m%d%H%M%S)"
+        python3 - "$runtime" '{{ alegria_mailpit_client_id }}' '{{ alegria_mailpit_callback }}' \
+          '{{ alegria_mailpit_entitlement_file }}' '{{ alegria_mailpit_auth_dir }}' <<'PY'
+        import os
+        import secrets
+        import sys
+
+        runtime, client_id, callback, entitlement_file, auth_dir = sys.argv[1:6]
+
+        def read(path):
+            values = {}
+            if not os.path.exists(path):
+                return values
+            with open(path, encoding='utf-8') as stream:
+                for line in stream:
+                    line = line.strip()
+                    if line and not line.startswith('#') and '=' in line:
+                        key, value = line.split('=', 1)
+                        values[key.strip()] = value
+            return values
+
+        current = read(runtime)
+        token = current.get('ALEGRIA_MAILPIT_ACCESS_TOKEN', '').strip()
+        if len(token) < 32:
+            token = secrets.token_urlsafe(48)
+
+        wanted = {
+            'ALEGRIA_MAILPIT_OIDC_ENABLED': 'true',
+            'ALEGRIA_MAILPIT_OIDC_CLIENT_ID': client_id,
+            'ALEGRIA_MAILPIT_OIDC_CALLBACK': callback,
+            'ALEGRIA_MAILPIT_ACCESS_TOKEN': token,
+        }
+
+        lines = []
+        with open(runtime, encoding='utf-8') as stream:
+            for line in stream:
+                key = line.split('=', 1)[0].strip() if '=' in line else None
+                if key in wanted:
+                    lines.append(f'{key}={wanted.pop(key)}\n')
+                else:
+                    lines.append(line)
+        for key, value in wanted.items():
+            if lines and not lines[-1].endswith('\n'):
+                lines[-1] += '\n'
+            lines.append(f'{key}={value}\n')
+        with open(runtime, 'w', encoding='utf-8') as stream:
+            stream.writelines(lines)
+
+        os.makedirs(auth_dir, exist_ok=True)
+        with open(entitlement_file, 'w', encoding='utf-8') as stream:
+            stream.write(token + '\n')
+        os.chmod(entitlement_file, 0o600)
+        print('variables posees : ' + ', '.join(sorted(['ALEGRIA_MAILPIT_OIDC_ENABLED',
+              'ALEGRIA_MAILPIT_OIDC_CLIENT_ID', 'ALEGRIA_MAILPIT_OIDC_CALLBACK',
+              'ALEGRIA_MAILPIT_ACCESS_TOKEN'])))
+        print('secret partage ecrit dans : ' + entitlement_file)
+        PY
+      register: alegria_mailpit_env
+      changed_when: "'variables posees' in alegria_mailpit_env.stdout"
+
+    - name: Donner le fichier du secret a l utilisateur de la passerelle
+      ansible.builtin.file:
+        path: '{{ alegria_mailpit_entitlement_file }}'
+        owner: '{{ alegria_mailpit_gate_uid }}'
+        group: '{{ alegria_mailpit_gate_gid }}'
+        mode: '0400'
+
+    - name: Rapporter ce qui a ete pose, sans le secret
+      ansible.builtin.debug:
+        msg:
+          - '{{ alegria_mailpit_env.stdout_lines }}'
+          - 'client OAuth : {{ alegria_mailpit_client_id }}'
+          - 'adresse de retour : {{ alegria_mailpit_callback }}'
+          - 'le conteneur doit etre recharge pour lire ces variables'
