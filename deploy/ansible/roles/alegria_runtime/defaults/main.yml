@@ -25,7 +25,7 @@ alegria_runtime_port: 0
 alegria_runtime_project_pattern: '^alegria-(served-candidate|production|production-b)-[0-9a-f]{8,40}$'
 
 # Motif d image accepte : la preprod et la production n ont pas la meme.
-alegria_runtime_image_pattern: '^ghcr[.]io/manudss/intranet-allegria-2027-preproduction@sha256:[0-9a-f]{64}$'
+alegria_runtime_image_pattern: '^ghcr[.]io/manudss/(intranet-alegria-2027|alegria-2027-relais)-preproduction@sha256:[0-9a-f]{64}$'
 
 # Plage de ports acceptee pour un slot.
 alegria_runtime_port_pattern: '^1809[3-9]$'
