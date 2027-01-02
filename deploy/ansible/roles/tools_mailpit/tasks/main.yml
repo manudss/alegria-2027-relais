@@ -35,6 +35,19 @@
     - { path: "{{ tools_mailpit_state }}/auth", mode: '0750' }
     - { path: "{{ tools_mailpit_state }}/secrets", owner: "{{ tools_mailpit_gate_uid }}", group: "{{ tools_mailpit_gate_uid }}", mode: '0700' }
 
+- name: Rendre le chemin du projet traversable par la passerelle
+  # Un utilisateur ne peut entrer dans un dossier que si chaque parent l autorise :
+  # /opt/alegria-tools appartenait a root seul, donc le conteneur ne voyait pas
+  # ses propres fichiers.
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: "{{ tools_mailpit_gate_uid }}"
+    mode: '0750'
+  loop:
+    - /opt/alegria-tools
+
 - name: Poser les sources de la passerelle
   # Le conteneur tourne avec son propre utilisateur : les fichiers doivent etre
   # lisibles par son groupe, sinon Node ne voit pas son point d entree.
@@ -172,6 +185,25 @@
   delay: 5
   until: tools_mailpit_ui.status in [200, 401]
 
+- name: Verifier ce que la passerelle voit de ses propres fichiers
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - -u
+      - "{{ tools_mailpit_gate_uid }}:{{ tools_mailpit_gate_uid }}"
+      - -v
+      - "{{ tools_mailpit_root }}/gate:/app:ro"
+      - "{{ tools_mailpit_gate_image }}"
+      - ls
+      - -l
+      - /app
+      - /app/mailpit
+  register: tools_mailpit_gate_view
+  changed_when: false
+  failed_when: false
+
 - name: Verifier que la passerelle ecoute
   ansible.builtin.command: ss -lnt
   register: tools_mailpit_sockets
@@ -201,7 +233,7 @@
   ansible.builtin.assert:
     that:
       - ("127.0.0.1:" ~ tools_mailpit_gate_port) in tools_mailpit_sockets.stdout
-    fail_msg: "La passerelle n ecoute pas sur le port attendu. Etat : {{ tools_mailpit_gate_diag.stdout_lines | default([]) }}"
+    fail_msg: "La passerelle n ecoute pas sur le port attendu. Etat : {{ tools_mailpit_gate_diag.stdout_lines | default([]) }} Vue du conteneur : {{ tools_mailpit_gate_view.stdout_lines | default([]) }} {{ tools_mailpit_gate_view.stderr | default('') }}"
     quiet: true
 
 - name: Dire l etat
