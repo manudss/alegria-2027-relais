@@ -95,7 +95,7 @@ export async function sendFamilyAccessCode(
     host: config.get<string>('FAMILY_SMTP_HOST'),
     port: Number(config.get('FAMILY_SMTP_PORT', 587)),
     secure: config.get('FAMILY_SMTP_SECURE') === 'true',
-    requireTLS: true,
+    requireTLS: config.get<string>('FAMILY_SMTP_REQUIRE_TLS', 'true') !== 'false',
     auth: config.get('FAMILY_SMTP_USER')
       ? { user: config.get('FAMILY_SMTP_USER'), pass: config.get('FAMILY_SMTP_PASSWORD') }
       : undefined,
