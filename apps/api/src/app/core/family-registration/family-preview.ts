@@ -79,8 +79,10 @@ export function familyPreviewHealthEnabled(config: Pick<ConfigService, 'get'>): 
 /** Admin option (access_options) that closes the demo health circuit. Absent = open in a demo. */
 export const HEALTH_DEMO_CLOSED_OPTION = 'HEALTH_DEMO_CLOSED';
 /**
- * Demo environment opt-in (Oracle demo, PR previews), fictional data only. Never set on
- * production. The throwaway encryption key comes from the environment, never from the code.
+ * Demo environment opt-in (Oracle demo, PR previews, and the production shakedown ordered
+ * by Emmanuel on 2 January 2027), fictional data only. Closes with HEALTH_DEMO_CLOSED or by
+ * removing the variable. The throwaway encryption key comes from the environment, never
+ * from the code.
  */
 export function familyDemoHealthEnv(config: Pick<ConfigService, 'get'>): boolean {
   return config.get('FAMILY_HEALTH_DEMO_OPEN') === 'fictional-only';
