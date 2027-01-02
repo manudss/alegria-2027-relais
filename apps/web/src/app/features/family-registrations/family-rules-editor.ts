@@ -170,10 +170,20 @@ export class FamilyRulesEditor implements OnInit {
       ],
     }));
   }
+  /**
+   * L'ecran affiche des champs que l'API ajoute elle-meme (delegations, mode
+   * sanitaire, indicateurs de preversion). Les renvoyer fait refuser
+   * l'enregistrement : « Regle inconnue ». On n'envoie donc que les cles des
+   * regles editables, telles que le serveur les definit.
+   */
   protected async save() {
     this.busy.set(true);
+    const current = this.rules() as unknown as Record<string, unknown>;
+    const body = Object.fromEntries(
+      Object.keys(DEFAULT_FAMILY_RULES).map((key) => [key, current[key]]),
+    ) as unknown as FamilyRules;
     try {
-      this.rules.set(await firstValueFrom(this.api.configure(this.rules())));
+      this.rules.set(await firstValueFrom(this.api.configure(body)));
       this.status.set('Règles enregistrées.');
     } catch {
       this.status.set(
