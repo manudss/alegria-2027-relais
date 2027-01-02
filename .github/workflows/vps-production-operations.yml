@@ -42,11 +42,15 @@ concurrency:
 jobs:
   operate:
     if: >-
-      github.repository == 'manudss/intranet-allegria-2027'
+      (github.repository == 'manudss/intranet-allegria-2027' || github.repository == 'manudss/alegria-2027-relais')
       && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: production
+    env:
+      # Le paquet d images suit le depot qui publie : le relais publie sous son
+      # propre nom, l original sous le sien. Les playbooks acceptent les deux.
+      PROD_IMAGE: ghcr.io/manudss/${{ github.repository == 'alegria-2027-relais' && 'alegria-2027-relais' || 'intranet-allegria-2027' }}-vps-production
     permissions:
       actions: read
       contents: read
@@ -242,8 +246,8 @@ jobs:
           ansible-playbook -i "$INVENTORY" deploy/ansible/prod-release.yml \
             -e "alegria_prod_slot=$TARGET_SLOT" \
             -e "alegria_prod_target_port=$TARGET_PORT" \
-            -e "alegria_prod_runtime_image=ghcr.io/manudss/intranet-allegria-2027-vps-production@$RUNTIME_DIGEST" \
-            -e "alegria_prod_migration_image=ghcr.io/manudss/intranet-allegria-2027-vps-production-migrations@$MIGRATION_DIGEST" \
+            -e "alegria_prod_runtime_image=$PROD_IMAGE@$RUNTIME_DIGEST" \
+            -e "alegria_prod_migration_image=$PROD_IMAGE@$MIGRATION_DIGEST" \
             -e "alegria_prod_sha=$SHA" \
             -e "alegria_prod_publication_run=$PUBLICATION_RUN" \
             -e "alegria_prod_ci_run=$CI_RUN" \
