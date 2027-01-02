@@ -27,8 +27,8 @@
     group: "{{ item.group | default('root') }}"
     mode: "{{ item.mode }}"
   loop:
-    - { path: "{{ tools_mailpit_root }}", mode: '0750' }
-    - { path: "{{ tools_mailpit_root }}/gate/mailpit", mode: '0750' }
+    - { path: "{{ tools_mailpit_root }}", group: "{{ tools_mailpit_gate_uid }}", mode: '0750' }
+    - { path: "{{ tools_mailpit_root }}/gate/mailpit", group: "{{ tools_mailpit_gate_uid }}", mode: '0750' }
     - { path: "{{ tools_mailpit_state }}", mode: '0750' }
     - { path: "{{ tools_mailpit_state }}/data", owner: "{{ tools_mailpit_uid }}", group: "{{ tools_mailpit_gid }}", mode: '0750' }
     - { path: "{{ tools_mailpit_state }}/edge", owner: "{{ tools_mailpit_uid }}", group: "{{ tools_mailpit_gid }}", mode: '0750' }
@@ -36,19 +36,61 @@
     - { path: "{{ tools_mailpit_state }}/secrets", owner: "{{ tools_mailpit_gate_uid }}", group: "{{ tools_mailpit_gate_uid }}", mode: '0700' }
 
 - name: Poser les sources de la passerelle
+  # Le conteneur tourne avec son propre utilisateur : les fichiers doivent etre
+  # lisibles par son groupe, sinon Node ne voit pas son point d entree.
   ansible.builtin.copy:
     src: "{{ item.src }}"
     dest: "{{ item.dest }}"
     owner: root
-    group: root
+    group: "{{ tools_mailpit_gate_uid }}"
     mode: '0640'
   loop:
     - { src: "{{ playbook_dir }}/../ovh-tools-isolated/policy.mjs", dest: "{{ tools_mailpit_root }}/gate/policy.mjs" }
     - { src: "{{ playbook_dir }}/../ovh-tools-isolated/mailpit/run.mjs", dest: "{{ tools_mailpit_root }}/gate/mailpit/run.mjs" }
     - { src: "{{ playbook_dir }}/../ovh-tools-isolated/mailpit/gate.mjs", dest: "{{ tools_mailpit_root }}/gate/mailpit/gate.mjs" }
     - { src: "{{ playbook_dir }}/../ovh-tools-isolated/mailpit/identity.mjs", dest: "{{ tools_mailpit_root }}/gate/mailpit/identity.mjs" }
+    - { src: "{{ playbook_dir }}/../ovh-tools-isolated/package.json", dest: "{{ tools_mailpit_root }}/gate/package.json" }
+    - { src: "{{ playbook_dir }}/../ovh-tools-isolated/package-lock.json", dest: "{{ tools_mailpit_root }}/gate/package-lock.json" }
   loop_control:
     label: "{{ item.dest }}"
+
+- name: Installer les dependances de la passerelle
+  # L image Node de base ne contient pas le client OAuth : on installe les
+  # dependances du depot une fois, sur l hote, et le conteneur les monte en
+  # lecture seule avec le reste de /app.
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - -v
+      - "{{ tools_mailpit_root }}/gate:/app"
+      - -w
+      - /app
+      - -e
+      - npm_config_cache=/tmp/npm
+      - "{{ tools_mailpit_gate_image }}"
+      - npm
+      - ci
+      - --omit=dev
+      - --no-audit
+      - --no-fund
+  args:
+    creates: "{{ tools_mailpit_root }}/gate/node_modules/openid-client/package.json"
+  register: tools_mailpit_gate_npm
+  changed_when: tools_mailpit_gate_npm.rc == 0
+
+- name: Poser la configuration de relais du service de bord
+  # Le service de bord relaie vers la capture par le reseau interne du projet.
+  ansible.builtin.copy:
+    dest: "{{ tools_mailpit_state }}/auth/edge-handoff.yaml"
+    owner: root
+    group: "{{ tools_mailpit_uid }}"
+    mode: '0640'
+    content: |
+      host: capture
+      port: 1025
+      auth: none
 
 - name: Poser les secrets de la passerelle
   ansible.builtin.copy:
