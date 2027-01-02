@@ -24,22 +24,38 @@
       ansible.builtin.shell: |
         set -uo pipefail
         address='{{ alegria_mail_log_recipient }}'
-        found=0
-        for source in /var/log/mail.log /var/log/mail.log.1 /var/log/syslog; do
+        total=0
+        # 1. Journaux de fichier, s il y en a.
+        for source in /var/log/mail.log /var/log/mail.log.1 /var/log/maillog; do
           if [ -r "$source" ]; then
-            hits=$(grep -F "$address" "$source" 2>/dev/null | tail -n '{{ alegria_mail_log_lines }}')
+            hits=$(grep -F "$address" "$source" 2>/dev/null | grep -v 'ansible-ansible' | tail -n '{{ alegria_mail_log_lines }}')
             if [ -n "$hits" ]; then
-              found=1
+              total=$((total + $(printf '%s\n' "$hits" | wc -l)))
               echo "=== $source"
               printf '%s\n' "$hits"
             fi
           fi
         done
-        if [ "$found" = 0 ]; then
-          echo '=== journalctl (postfix)'
-          journalctl -u postfix@- --no-pager --since 'today' 2>/dev/null | grep -F "$address" | tail -n '{{ alegria_mail_log_lines }}' || true
-          echo '=== journalctl (tout)'
-          journalctl --no-pager --since 'today' 2>/dev/null | grep -F "$address" | tail -n '{{ alegria_mail_log_lines }}' || true
+        # 2. Journal systeme, en visant les unites Postfix et en excluant la
+        #    ligne de cette commande elle-meme, qui contient l adresse cherchee.
+        journal=$(journalctl --no-pager --since 'today' 2>/dev/null \
+          | grep -iE 'postfix|opendkim|dovecot' \
+          | grep -F "$address" \
+          | grep -v 'ansible-ansible' \
+          | tail -n '{{ alegria_mail_log_lines }}' || true)
+        if [ -n "$journal" ]; then
+          total=$((total + $(printf '%s\n' "$journal" | wc -l)))
+          echo '=== journal systeme (postfix)'
+          printf '%s\n' "$journal"
+        fi
+        # 3. Etat de la file : un message encore en attente se voit ici.
+        if command -v postqueue >/dev/null 2>&1; then
+          echo '=== file d attente'
+          postqueue -p 2>/dev/null | grep -F "$address" || echo 'aucun message en attente pour cette adresse'
+        fi
+        echo "=== total de lignes trouvees : $total"
+        if [ "$total" = 0 ]; then
+          echo "aucune trace de $address dans les journaux de courriel de cet hote"
         fi
       register: alegria_mail_log
       changed_when: false
