@@ -55,6 +55,7 @@ async function send(config: ConfigService, to: string, subject: string, text: st
       port: Number(config.get('FAMILY_SMTP_PORT', 587)),
       secure: config.get('FAMILY_SMTP_SECURE') === 'true',
       requireTLS: config.get<string>('FAMILY_SMTP_REQUIRE_TLS', 'true') !== 'false',
+    ignoreTLS: config.get<string>('FAMILY_SMTP_IGNORE_TLS', 'false') === 'true',
       auth: config.get('FAMILY_SMTP_USER')
         ? { user: config.get('FAMILY_SMTP_USER'), pass: config.get('FAMILY_SMTP_PASSWORD') }
         : undefined,
