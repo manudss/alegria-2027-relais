@@ -16,6 +16,7 @@ services:
       FAMILY_SMTP_PORT: ${FAMILY_SMTP_PORT:-25}
       FAMILY_SMTP_SECURE: ${FAMILY_SMTP_SECURE:-false}
       FAMILY_SMTP_REQUIRE_TLS: ${FAMILY_SMTP_REQUIRE_TLS:-false}
+      FAMILY_SMTP_IGNORE_TLS: ${FAMILY_SMTP_IGNORE_TLS:-true}
       FAMILY_MAIL_FROM: "${FAMILY_MAIL_FROM:-Intranet Alegria <ne-pas-repondre@test.alegria2027.fr>}"
       CORS_ORIGIN: https://${PREPROD_INTRANET_HOST},https://${PREPROD_SITE_HOST},https://${PREPROD_MOBILE_HOST}
     ports:
