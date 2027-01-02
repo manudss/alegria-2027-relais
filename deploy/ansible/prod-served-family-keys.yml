@@ -24,6 +24,11 @@
     alegria_family_keys:
       FAMILY_RESEND_API_KEY: ALEGRIA_FAMILY_RESEND_KEY
       FAMILY_HEALTH_ENCRYPTION_KEY: ALEGRIA_FAMILY_HEALTH_KEY
+      # Le compose du slot en service a ete rendu avant ces reglages : il ne porte
+      # ni le transport ni l'expediteur. On les pose donc dans runtime.env, ou
+      # l'application les lit de toute facon.
+      FAMILY_MAIL_PROVIDER: ALEGRIA_FAMILY_MAIL_PROVIDER
+      FAMILY_MAIL_FROM: ALEGRIA_FAMILY_MAIL_FROM
   tasks:
     - name: Refuser un chemin inattendu
       ansible.builtin.assert:
@@ -38,6 +43,8 @@
         that:
           - lookup('env', 'ALEGRIA_FAMILY_RESEND_KEY') is match('^[A-Za-z0-9_-]{20,200}$')
           - lookup('env', 'ALEGRIA_FAMILY_HEALTH_KEY') is match('^[A-Za-z0-9+/]{43}=$')
+          - lookup('env', 'ALEGRIA_FAMILY_MAIL_PROVIDER') in ['resend', 'smtp']
+          - lookup('env', 'ALEGRIA_FAMILY_MAIL_FROM') is match('^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$')
         fail_msg: >-
           Refus : ALEGRIA_FAMILY_RESEND_KEY et ALEGRIA_FAMILY_HEALTH_KEY doivent
           etre fournies dans l'environnement. La cle de sante est la
@@ -79,7 +86,7 @@
         mode: '0600'
         force: false
 
-    - name: Ecrire les deux cles
+    - name: Ecrire les reglages de l espace famille
       ansible.builtin.lineinfile:
         path: '{{ alegria_runtime_env }}'
         regexp: '^{{ item.key }}=.*$'
@@ -91,15 +98,15 @@
         label: '{{ item.key }}'
       no_log: true
 
-    - name: Controler la presence des deux cles
+    - name: Controler la presence des quatre reglages
       ansible.builtin.shell: >-
-        grep -cE '^(FAMILY_RESEND_API_KEY|FAMILY_HEALTH_ENCRYPTION_KEY)=' {{ alegria_runtime_env }} || true
+        grep -cE '^(FAMILY_RESEND_API_KEY|FAMILY_HEALTH_ENCRYPTION_KEY|FAMILY_MAIL_PROVIDER|FAMILY_MAIL_FROM)=' {{ alegria_runtime_env }} || true
       register: alegria_family_after
       changed_when: false
-      failed_when: alegria_family_after.stdout | trim | int != 2
+      failed_when: alegria_family_after.stdout | trim | int != 4
 
     - name: Rapporter sans les valeurs
       ansible.builtin.debug:
         msg: >-
-          Les deux cles de l espace famille sont posees dans {{ alegria_runtime_env }}.
+          Les quatre reglages de l espace famille sont poses dans {{ alegria_runtime_env }}.
           Aucun conteneur relance : elles seront lues au prochain demarrage du slot servi.
